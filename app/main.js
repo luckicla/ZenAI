@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, clipboard, nativeImage } = require('electron');
 const path = require('path'), fs = require('fs'), os = require('os'), crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { Readable } = require('stream');
@@ -10,6 +10,7 @@ const UA = 'ZenAI/' + VERSION;
 const IS_MAC = process.platform === 'darwin', IS_WIN = process.platform === 'win32';
 const DEF_HOST = 'http://127.0.0.1:11434';
 const DEFAULTS = { modelo: 'llama3.2:3b', ahorro: true, sistema: '', temp: 0.7, host: DEF_HOST };
+const LOGOS = ['loto', 'loto-pixel', 'enso', 'cairn', 'z-red', 'recorte'];
 const API_OK = new Set(['/api/tags', '/api/chat', '/api/pull', '/api/delete', '/api/create', '/api/version', '/api/ps']);
 const LINK_OK = new Set(['github.com', 'ollama.com', 'colab.research.google.com']);
 
@@ -266,6 +267,16 @@ async function checkUpdate() {
   } catch (e) { return { current: VERSION, error: e.message }; }
 }
 
+// ---------- icono (Dock / barra de tareas) ----------
+function applyIcon(id) {
+  if (!LOGOS.includes(id)) id = 'loto';
+  const f = path.join(__dirname, 'assets', 'logos', id + (IS_MAC ? '-512.png' : '-256.png'));
+  if (!fs.existsSync(f)) return false;
+  const img = nativeImage.createFromPath(f); if (img.isEmpty()) return false;
+  if (IS_MAC) { if (app.dock) app.dock.setIcon(img); } else if (win) win.setIcon(img);
+  return true;
+}
+
 // ---------- IPC ----------
 const H = {
   version: () => VERSION,
@@ -273,6 +284,7 @@ const H = {
   'cfg:set': p => setCfg(p || {}),
   'ui:get': () => readJson(UIF, {}),
   'ui:set': o => { writeSafe(UIF, o || {}); return true; },
+  'icon:set': (_e, id) => applyIcon(String(id || '')),
   'chats:get': () => readJson(CHATS(), []),
   'chats:set': c => { writeSafe(CHATS(), Array.isArray(c) ? c : []); return true; },
   'engine:status': () => engine,
@@ -337,6 +349,7 @@ else {
   app.whenReady().then(() => {
     if (IS_WIN) app.setAppUserModelId('com.luckicla.zenai');
     createWindow();
+    applyIcon(readJson(UIF, {}).logo);
     win.webContents.once('did-finish-load', () => ensureEngine());
   });
   app.on('window-all-closed', () => app.quit());

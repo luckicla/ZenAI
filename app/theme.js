@@ -19,7 +19,7 @@
       dark: P('#17140d', '#201c12', '#2b2618', '#3a3322', '#4a422d', '#efe6cf', '#b3a785'),
       light: P('#f1e9d5', '#fbf6e8', '#e9dfc6', '#dccfb0', '#cdbf9a', '#2b2417', '#6e6246') },
   };
-  const DEFAULT_UI = { theme: 'zen', scheme: 'dark', accent: '', ga: 70, gb: 12, corners: 'pixel', pixel: true };
+  const DEFAULT_UI = { theme: 'zen', scheme: 'dark', accent: '', ga: 88, gb: 20, corners: 'round', pixel: false, style: 'normal', logo: 'loto' };
   const lum = h => { const n = parseInt(h.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
   function scheme(ui, t) {
     if (ui.scheme === 'light' || ui.scheme === 'dark') return ui.scheme;

@@ -1,44 +1,77 @@
-/* ZenAI: cristal, temas y esquinas. Va después de app.css. */
+/* ZenAI: color, cristal, esquinas, tipografía opcional y modo Ahorro. Va después de app.css.
+   theme.js escribe --ink --s1..s4 --tx --mut --acc --acc2 --accInk --ga --gb en <html>. */
 @font-face{font-family:"ZenPixel";src:url("assets/fonts/CompassPixel.ttf") format("truetype");font-display:block}
-:root{--glass:color-mix(in srgb,var(--s1) var(--ga),transparent);
-  --glass2:color-mix(in srgb,var(--ink) var(--ga),transparent);
-  --edge:color-mix(in srgb,var(--tx) 14%,transparent);
-  --hi:rgb(255 255 255/.06);--lo:rgb(0 0 0/.25)}
-html[data-scheme=light]{--fgrgb:23 23 28;--hi:rgb(255 255 255/.6);--lo:rgb(0 0 0/.1)}
-html[data-scheme=dark]{--fgrgb:236 230 214}
-/* ventana translúcida (mac/win): el fondo deja ver el escritorio; en Linux es sólido */
+
+:root{
+  --fa:calc(var(--ga) - 14%);           /* marco y barra lateral: dejan ver el vibrancy */
+  --ca:var(--ga);                       /* tarjeta principal: bastante opaca */
+  --frame:color-mix(in srgb,var(--ink) var(--fa),transparent);
+  --card:color-mix(in srgb,var(--s1) var(--ca),transparent);
+  --card2:color-mix(in srgb,color-mix(in srgb,var(--tx) 4.5%,var(--s1)) var(--ca),transparent);
+  --inbg:color-mix(in srgb,var(--ink) 42%,var(--s1));
+  --line:color-mix(in srgb,var(--tx) 9%,transparent);
+  --line2:color-mix(in srgb,var(--tx) 17%,transparent);
+  --hov:color-mix(in srgb,var(--tx) 6.5%,transparent);
+  --act:color-mix(in srgb,var(--tx) 11%,transparent);
+  --fg2:color-mix(in srgb,var(--tx) 80%,var(--s1));
+  --accSoft:color-mix(in srgb,var(--acc) 15%,transparent);
+  --codebg:color-mix(in srgb,var(--ink) 55%,var(--s1));
+  --shadow:0 1px 2px rgb(0 0 0/.22),0 10px 30px rgb(0 0 0/.26);
+  --pop:0 0 0 1px rgb(0 0 0/.25),0 24px 70px rgb(0 0 0/.55);
+  --lo:rgb(0 0 0/.25);
+}
+html.solid{--fa:100%;--ca:100%}
+html[data-scheme=light]{
+  --shadow:0 1px 2px rgb(40 30 10/.08),0 8px 26px rgb(40 30 10/.10);
+  --pop:0 0 0 1px rgb(40 30 10/.10),0 24px 70px rgb(40 30 10/.28);
+  --codebg:color-mix(in srgb,var(--tx) 5%,var(--s1));
+  --lo:rgb(0 0 0/.12);
+}
+
+/* ventana translúcida (mac/win); en Linux es sólida */
 html,body{background:transparent}
-html.solid,html.solid body{background:var(--ink)}
-body{background:var(--glass2)}
+body{background:var(--frame)}
 html.solid body{background:var(--ink)}
-#side{background:color-mix(in srgb,var(--ink) calc(var(--ga) - 15%),transparent);border-right:1px solid var(--edge)}
-.panel,.msg,.toast,.sheet,.tcard,.banner{background:var(--glass)}
-.in,.code,.seg{background:color-mix(in srgb,var(--ink) calc(var(--ga) + 15%),transparent)}
-.msg.user{background:color-mix(in srgb,var(--acc) 16%,var(--glass))}
-.banner{border:1px solid var(--acc)}
-.overlay{background:color-mix(in srgb,var(--ink) 55%,transparent)}
-.overlay,.toast,.sheet{backdrop-filter:blur(var(--gb))}
-html.eco .overlay,html.eco .toast,html.eco .sheet{backdrop-filter:none}
-.in{border:2px solid var(--edge)}.in:focus{border-color:var(--acc)}
-.btn{background:var(--s3);box-shadow:inset 0 -3px 0 var(--lo),inset 0 2px 0 var(--hi)}
-.btn:hover{background:var(--s4)}
-.btn.pri{background:var(--acc);color:var(--accInk)}
-.btn.pri:hover{filter:brightness(1.08)}
-.btn:active{transform:translateY(1px)}
-.nav.on,.chat.on{background:color-mix(in srgb,var(--acc) 16%,transparent)}
-.nav:hover,.chat:hover{background:rgb(var(--fgrgb)/.07)}
-.cp:hover{color:var(--acc)}
-.seg{border:2px solid var(--edge)}
-/* tipografía pixel opcional para títulos */
-[data-font=titles] h1,[data-font=titles] .brand,[data-font=titles] h3{font-family:"ZenPixel",system-ui,sans-serif;font-weight:400;letter-spacing:.5px}
-[data-font=titles] h1{font-size:26px}[data-font=titles] .brand{font-size:22px}
+
+/* superficies */
+#main{background:var(--card)}
+.group{background:var(--card2)}
+.in{background:var(--inbg)}
+.cbox{background:var(--card2)}
+.toast{background:color-mix(in srgb,var(--s2) 96%,transparent)}
+.sheet,.pbox{background:color-mix(in srgb,var(--s1) 97%,transparent)}
+.overlay{background:color-mix(in srgb,var(--ink) 52%,transparent);backdrop-filter:blur(calc(var(--gb) / 2))}
+html.eco .overlay{backdrop-filter:none}
+
 /* esquinas */
+:root{--rad:12px}
+[data-corners=pixel]{--rad:0px}
 [data-corners=pixel] *{border-radius:0!important}
-[data-corners=pixel] .panel,[data-corners=pixel] .msg,[data-corners=pixel] .toast,[data-corners=pixel] .sheet,[data-corners=pixel] .tcard,[data-corners=pixel] .banner{
-  box-shadow:-2px 0 0 0 var(--edge),2px 0 0 0 var(--edge),0 -2px 0 0 var(--edge),0 2px 0 0 var(--edge),inset 0 2px 0 var(--hi)}
-[data-corners=round] .panel,[data-corners=round] .msg,[data-corners=round] .toast,[data-corners=round] .sheet,[data-corners=round] .tcard,[data-corners=round] .banner,[data-corners=round] .code{border-radius:var(--rad)}
-[data-corners=round] .btn,[data-corners=round] .in,[data-corners=round] .nav,[data-corners=round] .chat,[data-corners=round] .seg{border-radius:calc(var(--rad)*.7)}
-[data-corners=round] .bar,[data-corners=round] .bar i{border-radius:6px}
-/* ahorro: sin transiciones ni sombras extra */
-html.eco *{transition:none!important;animation:none!important}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+[data-corners=pixel] .group,[data-corners=pixel] .cbox,[data-corners=pixel] .pbox,[data-corners=pixel] .sheet,
+[data-corners=pixel] .toast,[data-corners=pixel] .idea,[data-corners=pixel] .tcard,[data-corners=pixel] .code,
+[data-corners=pixel] .note,[data-corners=pixel] #main{border-width:2px}
+[data-corners=pixel] .btn,[data-corners=pixel] .sendbtn,[data-corners=pixel] .seg button.on{box-shadow:inset 0 -3px 0 var(--lo),inset 0 2px 0 rgb(255 255 255/.07)}
+[data-corners=pixel] .btn:active,[data-corners=pixel] .sendbtn:active{box-shadow:inset 0 2px 0 var(--lo)}
+[data-corners=pixel] .tgl i::after{border-radius:0!important}
+[data-corners=pixel] .bar i{background:repeating-linear-gradient(90deg,var(--acc) 0 6px,color-mix(in srgb,var(--acc) 70%,transparent) 6px 8px)}
+
+/* tipografía pixel opcional (solo títulos) */
+[data-font=titles] h1,[data-font=titles] .brand,[data-font=titles] .gt,[data-font=titles] .greet,[data-font=titles] .ttl{font-family:"ZenPixel",var(--sans);font-weight:400;letter-spacing:.4px}
+[data-font=titles] h1{font-size:28px}
+[data-font=titles] .brand{font-size:18px}
+[data-font=titles] .gt{font-size:14px}
+[data-font=titles] .greet{font-size:32px}
+
+/* sintaxis */
+.tk-k{color:color-mix(in srgb,var(--acc2) 62%,var(--tx))}
+.tk-s{color:var(--acc)}
+.tk-n{color:color-mix(in srgb,var(--acc) 45%,var(--tx))}
+.tk-c{color:var(--mut);font-style:italic}
+html[data-scheme=light] .tk-k{color:color-mix(in srgb,var(--acc2) 45%,var(--tx))}
+html[data-scheme=light] .tk-s{color:color-mix(in srgb,var(--acc) 85%,var(--tx))}
+
+/* ahorro y accesibilidad: sin transiciones, sin sombras extra, sin desenfoque */
+html.eco *,html.eco *::before,html.eco *::after{transition:none!important;animation:none!important}
+html.eco{--shadow:none;--pop:0 0 0 1px var(--line2)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+html.boot *{transition:none!important}
