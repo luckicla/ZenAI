@@ -1,5 +1,11 @@
 'use strict';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+if (!window.api) {
+  document.addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('afterbegin', '<div style="position:fixed;inset:auto 16px 16px;z-index:9999;padding:14px 16px;border-radius:12px;background:#3b0d12;color:#ffd7db;font:14px system-ui">ZenAI no pudo conectar la interfaz con el motor (preload). Mira ~/.zenai/zenai.log o pulsa ⌥⌘I.</div>'); });
+  throw new Error('window.api no existe: el preload no se cargó');
+}
+window.addEventListener('error', e => console.error('Error: ' + e.message + ' @ ' + e.filename + ':' + e.lineno));
+window.addEventListener('unhandledrejection', e => console.error('Promesa rechazada: ' + (e.reason && e.reason.stack || e.reason)));
 const api = window.api, call = api.call;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -536,6 +542,7 @@ function syncEco() {
   const c = $('#eco-chip'); c.setAttribute('aria-pressed', String(eco)); c.querySelector('span').textContent = eco ? 'Ahorro' : 'Normal';
   c.title = eco ? 'Modo Ahorro activado: poca CPU, contexto corto y sin efectos. Pulsa para desactivar.' : 'Modo Ahorro desactivado. Pulsa para activarlo.';
   const s = $('#s-eco'); if (s) s.checked = eco;
+  if (view === 'settings') renderSettings();
   refreshPlan();
 }
 
@@ -608,7 +615,7 @@ function renderSettings() {
   const T = window.ZTheme.THEMES, u = { ...window.ZTheme.DEFAULT_UI, ...UI }, schemeNow = document.documentElement.dataset.scheme;
   const cv = k => String(k === 'memoria' ? (CFG.memoria || 'q8') : u[k]);
   const seg = (k, label, o, w) => '<div class="seg' + (w ? ' wide' : '') + '" role="radiogroup" aria-label="' + label + '">' + o.map(([v, l]) => '<button type="button" role="radio" aria-checked="' + (cv(k) === v) + '" data-seg="' + k + '" data-v="' + v + '"' + (cv(k) === v ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</div>';
-  const rng = (k, min, max, unit, label) => '<input type="range" data-rng="' + k + '" min="' + min + '" max="' + max + '" value="' + u[k] + '" aria-label="' + label + '"><output class="mono">' + u[k] + unit + '</output>';
+  const rng = (k, min, max, unit, label) => '<input type="range" data-rng="' + k + '" data-peek="' + k + '" data-unit="' + unit + '" min="' + min + '" max="' + max + '" value="' + u[k] + '" aria-label="' + label + '"><output class="mono">' + u[k] + unit + '</output>';
   const row = (l, d, c, cls) => '<div class="srow' + (cls || '') + '"><div class="sl"><b>' + l + '</b>' + (d ? '<small>' + d + '</small>' : '') + '</div><div class="sc' + (cls === ' wide' ? '' : '') + '">' + c + '</div></div>';
   const tgl = (id, on, label, extra) => '<label class="tgl"><input type="checkbox" role="switch" id="' + id + '" aria-label="' + label + '"' + (extra || '') + (on ? ' checked' : '') + '><i></i></label>';
   const key = (l, k) => '<div class="srow"><div class="sl"><b>' + l + '</b></div><div class="sc krow">' + k.map(x => '<kbd>' + x + '</kbd>').join('') + '</div></div>';
@@ -624,9 +631,15 @@ function renderSettings() {
     row('Claro / oscuro', 'Auto sigue al sistema', seg('scheme', 'Esquema', [['auto', 'Auto'], ['light', 'Claro'], ['dark', 'Oscuro']])) +
     row('Acento propio', 'Cambia el color principal del tema', '<input type="color" id="s-acc" value="' + (/^#/.test(u.accent) ? u.accent : '#7cffc4') + '" aria-label="Color de acento"><button class="btn sm" id="s-acc-r" type="button">Quitar</button>') +
     row('Opacidad del fondo', 'Más baja deja ver el escritorio (Mac y Windows)', rng('ga', 30, 100, '%', 'Opacidad del fondo')) +
-    row('Desenfoque', 'En la paleta y los avisos', rng('gb', 0, 30, 'px', 'Desenfoque')) +
     row('Esquinas', null, seg('corners', 'Esquinas', [['round', 'Redondas'], ['pixel', 'Pixel']])) +
     row('Fuente pixel en títulos', 'Un toque retro, opcional', tgl('s-pixel', !!u.pixel, 'Fuente pixel en títulos')) + '</div>' +
+    '<h3 class="gt">Cristal</h3><div class="group">' +
+    row('Cristal líquido', eco ? 'Modo Ahorro: se muestra como cristal simple, sin desplazamiento ni animaciones' : 'Brillo en los bordes y reflejos en el compositor, la búsqueda, la franja superior, la paleta y los avisos', tgl('s-glass', u.glass !== false, 'Cristal líquido')) +
+    row('Refracción', u.corners === 'pixel' ? 'No se usa con las esquinas pixel' : eco ? 'Desactivada en modo Ahorro' : 'Desplaza un poco lo que hay detrás del compositor y de la paleta', tgl('s-refr', u.refr !== false, 'Refracción', (u.glass === false || eco || u.corners === 'pixel') ? ' disabled' : '')) +
+    row('Cristal de la barra de abajo', 'El compositor flotante, la paleta y los avisos. Más bajo, más transparente', rng('gk', 20, 100, '%', 'Opacidad del cristal de la barra de abajo')) +
+    row('Cristal de la barra de arriba', 'La búsqueda de la barra lateral y la franja superior del chat', rng('gt', 20, 100, '%', 'Opacidad del cristal de la barra de arriba')) +
+    row('Desenfoque', 'Del cristal; con menos de 35% de opacidad desaparece', rng('gb', 0, 30, 'px', 'Desenfoque')) +
+    row('Valores por defecto', 'Vuelve a las opacidades y al desenfoque originales del cristal', '<button class="btn sm" id="s-glass-r" type="button">Restablecer</button>') + '</div>' +
     '<h3 class="gt">Modelo y consumo</h3><div class="group">' +
     row('Modo Ahorro', 'Poca CPU, contexto de hasta 8k y sin efectos', tgl('s-eco', !!CFG.ahorro, 'Modo Ahorro')) +
     '<div class="srow stack"><div class="sl"><b>Memoria</b><small>Cuánta RAM gasta el contexto de la conversación. Equilibrado la reduce a la mitad sin apenas perder calidad; Máximo contexto cabe cuatro veces más texto.</small></div>' +
@@ -652,6 +665,7 @@ $('#set-body').onclick = async e => {
   else if (th) { setTheme(th.dataset.theme); renderSettings(); }
   else if (sg) { const k = sg.dataset.seg, v = sg.dataset.v; if (k === 'memoria') { const own = PLAN && PLAN.motorPropio; await saveCfg({ memoria: v }); toast(own ? 'Memoria cambiada: reiniciando el motor…' : 'Memoria guardada. Reinicia Ollama para aplicarla: el motor actual no lo arrancó ZenAI.', 4500); } else if (k === 'style') setStyle(v); else saveUI(k === 'scheme' ? { scheme: v, al: false } : { [k]: v }); renderSettings(); }
   else if (t.id === 's-acc-r') { saveUI({ accent: '' }); renderSettings(); }
+  else if (t.id === 's-glass-r') { const D = window.ZTheme.DEFAULT_UI; saveUI({ gk: D.gk, gt: D.gt, gb: D.gb }); renderSettings(); }
   else if (t.id === 's-host-ok') { await saveCfg({ host: $('#s-host').value.trim() || 'http://127.0.0.1:11434' }); call('engine:start'); toast('Host aplicado'); }
   else if (t.id === 's-cli') {
     t.disabled = true; const r = await call('cli:install'); t.disabled = false;
@@ -664,7 +678,7 @@ $('#set-body').onclick = async e => {
 };
 $('#set-body').oninput = e => {
   const t = e.target;
-  if (t.dataset.rng) { const k = t.dataset.rng; t.nextElementSibling.textContent = t.value + (k === 'ga' ? '%' : 'px'); saveUI({ [k]: +t.value }); }
+  if (t.dataset.rng) { const k = t.dataset.rng; t.nextElementSibling.textContent = t.value + (t.dataset.unit || '%'); saveUI({ [k]: +t.value }); }
   else if (t.id === 's-acc') saveUI({ accent: t.value });
   else if (t.id === 's-temp') { $('#s-temp-o').textContent = t.value; }
 };
@@ -672,6 +686,8 @@ $('#set-body').onchange = e => {
   const t = e.target;
   if (t.id === 's-eco') { saveCfg({ ahorro: t.checked }).then(syncEco); }
   else if (t.id === 's-pixel') saveUI({ pixel: t.checked });
+  else if (t.id === 's-glass') { saveUI({ glass: t.checked }); renderSettings(); }
+  else if (t.id === 's-refr') saveUI({ refr: t.checked });
   else if (t.id === 's-unc') saveCfg({ sinCensuraPrimero: t.checked }).then(renderCatalog);
   else if (t.id === 's-sys') saveCfg({ sistema: t.value });
   else if (t.id === 's-temp') saveCfg({ temp: +t.value });

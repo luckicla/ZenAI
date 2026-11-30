@@ -615,8 +615,8 @@ function createWindow() {
   if (ui.scheme === 'light' || ui.scheme === 'dark') nativeTheme.themeSource = ui.scheme;
   const opts = {
     width: 1080, height: 720, minWidth: 760, minHeight: 520, show: false,
-    title: 'ZenAI', backgroundColor: '#00000000', transparent: IS_MAC,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+    title: 'ZenAI', backgroundColor: '#00000000', transparent: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, spellcheck: false },
   };
   if (IS_MAC) Object.assign(opts, { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 }, vibrancy: 'under-window', visualEffectState: 'active' });
   else if (IS_WIN) {                             // controles nativos de Windows sobre nuestra barra; el color lo actualiza 'win:overlay'
@@ -630,6 +630,13 @@ function createWindow() {
   for (const ev of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) win.on(ev, sendState);
   win.loadFile('index.html');
   win.once('ready-to-show', () => win.show());
+  // diagnóstico: errores del preload y de la interfaz a ~/.zenai/zenai.log (y a la terminal)
+  const LOG = path.join(require('os').homedir(), '.zenai', 'zenai.log');
+  const log = (...a) => { const l = new Date().toISOString() + ' ' + a.join(' ') + '\n'; try { require('fs').mkdirSync(path.dirname(LOG), { recursive: true }); require('fs').appendFileSync(LOG, l); } catch {} process.stdout.write(l); };
+  win.webContents.on('preload-error', (_e, p, err) => log('[preload]', p, err && err.stack || err));
+  win.webContents.on('console-message', (_e, level, msg, line, src) => { if (level >= 2) log('[ui]', msg, src + ':' + line); });
+  win.webContents.on('render-process-gone', (_e, d) => log('[ui caída]', JSON.stringify(d)));
+  win.webContents.on('before-input-event', (_e, i) => { if (i.type === 'keyDown' && i.alt && (i.meta || i.control) && i.key.toLowerCase() === 'i') win.webContents.toggleDevTools(); });
   win.webContents.setWindowOpenHandler(({ url }) => { H.open(null, url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.on('closed', () => { win = null; });

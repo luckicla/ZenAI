@@ -2,9 +2,13 @@
    theme.js escribe --ink --s1..s4 --tx --mut --acc --acc2 --accInk --ga --gb en <html>. */
 @font-face{font-family:"ZenPixel";src:url("assets/fonts/CompassPixel.ttf") format("truetype");font-display:block}
 
+/* Superficies limpias (barra lateral, chat, hojas, ajustes): sólidas o translúcidas simples, con --ga como siempre.
+   El cristal líquido va solo en detalles, como en MixUp 2.5: el compositor flotante de abajo, la búsqueda y la franja
+   de arriba, la paleta ⌘K y los avisos. theme.js escribe --zgk (barra de abajo) y --zgt (barra de arriba). */
 :root{
   --fa:calc(var(--ga) - 14%);           /* marco y barra lateral: dejan ver el vibrancy */
   --ca:var(--ga);                       /* tarjeta principal: bastante opaca */
+  --zgk:52%;--zgt:55%;--zgkn:.52;--zgtn:.55;
   --frame:color-mix(in srgb,var(--ink) var(--fa),transparent);
   --card:color-mix(in srgb,var(--s1) var(--ca),transparent);
   --card2:color-mix(in srgb,color-mix(in srgb,var(--tx) 4.5%,var(--s1)) var(--ca),transparent);
@@ -19,6 +23,18 @@
   --shadow:0 1px 2px rgb(0 0 0/.22),0 10px 30px rgb(0 0 0/.26);
   --pop:0 0 0 1px rgb(0 0 0/.25),0 24px 70px rgb(0 0 0/.55);
   --lo:rgb(0 0 0/.25);
+  /* cristal líquido: brillo especular del borde, borde interior luminoso, sombras suaves */
+  --gl-ring:linear-gradient(145deg,rgb(255 255 255/.66),rgb(255 255 255/.10) 24%,rgb(255 255 255/.02) 52%,rgb(255 255 255/.10) 78%,rgb(255 255 255/.44));
+  --gl-sheen:linear-gradient(180deg,rgb(255 255 255/.10),rgb(255 255 255/.025) 30%,transparent 62%);
+  --gl-in:inset 0 1px 0 rgb(255 255 255/.24),inset 0 0 0 1px rgb(255 255 255/.05),inset 0 -1px 0 rgb(0 0 0/.28),inset 0 26px 34px -28px rgb(255 255 255/.18);
+  --gl-drop:0 1px 2px rgb(0 0 0/.20),0 14px 34px -14px rgb(0 0 0/.50);
+  --gl-pop:0 2px 5px rgb(0 0 0/.22),0 30px 80px -14px rgb(0 0 0/.62);
+  --gl-edge:rgb(255 255 255/.11);
+  --gl-hi:rgb(255 255 255/.16);
+  /* desenfoque: solo desaparece por debajo de .35, igual que en MixUp */
+  --bfk:blur(calc(var(--gb) * .65 * min(1,var(--zgkn) / .35))) saturate(1.8) brightness(1.1);
+  --bft:blur(calc(var(--gb) * .65 * min(1,var(--zgtn) / .35))) saturate(1.6) brightness(1.06);
+  --rf: ;
 }
 html.solid{--fa:100%;--ca:100%}
 html[data-scheme=light]{
@@ -26,6 +42,13 @@ html[data-scheme=light]{
   --pop:0 0 0 1px rgb(40 30 10/.10),0 24px 70px rgb(40 30 10/.28);
   --codebg:color-mix(in srgb,var(--tx) 5%,var(--s1));
   --lo:rgb(0 0 0/.12);
+  --gl-ring:linear-gradient(145deg,rgb(255 255 255/1),rgb(255 255 255/.45) 26%,rgb(255 255 255/.14) 52%,rgb(255 255 255/.5) 78%,rgb(255 255 255/.95));
+  --gl-sheen:linear-gradient(180deg,rgb(255 255 255/.6),rgb(255 255 255/.16) 32%,transparent 64%);
+  --gl-in:inset 0 1px 0 rgb(255 255 255/.95),inset 0 0 0 1px rgb(255 255 255/.4),inset 0 -1px 0 rgb(60 40 10/.08),inset 0 24px 30px -24px rgb(255 255 255/.8);
+  --gl-drop:0 1px 2px rgb(60 40 10/.10),0 12px 30px -12px rgb(60 40 10/.28);
+  --gl-pop:0 2px 5px rgb(60 40 10/.12),0 28px 70px -14px rgb(60 40 10/.36);
+  --gl-edge:rgb(60 40 10/.15);
+  --gl-hi:rgb(255 255 255/.7);
 }
 
 /* ventana translúcida (mac/win); en Linux es sólida */
@@ -33,7 +56,7 @@ html,body{background:transparent}
 body{background:var(--frame)}
 html.solid body{background:var(--ink)}
 
-/* superficies */
+/* superficies (como antes) */
 #main{background:var(--card)}
 .group{background:var(--card2)}
 .in{background:var(--inbg)}
@@ -41,8 +64,154 @@ html.solid body{background:var(--ink)}
 .toast{background:color-mix(in srgb,var(--s2) 96%,transparent)}
 .sheet,.pbox{background:color-mix(in srgb,var(--s1) 97%,transparent)}
 .overlay{background:color-mix(in srgb,var(--ink) 52%,transparent);backdrop-filter:blur(calc(var(--gb) / 2))}
-html.eco .overlay{backdrop-filter:none}
+html.eco .overlay,html.no-blur .overlay{backdrop-filter:none}
 
+/* =====================================================================
+   CRISTAL LÍQUIDO (html.glass), solo en detalles. Ajustes › Apariencia › Cristal.
+   Normal: brillo especular en el borde, borde interior luminoso, saturación, sombras suaves y
+   refracción sutil (html.glass-refr) en el compositor y la paleta.
+   Ahorro (html.eco): cristal simple, solo translucidez y bordes; sin filtros ni animaciones.
+   ===================================================================== */
+/* anillo especular: borde de 1px con brillo en esquinas opuestas, como el vidrio con luz de lado */
+html.glass :is(.cbox,.pbox,.toast,.ssearch,.topbar){position:relative}
+html.glass :is(.cbox,.pbox,.toast,.ssearch)::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:7;background:var(--gl-ring);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);
+}
+
+/* compositor flotante: el hilo pasa por debajo y se ve a través del cristal */
+html.glass #p-chat{position:relative}
+html.glass .composer{position:absolute;left:0;right:0;bottom:0;z-index:5;pointer-events:none;padding-bottom:12px}
+html.glass .composer>.cwrap{pointer-events:auto}
+html.glass .msgs{padding-bottom:calc(var(--comp-h,118px) + 22px);-webkit-mask-image:none;mask-image:none}
+html.glass .composer::before{content:"";position:absolute;left:0;right:0;bottom:0;height:64px;z-index:-1;pointer-events:none;background:linear-gradient(transparent,color-mix(in srgb,var(--s1) 80%,transparent))}
+html.glass .cbox{border-radius:calc(var(--rad) + 10px);border-color:var(--gl-edge);
+  box-shadow:var(--gl-in),inset 0 -16px 28px -20px color-mix(in srgb,var(--acc) 34%,transparent),var(--gl-drop),0 24px 46px -26px color-mix(in srgb,var(--acc2) 55%,transparent);
+  background:radial-gradient(90% 120% at 50% -30%,rgb(255 255 255/.10),transparent 62%),var(--gl-sheen),color-mix(in srgb,color-mix(in srgb,var(--tx) 8%,var(--s1)) var(--zgk),transparent);
+  -webkit-backdrop-filter:var(--bfk) var(--rf);backdrop-filter:var(--bfk) var(--rf)}
+html.glass .cbox:focus-within{border-color:color-mix(in srgb,var(--acc) 45%,var(--gl-edge));
+  box-shadow:var(--gl-in),inset 0 -16px 28px -20px color-mix(in srgb,var(--acc) 44%,transparent),var(--gl-drop),0 0 0 3px var(--accSoft),0 0 38px -8px color-mix(in srgb,var(--acc) 45%,transparent)}
+html.glass .sendbtn:not(:disabled):not(.busy){box-shadow:inset 0 1px 0 rgb(255 255 255/.55),inset 0 -2px 5px rgb(0 0 0/.16),0 4px 14px -3px color-mix(in srgb,var(--acc) 55%,transparent)}
+html.glass .cbox .chip{background:linear-gradient(180deg,rgb(255 255 255/.08),rgb(255 255 255/.01)),var(--hov);box-shadow:inset 0 1px 0 var(--gl-hi)}
+html.glass .cbox .chip[aria-pressed=true]{background:linear-gradient(180deg,rgb(255 255 255/.12),rgb(255 255 255/.02)),var(--accSoft)}
+
+/* paleta ⌘K y avisos */
+html.glass .overlay:not(.center){background:radial-gradient(70% 55% at 50% 12%,color-mix(in srgb,var(--acc2) 12%,transparent),transparent 75%),color-mix(in srgb,var(--ink) 30%,transparent);-webkit-backdrop-filter:none;backdrop-filter:none}
+html.glass .pbox{border-radius:calc(var(--rad) + 8px);border-color:var(--gl-edge);box-shadow:var(--gl-in),var(--gl-pop);
+  background:var(--gl-sheen),color-mix(in srgb,var(--s1) var(--zgk),transparent);-webkit-backdrop-filter:var(--bfk) var(--rf);backdrop-filter:var(--bfk) var(--rf)}
+html.glass .toast{border-color:var(--gl-edge);box-shadow:var(--gl-in),var(--gl-drop);
+  background:var(--gl-sheen),color-mix(in srgb,var(--s2) var(--zgk),transparent);-webkit-backdrop-filter:var(--bfk);backdrop-filter:var(--bfk)}
+html.glass #toasts{bottom:150px}
+html.glass .pin{border-bottom-color:transparent;position:relative}
+html.glass .pfoot{border-top-color:transparent;position:relative}
+html.glass .pin::after,html.glass .pfoot::before{content:"";position:absolute;left:14px;right:14px;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,var(--gl-hi),transparent)}
+html.glass .pin::after{bottom:0}
+html.glass .pfoot::before{top:0}
+html.glass .pbox .pi[aria-selected=true]{background:linear-gradient(180deg,rgb(255 255 255/.12),rgb(255 255 255/.035)),color-mix(in srgb,var(--acc) 9%,transparent);box-shadow:inset 0 1px 0 var(--gl-hi),inset 0 0 0 1px rgb(255 255 255/.05)}
+
+/* búsqueda de la barra lateral: cápsula de cristal */
+html.glass .ssearch{border-color:var(--gl-edge);box-shadow:var(--gl-in);
+  background:var(--gl-sheen),color-mix(in srgb,var(--tx) 5%,color-mix(in srgb,var(--s2) var(--zgt),transparent));-webkit-backdrop-filter:var(--bft);backdrop-filter:var(--bft)}
+html.glass .ssearch:focus-within{border-color:color-mix(in srgb,var(--acc) 55%,var(--gl-edge));box-shadow:var(--gl-in),0 0 0 3px var(--accSoft)}
+
+/* franja superior: en el chat el hilo pasa por debajo; degradado con desenfoque y un filo de luz abajo */
+html.glass #main:has(#p-chat.on) .topbar{position:absolute;top:0;left:0;right:0;z-index:6;height:42px;padding-top:2px;
+  background:linear-gradient(color-mix(in srgb,var(--s1) min(96%,calc(var(--zgt) * 1.5)),transparent),color-mix(in srgb,var(--s1) calc(var(--zgt) * .7),transparent));
+  -webkit-backdrop-filter:var(--bft);backdrop-filter:var(--bft);box-shadow:inset 0 1px 0 var(--gl-hi);
+  -webkit-mask-image:linear-gradient(#000 calc(100% - 12px),transparent);mask-image:linear-gradient(#000 calc(100% - 12px),transparent)}
+html.glass #main:has(#p-chat.on) .topbar::after{display:none}
+html.glass #main:has(#p-chat.on) .banner{margin-top:42px}
+html.glass #main:has(#p-chat.on) .msgs{padding-top:50px}
+
+/* refracción sutil (solo compositor y paleta, con interruptor en Ajustes) */
+html.glass-refr{--rf:url(#zg-refract)}
+
+/* reflejo especular que sigue al puntero (compositor y paleta; solo cristal vivo) */
+html.glass-live :is(.cbox,.pbox)::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:6;opacity:0;transition:opacity .3s;
+  background:radial-gradient(240px circle at var(--mx,50%) var(--my,0%),rgb(255 255 255/.13),transparent 66%)}
+html.glass-live :is(.cbox,.pbox):hover::after{opacity:1}
+html[data-scheme=light].glass-live :is(.cbox,.pbox)::after{background:radial-gradient(240px circle at var(--mx,50%) var(--my,0%),rgb(255 255 255/.55),transparent 66%)}
+/* la paleta entra con un destello en el borde */
+html.glass-live .overlay:not([hidden]) .pbox::before{animation:zg-glint .9s .05s ease-out both}
+@keyframes zg-glint{from{filter:brightness(2.4)}to{filter:none}}
+
+/* Ahorro: cristal simple. Mismas capas, sin filtros, sin reflejos que se mueven y sin sombras grandes */
+html.glass.eco{--gl-drop:0 0 0 rgb(0 0 0/0);--gl-pop:0 1px 2px rgb(0 0 0/.25);--rf: }
+html.glass.eco :is(.cbox,.pbox,.toast,.ssearch,.topbar){-webkit-backdrop-filter:none;backdrop-filter:none}
+/* sin transparencia (preferencia del sistema): nada de filtros */
+html.no-blur :is(.cbox,.pbox,.toast,.ssearch,.topbar){-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+@media (prefers-reduced-transparency:reduce){
+  :is(.cbox,.pbox,.toast,.ssearch,.topbar,.overlay,.peeking::before){-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+}
+@media (prefers-reduced-motion:reduce){
+  html.glass{--rf: }
+  html.glass-live :is(.cbox,.pbox)::after{display:none}
+}
+
+/* Pixel art: cristal sin redondeos, bisel de píxel en vez de brillo suave y sin refracción */
+html.glass[data-corners=pixel]{--rf: }
+html.glass[data-corners=pixel] :is(.cbox,.pbox,.toast,.ssearch)::before{display:none}
+html.glass[data-corners=pixel] :is(.cbox,.pbox,.toast,.ssearch){border-width:2px;
+  box-shadow:inset 2px 2px 0 var(--gl-hi),inset -2px -2px 0 rgb(0 0 0/.26),3px 3px 0 rgb(0 0 0/.26)}
+html.glass[data-corners=pixel] .ssearch{border-width:1px;box-shadow:inset 2px 2px 0 var(--gl-hi),inset -2px -2px 0 rgb(0 0 0/.22)}
+html.glass[data-corners=pixel] .cbox:focus-within{box-shadow:inset 2px 2px 0 var(--gl-hi),inset -2px -2px 0 rgb(0 0 0/.26),3px 3px 0 rgb(0 0 0/.26),0 0 0 2px var(--acc)}
+html.glass[data-corners=pixel] :is(.cbox,.pbox,.toast){-webkit-backdrop-filter:blur(calc(var(--gb) * .5)) saturate(1.4);backdrop-filter:blur(calc(var(--gb) * .5)) saturate(1.4)}
+html.glass[data-corners=pixel] #main:has(#p-chat.on) .topbar{-webkit-mask-image:none;mask-image:none;box-shadow:inset 0 -2px 0 var(--gl-edge)}
+html.glass[data-corners=pixel] :is(.cbox,.pbox)::after{border-radius:0}
+html.glass[data-corners=pixel] .sendbtn:not(:disabled):not(.busy){box-shadow:inset 0 -3px 0 var(--lo),inset 0 2px 0 rgb(255 255 255/.25)}
+html.glass.eco[data-corners=pixel] :is(.cbox,.pbox,.toast){-webkit-backdrop-filter:none;backdrop-filter:none}
+
+/* ---------- sliders de ajustes (pulgar de volumen de MixUp) ----------
+   Cápsula pálida en reposo; al sujetarla crece 1.35x y se vuelve una lente de cristal con aro oscuro y aro claro. */
+:root{
+  --vt-face:rgb(224 225 225);--vt-rim:rgb(0 0 0/.7);--vt-drop:rgb(0 0 0/.3);--vt-ease:cubic-bezier(.33,1,.68,1);
+  --vt-rest:inset 0 0 0 1px rgb(0 0 0/0),inset 0 0 0 2px rgb(255 255 255/0),0 .5px 1px rgb(0 0 0/.18),0 1.5px 7px rgb(0 0 0/.22),0 8px 14px -3px rgb(0 0 0/0);
+  --vt-held:inset 0 0 0 .741px var(--vt-rim),inset 0 0 0 1.481px rgb(255 255 255/.25),0 .37px .741px rgb(0 0 0/0),0 1.111px 5.185px rgb(0 0 0/0),0 5.926px 10.37px -2.222px var(--vt-drop);
+  --trk:color-mix(in srgb,var(--tx) 15%,transparent);
+}
+html[data-scheme=light]{--vt-face:#fff;--vt-rim:rgb(0 0 0/.24);--vt-drop:rgb(0 0 0/.16);--vt-rest:inset 0 0 0 1px rgb(0 0 0/.04),inset 0 0 0 2px rgb(255 255 255/0),0 .5px 1px rgb(0 0 0/.14),0 1.5px 7px rgb(0 0 0/.16),0 8px 14px -3px rgb(0 0 0/0)}
+input[type=range]{height:24px;overflow:visible}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;box-shadow:inset 0 1px 2px rgb(0 0 0/.32),0 1px 0 rgb(255 255 255/.05);
+  background:linear-gradient(var(--acc),var(--acc)) 0 0/11px 100% no-repeat,linear-gradient(var(--trk),var(--trk)) 100% 0/11px 100% no-repeat,linear-gradient(90deg,var(--acc) var(--p),var(--trk) var(--p)) 11px 0/calc(100% - 22px) 100% no-repeat}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;box-sizing:border-box;width:22px;height:16px;margin-top:-5px;border:0;border-radius:8px;
+  background:var(--vt-face);box-shadow:var(--vt-rest);transform:none;transform-origin:50% 50%;will-change:transform;
+  transition:transform .15s var(--vt-ease),background-color .15s var(--vt-ease),box-shadow .15s var(--vt-ease)}
+input[type=range]:hover::-webkit-slider-thumb{transform:none}
+input[type=range]:is(.vt-held,:active)::-webkit-slider-thumb{transform:scale(1.35);background:rgb(255 255 255/.1);box-shadow:var(--vt-held);
+  -webkit-backdrop-filter:blur(.6px) saturate(1.9) brightness(1.12);backdrop-filter:blur(.6px) saturate(1.9) brightness(1.12)}
+html.no-blur input[type=range]:is(.vt-held,:active)::-webkit-slider-thumb{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgb(255 255 255/.22)}
+input[type=range]:focus-visible::-webkit-slider-thumb{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){input[type=range]::-webkit-slider-thumb{transition:none}}
+[data-corners=pixel] input[type=range]::-webkit-slider-runnable-track{border-radius:0;height:8px;margin-top:0}
+[data-corners=pixel] input[type=range]::-webkit-slider-thumb{width:20px;height:16px;margin-top:-4px;border-radius:0;box-shadow:inset 0 2px 0 rgb(255 255 255/.7),inset 0 -3px 0 rgb(0 0 0/.25),2px 2px 0 rgb(0 0 0/.35)}
+[data-corners=pixel] input[type=range]:is(.vt-held,:active)::-webkit-slider-thumb{transform:scale(1.2);background:var(--acc);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:inset 0 2px 0 rgb(255 255 255/.5),inset 0 -3px 0 rgb(0 0 0/.3),2px 2px 0 rgb(0 0 0/.35)}
+
+/* ---------- peek: al mover un slider de aspecto, la hoja se aparta y solo queda su fila ---------- */
+#set-body .srow,#set-body>.gt,.vhead,.topbar,.msgs{transition:opacity .15s}
+html.peek:not([data-pz=gt]) .topbar,html.peek #p-settings .vhead,html.peek #set-body>.gt{opacity:0;pointer-events:none}
+html.peek #set-body .group{background:transparent!important;border-color:transparent!important;box-shadow:none!important;overflow:visible}
+html.peek #set-body .srow:not(.peeking){opacity:0;pointer-events:none}
+html.peek #set-body .srow{border-top-color:transparent}
+html.peek #set-body .srow.peeking{position:relative;z-index:1}
+html.peek #set-body .srow.peeking::before{content:"";position:absolute;inset:0 -12px;z-index:-1;pointer-events:none;border-radius:calc(var(--rad) + 4px);
+  background:color-mix(in srgb,var(--s1) 86%,transparent);-webkit-backdrop-filter:blur(12px) saturate(1.6);backdrop-filter:blur(12px) saturate(1.6);box-shadow:var(--gl-in),0 8px 30px rgb(0 0 0/.35)}
+html.peek #main{transition:background .15s,border-color .15s,box-shadow .15s}
+html.peek:not([data-pz=ga]):not([data-pz=gt]) #main{background:transparent!important;border-color:transparent!important;box-shadow:none!important}
+html.peek #set-scroll{-webkit-mask-image:none;mask-image:none}
+.pkv{position:absolute;right:6px;top:4px;font-size:12px;font-weight:650;color:var(--acc);pointer-events:none;white-space:nowrap}
+.srow.peeking .sc output{opacity:0}
+/* muestras del compositor y los menús mientras se mueven sus sliders (no se ven en Ajustes) */
+.peek-demo{position:fixed;left:50%;transform:translateX(-50%);width:min(520px,84vw);z-index:40;pointer-events:none;animation:rise .18s var(--ease)}
+.peek-demo.pd-k{bottom:46px}.peek-demo.pd-m{top:17vh}
+.pd-art{position:absolute;inset:-36px -30px;border-radius:calc(var(--rad) + 14px);overflow:hidden;
+  background:radial-gradient(circle at 16% 42%,var(--acc) 0 12%,transparent 46%),radial-gradient(circle at 84% 58%,var(--acc2) 0 14%,transparent 50%),
+    repeating-linear-gradient(0deg,color-mix(in srgb,var(--tx) 55%,transparent) 0 3px,transparent 3px 15px),color-mix(in srgb,var(--s2) 55%,transparent);
+  box-shadow:inset 0 0 0 1px var(--line)}
+.peek-demo .cbox,.peek-demo .pbox{position:relative}
+.peek-demo .cbox p{color:var(--mut);font-size:15px;padding:2px 0 10px}
+.peek-demo .sendbtn{width:30px;height:30px;display:block}
+.peek-demo .pin{height:46px;font-size:15px;color:var(--mut)}
+.peek-demo .pi{height:38px}
 /* esquinas */
 :root{--rad:12px}
 [data-corners=pixel]{--rad:0px}
