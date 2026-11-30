@@ -1,7 +1,7 @@
 #!/bin/bash
 # ZenAI — instalador de un clic para Linux
 DIR="$(cd "$(dirname "$0")" && pwd)"
-MODELO_INICIAL="llama3.2:3b"
+MODELO_INICIAL="huihui_ai/llama3.2-abliterate:3b"
 RAW="https://raw.githubusercontent.com/luckicla/ZenAI/main/cli/zenai.js"
 HOST="http://127.0.0.1:11434"
 

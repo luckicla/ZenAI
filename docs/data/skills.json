@@ -1,0 +1,519 @@
+{
+  "actualizado": "2026-11-30",
+  "categorias": [
+    "escritura",
+    "codigo",
+    "estudio",
+    "trabajo",
+    "negocio",
+    "creatividad",
+    "vision",
+    "utilidades",
+    "sin-censura"
+  ],
+  "skills": [
+    {
+      "id": "corrector-es",
+      "nombre": "Corrector de español",
+      "autor": "luckicla",
+      "icono": "✍️",
+      "categoria": "escritura",
+      "desc": "Corrige ortografía, gramática y puntuación sin cambiar tu estilo.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b",
+        "llama3.2:3b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "traductor",
+      "nombre": "Traductor",
+      "autor": "luckicla",
+      "icono": "🌍",
+      "categoria": "escritura",
+      "desc": "Traduce con naturalidad al idioma que elijas, cuidando el registro.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b",
+        "mistral:7b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "resumidor",
+      "nombre": "Resumidor",
+      "autor": "luckicla",
+      "icono": "📝",
+      "categoria": "escritura",
+      "desc": "Resume textos largos en ideas clave, con el nivel de detalle que pidas.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b",
+        "llama3.2:3b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "explicador-smr",
+      "nombre": "Explicador para estudiar (SMR/FP)",
+      "autor": "luckicla",
+      "icono": "🎓",
+      "categoria": "estudio",
+      "desc": "Tutor de Sistemas Microinformáticos y Redes y otros ciclos de FP.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b",
+        "deepseek-r1:7b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "examen-test",
+      "nombre": "Generador de exámenes tipo test",
+      "autor": "luckicla",
+      "icono": "🧪",
+      "categoria": "estudio",
+      "desc": "Crea tests de opción múltiple con solución y explicación.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "explicador-documentos",
+      "nombre": "Explicador de documentos y PDF",
+      "autor": "luckicla",
+      "icono": "📄",
+      "categoria": "estudio",
+      "desc": "Lee un documento y responde preguntas sobre él, citando el texto.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "archivo",
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b"
+      ],
+      "min_params": "7B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "programador",
+      "nombre": "Asistente de programación",
+      "autor": "luckicla",
+      "icono": "💻",
+      "categoria": "codigo",
+      "desc": "Programa y depura en el lenguaje que elijas, con código limpio y explicado.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5-coder:7b",
+        "qwen2.5-coder:3b",
+        "llama3.1:8b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "revisor-codigo",
+      "nombre": "Revisor de código",
+      "autor": "luckicla",
+      "icono": "🔍",
+      "categoria": "codigo",
+      "desc": "Revisión de código: bugs, seguridad, legibilidad y mejoras priorizadas.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5-coder:7b",
+        "deepseek-r1:7b",
+        "llama3.1:8b"
+      ],
+      "min_params": "7B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "experto-terminal",
+      "nombre": "Experto en terminal y bash",
+      "autor": "luckicla",
+      "icono": "🖥️",
+      "categoria": "codigo",
+      "desc": "Comandos de terminal para macOS, Linux y Windows, explicados y seguros.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5-coder:7b",
+        "qwen2.5:7b",
+        "llama3.1:8b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "experto-excel",
+      "nombre": "Experto en Excel y fórmulas",
+      "autor": "luckicla",
+      "icono": "📊",
+      "categoria": "trabajo",
+      "desc": "Fórmulas de Excel/Sheets en español, tablas dinámicas y limpieza de datos.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b",
+        "llama3.2:3b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "redactor-emails",
+      "nombre": "Redactor de emails profesionales",
+      "autor": "luckicla",
+      "icono": "📧",
+      "categoria": "trabajo",
+      "desc": "Escribe correos claros, educados y listos para enviar.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b",
+        "llama3.2:3b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "atencion-movil",
+      "nombre": "Atención al cliente de taller de móviles",
+      "autor": "luckicla",
+      "icono": "📱",
+      "categoria": "negocio",
+      "desc": "Responde clientes de una tienda de reparación de móviles con tono cercano y claro.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b",
+        "llama3.2:3b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "presupuesto-reparacion",
+      "nombre": "Presupuestos de reparación",
+      "autor": "luckicla",
+      "icono": "🧾",
+      "categoria": "negocio",
+      "desc": "Genera presupuestos claros de reparación con piezas, mano de obra e IVA.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b",
+        "deepseek-r1:7b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "descripcion-segunda-mano",
+      "nombre": "Descripciones de productos de segunda mano",
+      "autor": "luckicla",
+      "icono": "🏷️",
+      "categoria": "negocio",
+      "desc": "Anuncios atractivos y honestos para ordenadores y móviles de segunda mano.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b",
+        "llama3.2:3b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "posts-redes",
+      "nombre": "Posts para redes sociales",
+      "autor": "luckicla",
+      "icono": "📣",
+      "categoria": "escritura",
+      "desc": "Publicaciones para Instagram, TikTok, Facebook y X con gancho y hashtags.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b",
+        "mistral:7b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "guionista-shorts",
+      "nombre": "Guionista de vídeos cortos",
+      "autor": "luckicla",
+      "icono": "🎬",
+      "categoria": "creatividad",
+      "desc": "Guiones para TikTok, Reels y Shorts con gancho en los primeros 3 segundos.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b",
+        "mistral:7b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "lluvia-ideas",
+      "nombre": "Lluvia de ideas",
+      "autor": "luckicla",
+      "icono": "💡",
+      "categoria": "creatividad",
+      "desc": "Genera, combina y filtra ideas para proyectos, nombres, negocios y contenido.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b",
+        "mistral:7b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "coach-entrevistas",
+      "nombre": "Coach de entrevistas de trabajo",
+      "autor": "luckicla",
+      "icono": "🎤",
+      "categoria": "trabajo",
+      "desc": "Practica entrevistas con preguntas reales y feedback honesto.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b",
+        "mistral:7b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "planificador-semanal",
+      "nombre": "Planificador semanal",
+      "autor": "luckicla",
+      "icono": "📅",
+      "categoria": "utilidades",
+      "desc": "Organiza tu semana: tareas, prioridades y horarios realistas.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b",
+        "llama3.2:3b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "modo-breve",
+      "nombre": "Modo breve",
+      "autor": "luckicla",
+      "icono": "⚡",
+      "categoria": "utilidades",
+      "desc": "Respuestas ultracortas y al grano, sin rodeos.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "llama3.2:3b",
+        "qwen2.5:3b",
+        "qwen2.5:7b"
+      ],
+      "min_params": "1B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "analista-imagenes",
+      "nombre": "Analista de imágenes",
+      "autor": "luckicla",
+      "icono": "🖼️",
+      "categoria": "vision",
+      "desc": "Describe y analiza imágenes: objetos, texto, estado y detalles.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "imagen",
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "llava:7b",
+        "llama3.2-vision:11b",
+        "qwen2.5vl:7b"
+      ],
+      "min_params": "7B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "describir-video",
+      "nombre": "Describir vídeo",
+      "autor": "luckicla",
+      "icono": "🎞️",
+      "categoria": "vision",
+      "desc": "Describe un vídeo a partir de fotogramas: qué ocurre, cuándo y en qué orden.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "video",
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "llava:7b",
+        "qwen2.5vl:7b",
+        "llama3.2-vision:11b"
+      ],
+      "min_params": "7B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "extraer-facturas",
+      "nombre": "Extraer datos de facturas",
+      "autor": "luckicla",
+      "icono": "🧾",
+      "categoria": "vision",
+      "desc": "Lee una foto o captura de factura y devuelve los datos ordenados en tabla o JSON.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "imagen",
+        "archivo",
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "llava:7b",
+        "qwen2.5vl:7b",
+        "llama3.2-vision:11b"
+      ],
+      "min_params": "7B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "escritor-sin-limites",
+      "nombre": "Escritor creativo sin límites",
+      "autor": "luckicla",
+      "icono": "🔥",
+      "categoria": "sin-censura",
+      "desc": "Ficción sin sermones ni rechazos, para adultos. Recomendado con modelos dolphin/abliterated.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "dolphin-mistral:7b",
+        "dolphin-llama3:8b",
+        "qwen2.5:7b"
+      ],
+      "min_params": "7B",
+      "sin_censura": true,
+      "descargas": 0
+    },
+    {
+      "id": "roleplay-rol",
+      "nombre": "Roleplay: partida de rol",
+      "autor": "luckicla",
+      "icono": "🎲",
+      "categoria": "creatividad",
+      "desc": "Un máster de rol que dirige la aventura, interpreta a los personajes y lleva las reglas.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "llama3.1:8b",
+        "dolphin-mistral:7b"
+      ],
+      "min_params": "7B",
+      "sin_censura": false,
+      "descargas": 0
+    }
+  ]
+}

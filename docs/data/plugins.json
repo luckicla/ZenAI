@@ -1,0 +1,79 @@
+{
+  "actualizado": "2026-11-30",
+  "plugins": [
+    {
+      "id": "calculadora",
+      "nombre": "Calculadora",
+      "autor": "luckicla",
+      "icono": "🧮",
+      "desc": "Cálculo exacto de expresiones matemáticas, para que el modelo no se equivoque con los números.",
+      "version": "1.0.0",
+      "permisos": [],
+      "herramientas": [
+        "calcular"
+      ],
+      "descargas": 0
+    },
+    {
+      "id": "fecha-hora",
+      "nombre": "Fecha y hora",
+      "autor": "luckicla",
+      "icono": "🕒",
+      "desc": "Fecha y hora actuales (con zona horaria) y cálculo de días entre fechas o sumando días.",
+      "version": "1.0.0",
+      "permisos": [],
+      "herramientas": [
+        "fecha_hora_actual",
+        "calcular_fechas"
+      ],
+      "descargas": 0
+    },
+    {
+      "id": "tiempo-meteo",
+      "nombre": "El tiempo",
+      "autor": "luckicla",
+      "icono": "🌤️",
+      "desc": "Tiempo actual y previsión de 3 días de cualquier ciudad con Open-Meteo (sin clave).",
+      "version": "1.0.0",
+      "permisos": [
+        "red:api.open-meteo.com",
+        "red:geocoding-api.open-meteo.com"
+      ],
+      "herramientas": [
+        "tiempo_ciudad"
+      ],
+      "descargas": 0
+    },
+    {
+      "id": "wikipedia",
+      "nombre": "Wikipedia",
+      "autor": "luckicla",
+      "icono": "📚",
+      "desc": "Busca en la Wikipedia en español y devuelve el resumen de un artículo.",
+      "version": "1.0.0",
+      "permisos": [
+        "red:es.wikipedia.org"
+      ],
+      "herramientas": [
+        "buscar_wikipedia",
+        "resumen_wikipedia"
+      ],
+      "descargas": 0
+    },
+    {
+      "id": "portapapeles",
+      "nombre": "Portapapeles",
+      "autor": "luckicla",
+      "icono": "📋",
+      "desc": "Deja que el modelo lea lo que has copiado, para resumirlo, corregirlo o traducirlo sin pegarlo.",
+      "version": "1.0.0",
+      "permisos": [
+        "portapapeles"
+      ],
+      "herramientas": [
+        "leer_portapapeles"
+      ],
+      "descargas": 0
+    }
+  ]
+}

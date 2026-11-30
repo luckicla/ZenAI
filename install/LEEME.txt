@@ -5,7 +5,7 @@ MAC
 ---
 1. Clic derecho en «Instalar ZenAI.command» > Abrir > Abrir.
    (Solo la primera vez: macOS pide confirmación porque no es de la App Store.)
-2. Espera: instala el motor (Ollama), baja el modelo llama3.2:3b (~2 GB) e instala el comando «zenai».
+2. Espera: instala el motor (Ollama), baja el modelo un modelo sin censura pequeño (Llama 3.2 3B abliterated, ~2 GB) e instala el comando «zenai».
 3. Si ya tienes la app ZenAI en Aplicaciones, se abre sola.
 4. Abre una terminal nueva y escribe: zenai   (necesita Node 18+: nodejs.org)
 5. Para apagar el motor y no gastar batería: «Apagar ZenAI.command».
@@ -17,7 +17,7 @@ WINDOWS 10/11
 1. Descomprime el zip y haz doble clic en «Instalar ZenAI (Windows).bat».
    Windows SmartScreen puede avisar de «Windows protegió su PC» porque el archivo no está firmado:
    pulsa «Más información» y luego «Ejecutar de todas formas».
-2. Espera: instala el motor (Ollama), baja el modelo llama3.2:3b (~2 GB) e instala el comando «zenai».
+2. Espera: instala el motor (Ollama), baja el modelo un modelo sin censura pequeño (Llama 3.2 3B abliterated, ~2 GB) e instala el comando «zenai».
 3. Si ya tienes la app ZenAI instalada, se abre sola.
 4. Abre una terminal nueva (CMD o PowerShell) y escribe: zenai
    (usa Node 18+ si lo tienes; si no, la app ZenAI instalada).
@@ -32,7 +32,7 @@ Ideal para portátiles: gasta poco con el modo Ahorro. Necesita curl y sudo.
       bash instalar-linux.sh
    (si no arranca: chmod +x instalar-linux.sh apagar-linux.sh)
 2. Pedirá tu contraseña para instalar el motor (Ollama, con su script oficial), baja el modelo
-   llama3.2:3b (~2 GB) e instala el comando «zenai» en ~/.local/bin.
+   un modelo sin censura pequeño (Llama 3.2 3B abliterated, ~2 GB) e instala el comando «zenai» en ~/.local/bin.
 3. La app ZenAI se descarga aparte desde github.com/luckicla/ZenAI/releases:
    - .deb:      sudo apt install ./ZenAI-*-linux-amd64.deb   (queda en el menú de aplicaciones)
    - AppImage:  chmod +x ZenAI-*-linux-x86_64.AppImage y doble clic (se actualiza sola).

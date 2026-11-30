@@ -1,7 +1,7 @@
 ﻿# ZenAI - instalador para Windows 10/11
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Modelo = 'llama3.2:3b'
+$Modelo = 'huihui_ai/llama3.2-abliterate:3b'
 $Raw = 'https://raw.githubusercontent.com/luckicla/ZenAI/main/cli/zenai.js'
 $HostUrl = 'http://127.0.0.1:11434'
 $Aqui = Split-Path -Parent $MyInvocation.MyCommand.Path

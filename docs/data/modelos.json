@@ -1,0 +1,4103 @@
+{
+ "actualizado": "2026-11-30",
+ "modelo_inicial": "huihui_ai/llama3.2-abliterate:3b",
+ "modelo_inicial_alternativo": "llama3.2:3b",
+ "modelos": [
+  {
+   "id": "huihui_ai/llama3.2-abliterate",
+   "nombre": "Llama 3.2 abliterated",
+   "autor": "huihui_ai (base Meta)",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Llama 3.2 Community",
+   "desc": "Llama 3.2 sin rechazos. Rápido y con buen español; la opción por defecto para portátiles.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/llama3.2-abliterate:1b",
+     "params": "1B",
+     "disco_gb": 0.96,
+     "ram_gb": 2.0,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/llama3.2-abliterate:3b",
+     "params": "3B",
+     "disco_gb": 2.2,
+     "ram_gb": 3.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 100
+  },
+  {
+   "id": "huihui_ai/qwen3.5-abliterated",
+   "nombre": "Qwen 3.5 abliterated",
+   "autor": "huihui_ai (base Alibaba)",
+   "tipos": [
+    "chat",
+    "vision",
+    "razonamiento"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Qwen 3.5 sin rechazos, con visión y contexto de 256K. Piensa antes de responder (más lento).",
+   "variantes": [
+    {
+     "tag": "huihui_ai/qwen3.5-abliterated:0.8b",
+     "params": "0.8B",
+     "disco_gb": 1.0,
+     "ram_gb": 2.2,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "huihui_ai/qwen3.5-abliterated:2b",
+     "params": "2B",
+     "disco_gb": 1.9,
+     "ram_gb": 3.1,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "huihui_ai/qwen3.5-abliterated:4b",
+     "params": "4B",
+     "disco_gb": 3.3,
+     "ram_gb": 4.8,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "huihui_ai/qwen3.5-abliterated:9b",
+     "params": "9B",
+     "disco_gb": 6.6,
+     "ram_gb": 8.1,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "huihui_ai/qwen3.5-abliterated:27b",
+     "params": "27B",
+     "disco_gb": 17,
+     "ram_gb": 18.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "huihui_ai/qwen3.5-abliterated:35b",
+     "params": "35B (MoE)",
+     "disco_gb": 24,
+     "ram_gb": 25.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "huihui_ai/qwen3.5-abliterated:122b",
+     "params": "122B (MoE)",
+     "disco_gb": 81,
+     "ram_gb": 82.5,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 98
+  },
+  {
+   "id": "huihui_ai/qwen3-abliterated",
+   "nombre": "Qwen 3 abliterated",
+   "autor": "huihui_ai (base Alibaba)",
+   "tipos": [
+    "chat",
+    "razonamiento"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Qwen 3 sin rechazos, con modo razonamiento. Muchos tamaños, del 0.6B al 235B.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/qwen3-abliterated:0.6b",
+     "params": "0.6B",
+     "disco_gb": 0.4,
+     "ram_gb": 1.4,
+     "ctx_max": 40960
+    },
+    {
+     "tag": "huihui_ai/qwen3-abliterated:1.7b",
+     "params": "1.7B",
+     "disco_gb": 1.1,
+     "ram_gb": 2.4,
+     "ctx_max": 40960
+    },
+    {
+     "tag": "huihui_ai/qwen3-abliterated:4b",
+     "params": "4B",
+     "disco_gb": 2.5,
+     "ram_gb": 3.8,
+     "ctx_max": 40960
+    },
+    {
+     "tag": "huihui_ai/qwen3-abliterated:8b",
+     "params": "8B",
+     "disco_gb": 5.0,
+     "ram_gb": 6.5,
+     "ctx_max": 40960
+    },
+    {
+     "tag": "huihui_ai/qwen3-abliterated:14b",
+     "params": "14B",
+     "disco_gb": 9.0,
+     "ram_gb": 10.5,
+     "ctx_max": 40960
+    },
+    {
+     "tag": "huihui_ai/qwen3-abliterated:16b",
+     "params": "16B",
+     "disco_gb": 9.8,
+     "ram_gb": 11.3,
+     "ctx_max": 40960
+    },
+    {
+     "tag": "huihui_ai/qwen3-abliterated:30b",
+     "params": "30B (MoE)",
+     "disco_gb": 19,
+     "ram_gb": 20.5,
+     "ctx_max": 40960
+    },
+    {
+     "tag": "huihui_ai/qwen3-abliterated:32b",
+     "params": "32B",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 40960
+    },
+    {
+     "tag": "huihui_ai/qwen3-abliterated:235b",
+     "params": "235B (MoE)",
+     "disco_gb": 112,
+     "ram_gb": 113.5,
+     "ctx_max": 40960
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 96
+  },
+  {
+   "id": "huihui_ai/qwen2.5-abliterate",
+   "nombre": "Qwen 2.5 abliterated",
+   "autor": "huihui_ai (base Alibaba)",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Ver ficha (el 3B y el 72B no son Apache)",
+   "desc": "Qwen 2.5 sin rechazos. Sólido, estable y sin modo de pensar.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/qwen2.5-abliterate:0.5b",
+     "params": "0.5B",
+     "disco_gb": 0.4,
+     "ram_gb": 1.4,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/qwen2.5-abliterate:1.5b",
+     "params": "1.5B",
+     "disco_gb": 1.0,
+     "ram_gb": 2.2,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/qwen2.5-abliterate:3b",
+     "params": "3B",
+     "disco_gb": 1.9,
+     "ram_gb": 3.1,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/qwen2.5-abliterate:7b",
+     "params": "7B",
+     "disco_gb": 4.7,
+     "ram_gb": 6.2,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/qwen2.5-abliterate:14b",
+     "params": "14B",
+     "disco_gb": 9.0,
+     "ram_gb": 10.5,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/qwen2.5-abliterate:32b",
+     "params": "32B",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/qwen2.5-abliterate:72b",
+     "params": "72B",
+     "disco_gb": 47,
+     "ram_gb": 48.5,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 94
+  },
+  {
+   "id": "huihui_ai/dolphin3-abliterated",
+   "nombre": "Dolphin 3 abliterated",
+   "autor": "huihui_ai (base Cognitive Computations / Meta)",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Llama 3.1 Community",
+   "desc": "Dolphin 3 (Llama 3.1 8B) con el abliterado extra. Conversacional y obediente.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/dolphin3-abliterated:8b",
+     "params": "8B",
+     "disco_gb": 4.9,
+     "ram_gb": 6.4,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 92
+  },
+  {
+   "id": "dolphin3",
+   "nombre": "Dolphin 3",
+   "autor": "Cognitive Computations",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "sin censura por entrenamiento (dataset filtrado de rechazos); responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Llama 3.1 Community",
+   "desc": "Dolphin 3 (base Llama 3.1 8B): asistente obediente y poco restrictivo.",
+   "variantes": [
+    {
+     "tag": "dolphin3:8b",
+     "params": "8B",
+     "disco_gb": 4.9,
+     "ram_gb": 6.4,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 91
+  },
+  {
+   "id": "huihui_ai/qwen2.5-coder-abliterate",
+   "nombre": "Qwen 2.5 Coder abliterated",
+   "autor": "huihui_ai (base Alibaba)",
+   "tipos": [
+    "codigo",
+    "herramientas"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Qwen 2.5 Coder sin rechazos, para programar.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/qwen2.5-coder-abliterate:0.5b",
+     "params": "0.5B",
+     "disco_gb": 0.4,
+     "ram_gb": 1.4,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/qwen2.5-coder-abliterate:1.5b",
+     "params": "1.5B",
+     "disco_gb": 1.1,
+     "ram_gb": 2.4,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/qwen2.5-coder-abliterate:3b",
+     "params": "3B",
+     "disco_gb": 1.9,
+     "ram_gb": 3.1,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/qwen2.5-coder-abliterate:7b",
+     "params": "7B",
+     "disco_gb": 4.7,
+     "ram_gb": 6.2,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/qwen2.5-coder-abliterate:14b",
+     "params": "14B",
+     "disco_gb": 9.0,
+     "ram_gb": 10.5,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/qwen2.5-coder-abliterate:32b",
+     "params": "32B",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 90
+  },
+  {
+   "id": "huihui_ai/Hermes-3-Llama-3.2-abliterated",
+   "nombre": "Hermes 3 (Llama 3.2) abliterated",
+   "autor": "huihui_ai (base Nous Research)",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Llama 3.2 Community",
+   "desc": "Hermes 3 de 3B sin rechazos; buen seguimiento de instrucciones para su tamaño.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/Hermes-3-Llama-3.2-abliterated:3b-q4_K_M",
+     "params": "3B",
+     "disco_gb": 2.0,
+     "ram_gb": 3.2,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 89
+  },
+  {
+   "id": "huihui_ai/granite4.1-abliterated",
+   "nombre": "Granite 4.1 abliterated",
+   "autor": "huihui_ai (base IBM)",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "Granite 4.1 de IBM sin rechazos. Contexto de 128K, eficiente en memoria.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/granite4.1-abliterated:3b",
+     "params": "3B",
+     "disco_gb": 2.1,
+     "ram_gb": 3.4,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/granite4.1-abliterated:8b",
+     "params": "8B",
+     "disco_gb": 5.3,
+     "ram_gb": 6.8,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/granite4.1-abliterated:30b",
+     "params": "30B",
+     "disco_gb": 17,
+     "ram_gb": 18.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 87
+  },
+  {
+   "id": "huihui_ai/phi4-mini-abliterated",
+   "nombre": "Phi-4 mini abliterated",
+   "autor": "huihui_ai (base Microsoft)",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "MIT",
+   "desc": "Phi-4 mini (3.8B) sin rechazos. Razona bien para su tamaño; español justito.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/phi4-mini-abliterated:3.8b",
+     "params": "3.8B",
+     "disco_gb": 2.5,
+     "ram_gb": 3.8,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 86
+  },
+  {
+   "id": "hf.co/bartowski/Llama-3.2-3B-Instruct-uncensored-GGUF",
+   "nombre": "Llama 3.2 3B Uncensored (HF)",
+   "autor": "bartowski (base Meta)",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "GGUF comunitario de Hugging Face; versión sin rechazos (abliterated/uncensored), úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Llama 3.2 Community",
+   "desc": "Llama 3.2 3B sin censura en GGUF de Hugging Face; alternativa a la abliterated de Ollama.",
+   "variantes": [
+    {
+     "tag": "hf.co/bartowski/Llama-3.2-3B-Instruct-uncensored-GGUF:Q4_K_M",
+     "params": "3B",
+     "disco_gb": 2.24,
+     "ram_gb": 3.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 85
+  },
+  {
+   "id": "huihui_ai/deepseek-r1-abliterated",
+   "nombre": "DeepSeek-R1 abliterated",
+   "autor": "huihui_ai (base DeepSeek)",
+   "tipos": [
+    "razonamiento"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "MIT",
+   "desc": "Versiones destiladas de DeepSeek-R1 sin rechazos. Piensan en voz alta; son lentas en portátil.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/deepseek-r1-abliterated:1.5b",
+     "params": "1.5B",
+     "disco_gb": 1.1,
+     "ram_gb": 2.4,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/deepseek-r1-abliterated:7b",
+     "params": "7B",
+     "disco_gb": 4.7,
+     "ram_gb": 6.2,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/deepseek-r1-abliterated:8b",
+     "params": "8B",
+     "disco_gb": 5.0,
+     "ram_gb": 6.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/deepseek-r1-abliterated:14b",
+     "params": "14B",
+     "disco_gb": 9.0,
+     "ram_gb": 10.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/deepseek-r1-abliterated:32b",
+     "params": "32B",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/deepseek-r1-abliterated:70b",
+     "params": "70B",
+     "disco_gb": 43,
+     "ram_gb": 44.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 84
+  },
+  {
+   "id": "dolphin-llama3",
+   "nombre": "Dolphin Llama 3",
+   "autor": "Cognitive Computations",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "sin censura por entrenamiento (dataset filtrado de rechazos); responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Llama 3 Community",
+   "desc": "Dolphin sobre Llama 3. Contexto corto (8K).",
+   "variantes": [
+    {
+     "tag": "dolphin-llama3:8b",
+     "params": "8B",
+     "disco_gb": 4.7,
+     "ram_gb": 6.2,
+     "ctx_max": 8192
+    },
+    {
+     "tag": "dolphin-llama3:70b",
+     "params": "70B",
+     "disco_gb": 40,
+     "ram_gb": 41.5,
+     "ctx_max": 8192
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 83
+  },
+  {
+   "id": "dolphin-mistral",
+   "nombre": "Dolphin Mistral",
+   "autor": "Cognitive Computations",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "sin censura por entrenamiento (dataset filtrado de rechazos); responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Dolphin sobre Mistral 7B: ligero y obediente.",
+   "variantes": [
+    {
+     "tag": "dolphin-mistral:7b",
+     "params": "7B",
+     "disco_gb": 4.1,
+     "ram_gb": 5.6,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 82
+  },
+  {
+   "id": "hf.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF",
+   "nombre": "Qwen 3.5 4B abliterated (HF)",
+   "autor": "mradermacher (base Alibaba)",
+   "tipos": [
+    "chat",
+    "razonamiento"
+   ],
+   "sin_censura": true,
+   "nota_censura": "GGUF comunitario de Hugging Face; versión sin rechazos (abliterated/uncensored), úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Qwen 3.5 4B abliterated en GGUF Q4_K_M (sin visión por esta vía).",
+   "variantes": [
+    {
+     "tag": "hf.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF:Q4_K_M",
+     "params": "4B",
+     "disco_gb": 2.71,
+     "ram_gb": 4.0,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 80
+  },
+  {
+   "id": "huihui_ai/qwen3-vl-abliterated",
+   "nombre": "Qwen3-VL abliterated",
+   "autor": "huihui_ai (base Alibaba)",
+   "tipos": [
+    "vision",
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Qwen3-VL sin rechazos: entiende imágenes.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/qwen3-vl-abliterated:2b",
+     "params": "2B",
+     "disco_gb": 1.9,
+     "ram_gb": 3.1,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "huihui_ai/qwen3-vl-abliterated:4b",
+     "params": "4B",
+     "disco_gb": 3.3,
+     "ram_gb": 4.8,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "huihui_ai/qwen3-vl-abliterated:8b",
+     "params": "8B",
+     "disco_gb": 6.1,
+     "ram_gb": 7.6,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "huihui_ai/qwen3-vl-abliterated:30b",
+     "params": "30B (MoE)",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "huihui_ai/qwen3-vl-abliterated:32b",
+     "params": "32B",
+     "disco_gb": 21,
+     "ram_gb": 22.5,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 78
+  },
+  {
+   "id": "huihui_ai/falcon3-abliterated",
+   "nombre": "Falcon 3 abliterated",
+   "autor": "huihui_ai (base TII)",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "Falcon LLM TII License",
+   "desc": "Falcon 3 sin rechazos. Ligero; el de 1B solo tiene 8K de contexto.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/falcon3-abliterated:1b",
+     "params": "1B",
+     "disco_gb": 1.1,
+     "ram_gb": 2.4,
+     "ctx_max": 8192
+    },
+    {
+     "tag": "huihui_ai/falcon3-abliterated:3b",
+     "params": "3B",
+     "disco_gb": 2.0,
+     "ram_gb": 3.2,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/falcon3-abliterated:7b",
+     "params": "7B",
+     "disco_gb": 4.6,
+     "ram_gb": 6.1,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/falcon3-abliterated:10b",
+     "params": "10B",
+     "disco_gb": 6.3,
+     "ram_gb": 7.8,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 75
+  },
+  {
+   "id": "huihui_ai/lfm2.5-abliterated",
+   "nombre": "LFM 2.5 abliterated",
+   "autor": "huihui_ai (base Liquid AI)",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Modelo diminuto (1.2B) sin rechazos, muy rápido y con poca memoria.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/lfm2.5-abliterated:1.2b",
+     "params": "1.2B",
+     "disco_gb": 0.73,
+     "ram_gb": 1.7,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 72
+  },
+  {
+   "id": "huihui_ai/granite3.2-abliterated",
+   "nombre": "Granite 3.2 abliterated",
+   "autor": "huihui_ai (base IBM)",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "Granite 3.2 sin rechazos; el de 2B es muy ligero.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/granite3.2-abliterated:2b",
+     "params": "2B",
+     "disco_gb": 1.5,
+     "ram_gb": 2.8,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/granite3.2-abliterated:8b",
+     "params": "8B",
+     "disco_gb": 4.9,
+     "ram_gb": 6.4,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 70
+  },
+  {
+   "id": "llama3.2",
+   "nombre": "Llama 3.2",
+   "autor": "Meta",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Llama 3.2 Community",
+   "desc": "Pequeño y rápido, con español correcto. El modelo seguro por defecto.",
+   "variantes": [
+    {
+     "tag": "llama3.2:1b",
+     "params": "1B",
+     "disco_gb": 1.3,
+     "ram_gb": 2.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "llama3.2:3b",
+     "params": "3B",
+     "disco_gb": 2.0,
+     "ram_gb": 3.2,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 70
+  },
+  {
+   "id": "qwen3.5",
+   "nombre": "Qwen 3.5",
+   "autor": "Alibaba",
+   "tipos": [
+    "chat",
+    "vision",
+    "razonamiento",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Multimodal con 256K de contexto. Por defecto piensa antes de responder.",
+   "variantes": [
+    {
+     "tag": "qwen3.5:0.8b",
+     "params": "0.8B",
+     "disco_gb": 1.2,
+     "ram_gb": 2.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "qwen3.5:2b",
+     "params": "2B",
+     "disco_gb": 2.7,
+     "ram_gb": 4.0,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "qwen3.5:4b",
+     "params": "4B",
+     "disco_gb": 3.3,
+     "ram_gb": 4.8,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "qwen3.5:9b",
+     "params": "9B",
+     "disco_gb": 6.6,
+     "ram_gb": 8.1,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "qwen3.5:27b",
+     "params": "27B",
+     "disco_gb": 17,
+     "ram_gb": 18.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "qwen3.5:35b",
+     "params": "35B (MoE)",
+     "disco_gb": 22,
+     "ram_gb": 23.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "qwen3.5:122b",
+     "params": "122B (MoE)",
+     "disco_gb": 81,
+     "ram_gb": 82.5,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 68
+  },
+  {
+   "id": "gemma4",
+   "nombre": "Gemma 4",
+   "autor": "Google",
+   "tipos": [
+    "chat",
+    "vision",
+    "razonamiento",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Gemma 4 multimodal; los E2B y E4B están pensados para equipos modestos.",
+   "variantes": [
+    {
+     "tag": "gemma4:e2b",
+     "params": "E2B",
+     "disco_gb": 4.6,
+     "ram_gb": 6.1,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "gemma4:e4b",
+     "params": "E4B",
+     "disco_gb": 6.6,
+     "ram_gb": 8.1,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "gemma4:12b",
+     "params": "12B",
+     "disco_gb": 8.0,
+     "ram_gb": 9.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "gemma4:26b",
+     "params": "26B (MoE)",
+     "disco_gb": 18,
+     "ram_gb": 19.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "gemma4:31b",
+     "params": "31B",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 67
+  },
+  {
+   "id": "qwen3",
+   "nombre": "Qwen 3",
+   "autor": "Alibaba",
+   "tipos": [
+    "chat",
+    "razonamiento",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Familia completa con modo razonamiento; muy buena relación calidad/tamaño.",
+   "variantes": [
+    {
+     "tag": "qwen3:0.6b",
+     "params": "0.6B",
+     "disco_gb": 0.52,
+     "ram_gb": 1.5,
+     "ctx_max": 40960
+    },
+    {
+     "tag": "qwen3:1.7b",
+     "params": "1.7B",
+     "disco_gb": 1.4,
+     "ram_gb": 2.6,
+     "ctx_max": 40960
+    },
+    {
+     "tag": "qwen3:4b",
+     "params": "4B",
+     "disco_gb": 2.5,
+     "ram_gb": 3.8,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "qwen3:8b",
+     "params": "8B",
+     "disco_gb": 5.2,
+     "ram_gb": 6.7,
+     "ctx_max": 40960
+    },
+    {
+     "tag": "qwen3:14b",
+     "params": "14B",
+     "disco_gb": 9.3,
+     "ram_gb": 10.8,
+     "ctx_max": 40960
+    },
+    {
+     "tag": "qwen3:30b",
+     "params": "30B (MoE)",
+     "disco_gb": 19,
+     "ram_gb": 20.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "qwen3:32b",
+     "params": "32B",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 40960
+    },
+    {
+     "tag": "qwen3:235b",
+     "params": "235B (MoE)",
+     "disco_gb": 142,
+     "ram_gb": 143.5,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 66
+  },
+  {
+   "id": "huihui_ai/gemma-4-abliterated",
+   "nombre": "Gemma 4 abliterated",
+   "autor": "huihui_ai (base Google)",
+   "tipos": [
+    "chat",
+    "vision",
+    "razonamiento"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Gemma 4 sin rechazos. Los tamaños son los que muestra ollama.com y son más pesados que los oficiales.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/gemma-4-abliterated:e2b",
+     "params": "E2B",
+     "disco_gb": 7.2,
+     "ram_gb": 8.7,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/gemma-4-abliterated:e4b",
+     "params": "E4B",
+     "disco_gb": 9.6,
+     "ram_gb": 11.1,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/gemma-4-abliterated:12b",
+     "params": "12B",
+     "disco_gb": 7.6,
+     "ram_gb": 9.1,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/gemma-4-abliterated:26b",
+     "params": "26B (MoE)",
+     "disco_gb": 18,
+     "ram_gb": 19.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "huihui_ai/gemma-4-abliterated:31b",
+     "params": "31B",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "huihui_ai/gemma-4-abliterated:48b",
+     "params": "48B",
+     "disco_gb": 33,
+     "ram_gb": 34.5,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 65
+  },
+  {
+   "id": "gemma3",
+   "nombre": "Gemma 3",
+   "autor": "Google",
+   "tipos": [
+    "chat",
+    "vision"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Gemma",
+   "desc": "Buen español y visión (4B en adelante). El 4B es una joya para portátil.",
+   "variantes": [
+    {
+     "tag": "gemma3:270m",
+     "params": "270M",
+     "disco_gb": 0.29,
+     "ram_gb": 1.3,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "gemma3:1b",
+     "params": "1B",
+     "disco_gb": 0.81,
+     "ram_gb": 1.8,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "gemma3:4b",
+     "params": "4B",
+     "disco_gb": 3.4,
+     "ram_gb": 4.9,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "gemma3:12b",
+     "params": "12B",
+     "disco_gb": 8.2,
+     "ram_gb": 9.7,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "gemma3:27b",
+     "params": "27B",
+     "disco_gb": 17,
+     "ram_gb": 18.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 65
+  },
+  {
+   "id": "qwen2.5",
+   "nombre": "Qwen 2.5",
+   "autor": "Alibaba",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0 (3B y 72B: licencia propia)",
+   "desc": "Muy estable y con buen español; sin modo de pensar.",
+   "variantes": [
+    {
+     "tag": "qwen2.5:0.5b",
+     "params": "0.5B",
+     "disco_gb": 0.4,
+     "ram_gb": 1.4,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "qwen2.5:1.5b",
+     "params": "1.5B",
+     "disco_gb": 1.0,
+     "ram_gb": 2.2,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "qwen2.5:3b",
+     "params": "3B",
+     "disco_gb": 1.9,
+     "ram_gb": 3.1,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "qwen2.5:7b",
+     "params": "7B",
+     "disco_gb": 4.7,
+     "ram_gb": 6.2,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "qwen2.5:14b",
+     "params": "14B",
+     "disco_gb": 9.0,
+     "ram_gb": 10.5,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "qwen2.5:32b",
+     "params": "32B",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "qwen2.5:72b",
+     "params": "72B",
+     "disco_gb": 47,
+     "ram_gb": 48.5,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 64
+  },
+  {
+   "id": "qwen2.5-coder",
+   "nombre": "Qwen 2.5 Coder",
+   "autor": "Alibaba",
+   "tipos": [
+    "codigo",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Apache 2.0 (3B: licencia propia)",
+   "desc": "El mejor equilibrio para programar en local con poca RAM.",
+   "variantes": [
+    {
+     "tag": "qwen2.5-coder:0.5b",
+     "params": "0.5B",
+     "disco_gb": 0.4,
+     "ram_gb": 1.4,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "qwen2.5-coder:1.5b",
+     "params": "1.5B",
+     "disco_gb": 1.0,
+     "ram_gb": 2.2,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "qwen2.5-coder:3b",
+     "params": "3B",
+     "disco_gb": 1.9,
+     "ram_gb": 3.1,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "qwen2.5-coder:7b",
+     "params": "7B",
+     "disco_gb": 4.7,
+     "ram_gb": 6.2,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "qwen2.5-coder:14b",
+     "params": "14B",
+     "disco_gb": 9.0,
+     "ram_gb": 10.5,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "qwen2.5-coder:32b",
+     "params": "32B",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 63
+  },
+  {
+   "id": "llama3.1",
+   "nombre": "Llama 3.1",
+   "autor": "Meta",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Llama 3.1 Community",
+   "desc": "El clásico de 8B; el 70B y el 405B no caben en un portátil.",
+   "variantes": [
+    {
+     "tag": "llama3.1:8b",
+     "params": "8B",
+     "disco_gb": 4.9,
+     "ram_gb": 6.4,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "llama3.1:70b",
+     "params": "70B",
+     "disco_gb": 43,
+     "ram_gb": 44.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "llama3.1:405b",
+     "params": "405B",
+     "disco_gb": 243,
+     "ram_gb": 244.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 62
+  },
+  {
+   "id": "huihui_ai/qwen2.5-1m-abliterated",
+   "nombre": "Qwen 2.5 1M abliterated",
+   "autor": "huihui_ai (base Alibaba)",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Qwen 2.5 sin rechazos con contexto declarado de hasta 1M (en portátil, la RAM lo limita mucho).",
+   "variantes": [
+    {
+     "tag": "huihui_ai/qwen2.5-1m-abliterated:7b",
+     "params": "7B",
+     "disco_gb": 4.7,
+     "ram_gb": 6.2,
+     "ctx_max": 1048576
+    },
+    {
+     "tag": "huihui_ai/qwen2.5-1m-abliterated:14b",
+     "params": "14B",
+     "disco_gb": 9.0,
+     "ram_gb": 10.5,
+     "ctx_max": 1048576
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 60
+  },
+  {
+   "id": "huihui_ai/gemma3-abliterated",
+   "nombre": "Gemma 3 abliterated",
+   "autor": "huihui_ai (base Google)",
+   "tipos": [
+    "chat",
+    "vision"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza. Los tags 4b/12b/27b son pesados.",
+   "espanol": "bueno",
+   "licencia": "Gemma",
+   "desc": "Gemma 3 sin rechazos. Ojo: los tamaños de 4B en adelante pesan mucho (sin cuantizar).",
+   "variantes": [
+    {
+     "tag": "huihui_ai/gemma3-abliterated:270m",
+     "params": "270M",
+     "disco_gb": 0.54,
+     "ram_gb": 1.5,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/gemma3-abliterated:1b",
+     "params": "1B",
+     "disco_gb": 0.81,
+     "ram_gb": 1.8,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/gemma3-abliterated:4b",
+     "params": "4B",
+     "disco_gb": 8.6,
+     "ram_gb": 10.1,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/gemma3-abliterated:12b",
+     "params": "12B",
+     "disco_gb": 24,
+     "ram_gb": 25.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/gemma3-abliterated:27b",
+     "params": "27B",
+     "disco_gb": 55,
+     "ram_gb": 56.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 60
+  },
+  {
+   "id": "hf.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF",
+   "nombre": "Qwen 3.5 9B abliterated (HF)",
+   "autor": "mradermacher (base Alibaba)",
+   "tipos": [
+    "chat",
+    "razonamiento"
+   ],
+   "sin_censura": true,
+   "nota_censura": "GGUF comunitario de Hugging Face; versión sin rechazos (abliterated/uncensored), úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Qwen 3.5 9B abliterated en GGUF Q4_K_M.",
+   "variantes": [
+    {
+     "tag": "hf.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF:Q4_K_M",
+     "params": "9B",
+     "disco_gb": 5.6,
+     "ram_gb": 7.1,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 60
+  },
+  {
+   "id": "ministral-3",
+   "nombre": "Ministral 3",
+   "autor": "Mistral AI",
+   "tipos": [
+    "chat",
+    "vision",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Los pequeños de Mistral, con visión y 256K de contexto.",
+   "variantes": [
+    {
+     "tag": "ministral-3:3b",
+     "params": "3B",
+     "disco_gb": 3.0,
+     "ram_gb": 4.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "ministral-3:8b",
+     "params": "8B",
+     "disco_gb": 6.0,
+     "ram_gb": 7.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "ministral-3:14b",
+     "params": "14B",
+     "disco_gb": 9.1,
+     "ram_gb": 10.6,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 60
+  },
+  {
+   "id": "hf.co/mradermacher/Huihui-Qwen3-8B-abliterated-v2-GGUF",
+   "nombre": "Qwen 3 8B abliterated v2 (HF)",
+   "autor": "mradermacher (base Alibaba)",
+   "tipos": [
+    "chat",
+    "razonamiento"
+   ],
+   "sin_censura": true,
+   "nota_censura": "GGUF comunitario de Hugging Face; versión sin rechazos (abliterated/uncensored), úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Qwen 3 8B abliterated v2 en GGUF Q4_K_M.",
+   "variantes": [
+    {
+     "tag": "hf.co/mradermacher/Huihui-Qwen3-8B-abliterated-v2-GGUF:Q4_K_M",
+     "params": "8B",
+     "disco_gb": 5.03,
+     "ram_gb": 6.5,
+     "ctx_max": 40960
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 58
+  },
+  {
+   "id": "phi4-mini",
+   "nombre": "Phi-4 mini",
+   "autor": "Microsoft",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "MIT",
+   "desc": "3.8B con buen razonamiento para su tamaño; español justito.",
+   "variantes": [
+    {
+     "tag": "phi4-mini:3.8b",
+     "params": "3.8B",
+     "disco_gb": 2.5,
+     "ram_gb": 3.8,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 58
+  },
+  {
+   "id": "huihui_ai/aya-expanse-abliterated",
+   "nombre": "Aya Expanse abliterated",
+   "autor": "huihui_ai (base Cohere)",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "CC-BY-NC (no comercial)",
+   "desc": "Aya Expanse multilingüe sin rechazos; pensado para 23 idiomas, incluido el español.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/aya-expanse-abliterated:8b",
+     "params": "8B",
+     "disco_gb": 5.1,
+     "ram_gb": 6.6,
+     "ctx_max": 8192
+    },
+    {
+     "tag": "huihui_ai/aya-expanse-abliterated:32b",
+     "params": "32B",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 55
+  },
+  {
+   "id": "hf.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF",
+   "nombre": "Gemma 4 E4B uncensored heretic (HF)",
+   "autor": "llmfan46 (base Google)",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "GGUF comunitario de Hugging Face; versión sin rechazos (abliterated/uncensored), úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Gemma 4 E4B sin censura (método heretic) en GGUF Q4_K_M.",
+   "variantes": [
+    {
+     "tag": "hf.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF:Q4_K_M",
+     "params": "E4B",
+     "disco_gb": 5.34,
+     "ram_gb": 6.8,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 55
+  },
+  {
+   "id": "gemma2",
+   "nombre": "Gemma 2",
+   "autor": "Google",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Gemma",
+   "desc": "Gemma 2: 2B ligero y 9B de calidad. Contexto de 8K.",
+   "variantes": [
+    {
+     "tag": "gemma2:2b",
+     "params": "2B",
+     "disco_gb": 1.6,
+     "ram_gb": 2.9,
+     "ctx_max": 8192
+    },
+    {
+     "tag": "gemma2:9b",
+     "params": "9B",
+     "disco_gb": 5.4,
+     "ram_gb": 6.9,
+     "ctx_max": 8192
+    },
+    {
+     "tag": "gemma2:27b",
+     "params": "27B",
+     "disco_gb": 16,
+     "ram_gb": 17.5,
+     "ctx_max": 8192
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 55
+  },
+  {
+   "id": "huihui_ai/command-r7b-abliterated",
+   "nombre": "Command R7B abliterated",
+   "autor": "huihui_ai (base Cohere)",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "CC-BY-NC (no comercial)",
+   "desc": "Command R7B sin rechazos; bueno con RAG y herramientas.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/command-r7b-abliterated:7b",
+     "params": "7B",
+     "disco_gb": 5.1,
+     "ram_gb": 6.6,
+     "ctx_max": 8192
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 52
+  },
+  {
+   "id": "mistral-nemo",
+   "nombre": "Mistral Nemo",
+   "autor": "Mistral AI",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "12B multilingüe, muy bueno en español.",
+   "variantes": [
+    {
+     "tag": "mistral-nemo:12b",
+     "params": "12B",
+     "disco_gb": 7.1,
+     "ram_gb": 8.6,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 52
+  },
+  {
+   "id": "huihui_ai/exaone3.5-abliterated",
+   "nombre": "EXAONE 3.5 abliterated",
+   "autor": "huihui_ai (base LG AI)",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "EXAONE AI Model License (no comercial)",
+   "desc": "EXAONE 3.5 sin rechazos; más fuerte en inglés y coreano que en español.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/exaone3.5-abliterated:2.4b",
+     "params": "2.4B",
+     "disco_gb": 1.6,
+     "ram_gb": 2.9,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/exaone3.5-abliterated:7.8b",
+     "params": "7.8B",
+     "disco_gb": 4.8,
+     "ram_gb": 6.3,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/exaone3.5-abliterated:32b",
+     "params": "32B",
+     "disco_gb": 19,
+     "ram_gb": 20.5,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 50
+  },
+  {
+   "id": "huihui_ai/qwen2.5-vl-abliterated",
+   "nombre": "Qwen2.5-VL abliterated",
+   "autor": "huihui_ai (base Alibaba)",
+   "tipos": [
+    "vision"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Ver ficha (el 3B y el 72B no son Apache)",
+   "desc": "Qwen2.5-VL sin rechazos, para imágenes y documentos.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/qwen2.5-vl-abliterated:3b",
+     "params": "3B",
+     "disco_gb": 3.2,
+     "ram_gb": 4.7,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/qwen2.5-vl-abliterated:7b",
+     "params": "7B",
+     "disco_gb": 6.0,
+     "ram_gb": 7.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/qwen2.5-vl-abliterated:32b",
+     "params": "32B",
+     "disco_gb": 21,
+     "ram_gb": 22.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 50
+  },
+  {
+   "id": "huihui_ai/gpt-oss-abliterated",
+   "nombre": "GPT-OSS abliterated",
+   "autor": "huihui_ai (base OpenAI)",
+   "tipos": [
+    "razonamiento",
+    "herramientas"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "GPT-OSS sin rechazos. El 20B pide unos 16 GB libres: justo en un portátil de 16 GB.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/gpt-oss-abliterated:20b",
+     "params": "20B (MoE)",
+     "disco_gb": 14,
+     "ram_gb": 15.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "huihui_ai/gpt-oss-abliterated:120b",
+     "params": "120B (MoE)",
+     "disco_gb": 88,
+     "ram_gb": 89.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 50
+  },
+  {
+   "id": "hf.co/zaakirio/gemma-4-12b-it-uncensored-GGUF",
+   "nombre": "Gemma 4 12B uncensored (HF)",
+   "autor": "zaakirio (base Google)",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "GGUF comunitario de Hugging Face; versión sin rechazos (abliterated/uncensored), úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Gemma 4 12B sin censura en GGUF Q4_K_M.",
+   "variantes": [
+    {
+     "tag": "hf.co/zaakirio/gemma-4-12b-it-uncensored-GGUF:Q4_K_M",
+     "params": "12B",
+     "disco_gb": 7.4,
+     "ram_gb": 8.9,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 50
+  },
+  {
+   "id": "qwen3-vl",
+   "nombre": "Qwen3-VL",
+   "autor": "Alibaba",
+   "tipos": [
+    "vision",
+    "chat",
+    "razonamiento",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Visión y texto; el 2B y el 4B van bien en portátil.",
+   "variantes": [
+    {
+     "tag": "qwen3-vl:2b",
+     "params": "2B",
+     "disco_gb": 1.9,
+     "ram_gb": 3.1,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "qwen3-vl:4b",
+     "params": "4B",
+     "disco_gb": 3.3,
+     "ram_gb": 4.8,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "qwen3-vl:8b",
+     "params": "8B",
+     "disco_gb": 6.2,
+     "ram_gb": 7.7,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "qwen3-vl:30b",
+     "params": "30B (MoE)",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "qwen3-vl:32b",
+     "params": "32B",
+     "disco_gb": 21,
+     "ram_gb": 22.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "qwen3-vl:235b",
+     "params": "235B (MoE)",
+     "disco_gb": 143,
+     "ram_gb": 144.5,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 50
+  },
+  {
+   "id": "mistral",
+   "nombre": "Mistral 7B",
+   "autor": "Mistral AI",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "El clásico de 7B; contexto de 32K.",
+   "variantes": [
+    {
+     "tag": "mistral:7b",
+     "params": "7B",
+     "disco_gb": 4.4,
+     "ram_gb": 5.9,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 50
+  },
+  {
+   "id": "granite4.2",
+   "nombre": "Granite 4.2",
+   "autor": "IBM",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "Granite 4.2, eficiente en memoria y con contexto 128K.",
+   "variantes": [
+    {
+     "tag": "granite4.2:3b",
+     "params": "3B",
+     "disco_gb": 2.2,
+     "ram_gb": 3.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "granite4.2:8b",
+     "params": "8B",
+     "disco_gb": 5.3,
+     "ram_gb": 6.8,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "granite4.2:30b",
+     "params": "30B",
+     "disco_gb": 18,
+     "ram_gb": 19.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 50
+  },
+  {
+   "id": "huihui_ai/tulu3-abliterate",
+   "nombre": "Tülu 3 abliterated",
+   "autor": "huihui_ai (base AI2)",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "Llama 3.1 Community",
+   "desc": "Tülu 3 (AI2) sin rechazos.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/tulu3-abliterate:8b",
+     "params": "8B",
+     "disco_gb": 4.9,
+     "ram_gb": 6.4,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 48
+  },
+  {
+   "id": "huihui_ai/deephermes3-abliterated",
+   "nombre": "DeepHermes 3 abliterated",
+   "autor": "huihui_ai (base Nous Research)",
+   "tipos": [
+    "chat",
+    "razonamiento"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "Llama 3.1 Community",
+   "desc": "DeepHermes 3 sin rechazos; alterna respuesta rápida y razonamiento.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/deephermes3-abliterated:8b",
+     "params": "8B",
+     "disco_gb": 4.9,
+     "ram_gb": 6.4,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 48
+  },
+  {
+   "id": "deepseek-r1",
+   "nombre": "DeepSeek-R1",
+   "autor": "DeepSeek",
+   "tipos": [
+    "razonamiento",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "MIT",
+   "desc": "Razonador que piensa en voz alta. Los de 1.5B–70B son destilados de Qwen/Llama.",
+   "variantes": [
+    {
+     "tag": "deepseek-r1:1.5b",
+     "params": "1.5B",
+     "disco_gb": 1.1,
+     "ram_gb": 2.4,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "deepseek-r1:7b",
+     "params": "7B",
+     "disco_gb": 4.7,
+     "ram_gb": 6.2,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "deepseek-r1:8b",
+     "params": "8B",
+     "disco_gb": 5.2,
+     "ram_gb": 6.7,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "deepseek-r1:14b",
+     "params": "14B",
+     "disco_gb": 9.0,
+     "ram_gb": 10.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "deepseek-r1:32b",
+     "params": "32B",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "deepseek-r1:70b",
+     "params": "70B",
+     "disco_gb": 43,
+     "ram_gb": 44.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "deepseek-r1:671b",
+     "params": "671B (MoE)",
+     "disco_gb": 404,
+     "ram_gb": 405.5,
+     "ctx_max": 163840
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 48
+  },
+  {
+   "id": "granite4.1",
+   "nombre": "Granite 4.1",
+   "autor": "IBM",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "Granite 4.1 con herramientas.",
+   "variantes": [
+    {
+     "tag": "granite4.1:3b",
+     "params": "3B",
+     "disco_gb": 2.1,
+     "ram_gb": 3.4,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "granite4.1:8b",
+     "params": "8B",
+     "disco_gb": 5.3,
+     "ram_gb": 6.8,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "granite4.1:30b",
+     "params": "30B",
+     "disco_gb": 17,
+     "ram_gb": 18.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 47
+  },
+  {
+   "id": "huihui_ai/phi4-abliterated",
+   "nombre": "Phi-4 abliterated",
+   "autor": "huihui_ai (base Microsoft)",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "MIT",
+   "desc": "Phi-4 de 14B sin rechazos. Contexto corto (16K).",
+   "variantes": [
+    {
+     "tag": "huihui_ai/phi4-abliterated:14b",
+     "params": "14B",
+     "disco_gb": 9.1,
+     "ram_gb": 10.6,
+     "ctx_max": 16384
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 45
+  },
+  {
+   "id": "huihui_ai/qwen3-coder-abliterated",
+   "nombre": "Qwen3-Coder abliterated",
+   "autor": "huihui_ai (base Alibaba)",
+   "tipos": [
+    "codigo",
+    "herramientas"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "Qwen3-Coder 30B (MoE) sin rechazos. Pesa 19 GB: solo para 32 GB de RAM.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/qwen3-coder-abliterated:30b",
+     "params": "30B (MoE)",
+     "disco_gb": 19,
+     "ram_gb": 20.5,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 45
+  },
+  {
+   "id": "dolphincoder",
+   "nombre": "DolphinCoder",
+   "autor": "Cognitive Computations",
+   "tipos": [
+    "codigo"
+   ],
+   "sin_censura": true,
+   "nota_censura": "sin censura por entrenamiento (dataset filtrado de rechazos); responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "BigCode OpenRAIL-M",
+   "desc": "Dolphin para programar (StarCoder2).",
+   "variantes": [
+    {
+     "tag": "dolphincoder:7b",
+     "params": "7B",
+     "disco_gb": 4.2,
+     "ram_gb": 5.7,
+     "ctx_max": 16384
+    },
+    {
+     "tag": "dolphincoder:15b",
+     "params": "15B",
+     "disco_gb": 9.1,
+     "ram_gb": 10.6,
+     "ctx_max": 16384
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 45
+  },
+  {
+   "id": "gpt-oss",
+   "nombre": "GPT-OSS",
+   "autor": "OpenAI",
+   "tipos": [
+    "razonamiento",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Modelos abiertos de OpenAI. El 20B pide unos 16 GB libres; el 120B es para servidores.",
+   "variantes": [
+    {
+     "tag": "gpt-oss:20b",
+     "params": "20B (MoE)",
+     "disco_gb": 14,
+     "ram_gb": 15.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "gpt-oss:120b",
+     "params": "120B (MoE)",
+     "disco_gb": 65,
+     "ram_gb": 66.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 45
+  },
+  {
+   "id": "hermes3",
+   "nombre": "Hermes 3",
+   "autor": "Nous Research",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Llama 3.1 / 3.2 Community",
+   "desc": "Hermes 3 con muy buen seguimiento de instrucciones; poco restrictivo, pero no es 'sin censura'.",
+   "variantes": [
+    {
+     "tag": "hermes3:3b",
+     "params": "3B",
+     "disco_gb": 2.0,
+     "ram_gb": 3.2,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "hermes3:8b",
+     "params": "8B",
+     "disco_gb": 4.7,
+     "ram_gb": 6.2,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "hermes3:70b",
+     "params": "70B",
+     "disco_gb": 40,
+     "ram_gb": 41.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "hermes3:405b",
+     "params": "405B",
+     "disco_gb": 229,
+     "ram_gb": 230.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 45
+  },
+  {
+   "id": "hf.co/bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF",
+   "nombre": "Qwen 2.5 Coder 7B abliterated (HF)",
+   "autor": "bartowski (base Alibaba)",
+   "tipos": [
+    "codigo"
+   ],
+   "sin_censura": true,
+   "nota_censura": "GGUF comunitario de Hugging Face; versión sin rechazos (abliterated/uncensored), úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "Qwen 2.5 Coder 7B abliterated en GGUF Q4_K_M.",
+   "variantes": [
+    {
+     "tag": "hf.co/bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF:Q4_K_M",
+     "params": "7B",
+     "disco_gb": 4.68,
+     "ram_gb": 6.2,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 44
+  },
+  {
+   "id": "huihui_ai/Qwen3.6-abliterated",
+   "nombre": "Qwen 3.6 abliterated",
+   "autor": "huihui_ai (base Alibaba)",
+   "tipos": [
+    "chat",
+    "vision",
+    "razonamiento"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Qwen 3.6 sin rechazos. Grande: necesita 24 GB o más.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/Qwen3.6-abliterated:27b",
+     "params": "27B",
+     "disco_gb": 17,
+     "ram_gb": 18.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "huihui_ai/Qwen3.6-abliterated:35b",
+     "params": "35B (MoE)",
+     "disco_gb": 24,
+     "ram_gb": 25.5,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 42
+  },
+  {
+   "id": "huihui_ai/Qwen3.8-abliterated",
+   "nombre": "Qwen 3.8 abliterated",
+   "autor": "huihui_ai (base Alibaba)",
+   "tipos": [
+    "chat",
+    "vision",
+    "razonamiento"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Qwen 3.8 de 27B sin rechazos. Solo para equipos con 24 GB o más.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/Qwen3.8-abliterated:27b",
+     "params": "27B",
+     "disco_gb": 18,
+     "ram_gb": 19.5,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 42
+  },
+  {
+   "id": "granite4",
+   "nombre": "Granite 4",
+   "autor": "IBM",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "Granite 4: el de 350M cabe en cualquier sitio.",
+   "variantes": [
+    {
+     "tag": "granite4:350m",
+     "params": "350M",
+     "disco_gb": 0.71,
+     "ram_gb": 1.7,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "granite4:1b",
+     "params": "1B",
+     "disco_gb": 3.3,
+     "ram_gb": 4.8,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "granite4:3b",
+     "params": "3B",
+     "disco_gb": 2.1,
+     "ram_gb": 3.4,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 42
+  },
+  {
+   "id": "huihui_ai/smallthinker-abliterated",
+   "nombre": "SmallThinker abliterated",
+   "autor": "huihui_ai (base PowerInfer)",
+   "tipos": [
+    "razonamiento"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "flojo",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Razonador pequeño (3B) sin rechazos; pensado sobre todo en inglés.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/smallthinker-abliterated:3b",
+     "params": "3B",
+     "disco_gb": 2.0,
+     "ram_gb": 3.2,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 40
+  },
+  {
+   "id": "huihui_ai/openthinker-abliterated",
+   "nombre": "OpenThinker abliterated",
+   "autor": "huihui_ai",
+   "tipos": [
+    "razonamiento"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "OpenThinker sin rechazos, razonamiento largo.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/openthinker-abliterated:7b",
+     "params": "7B",
+     "disco_gb": 4.7,
+     "ram_gb": 6.2,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "huihui_ai/openthinker-abliterated:32b",
+     "params": "32B",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 40
+  },
+  {
+   "id": "huihui_ai/mistral-small-abliterated",
+   "nombre": "Mistral Small 24B abliterated",
+   "autor": "huihui_ai (base Mistral AI)",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Mistral Small 24B (2501) sin rechazos. Contexto 32K; necesita 24 GB o más.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/mistral-small-abliterated:24b",
+     "params": "24B",
+     "disco_gb": 14,
+     "ram_gb": 15.5,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 40
+  },
+  {
+   "id": "hf.co/bartowski/huihui-ai_Qwen3-14B-abliterated-GGUF",
+   "nombre": "Qwen 3 14B abliterated (HF)",
+   "autor": "bartowski (base Alibaba)",
+   "tipos": [
+    "chat",
+    "razonamiento"
+   ],
+   "sin_censura": true,
+   "nota_censura": "GGUF comunitario de Hugging Face; versión sin rechazos (abliterated/uncensored), úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Qwen 3 14B abliterated en GGUF Q4_K_M.",
+   "variantes": [
+    {
+     "tag": "hf.co/bartowski/huihui-ai_Qwen3-14B-abliterated-GGUF:Q4_K_M",
+     "params": "14B",
+     "disco_gb": 9.0,
+     "ram_gb": 10.5,
+     "ctx_max": 40960
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 40
+  },
+  {
+   "id": "gemma3n",
+   "nombre": "Gemma 3n",
+   "autor": "Google",
+   "tipos": [
+    "chat",
+    "vision"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Gemma",
+   "desc": "Gemma 3n para móviles y portátiles; en disco pesa más de lo que sugiere su nombre.",
+   "variantes": [
+    {
+     "tag": "gemma3n:e2b",
+     "params": "E2B",
+     "disco_gb": 7.8,
+     "ram_gb": 9.3,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "gemma3n:e4b",
+     "params": "E4B",
+     "disco_gb": 9.8,
+     "ram_gb": 11.3,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 40
+  },
+  {
+   "id": "phi4",
+   "nombre": "Phi-4",
+   "autor": "Microsoft",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "MIT",
+   "desc": "14B fuerte en razonamiento; contexto de 16K.",
+   "variantes": [
+    {
+     "tag": "phi4:14b",
+     "params": "14B",
+     "disco_gb": 9.1,
+     "ram_gb": 10.6,
+     "ctx_max": 16384
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 40
+  },
+  {
+   "id": "nomic-embed-text",
+   "nombre": "Nomic Embed Text",
+   "autor": "Nomic AI",
+   "tipos": [
+    "embeddings"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "Embeddings ligeros y populares, sobre todo en inglés.",
+   "variantes": [
+    {
+     "tag": "nomic-embed-text:latest",
+     "params": "137M",
+     "disco_gb": 0.27,
+     "ram_gb": 1.3,
+     "ctx_max": 2048
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 40
+  },
+  {
+   "id": "bge-m3",
+   "nombre": "BGE-M3",
+   "autor": "BAAI",
+   "tipos": [
+    "embeddings"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "MIT",
+   "desc": "Embeddings multilingües (100+ idiomas) con 8K de contexto; el mejor en español de esta lista.",
+   "variantes": [
+    {
+     "tag": "bge-m3:567m",
+     "params": "567M",
+     "disco_gb": 1.2,
+     "ram_gb": 2.5,
+     "ctx_max": 8192
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 38
+  },
+  {
+   "id": "embeddinggemma",
+   "nombre": "EmbeddingGemma",
+   "autor": "Google",
+   "tipos": [
+    "embeddings"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Gemma",
+   "desc": "Embeddings de 300M, multilingües y muy ligeros.",
+   "variantes": [
+    {
+     "tag": "embeddinggemma:300m",
+     "params": "300M",
+     "disco_gb": 0.62,
+     "ram_gb": 1.6,
+     "ctx_max": 2048
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 36
+  },
+  {
+   "id": "huihui_ai/deepscaler-abliterated",
+   "nombre": "DeepScaleR abliterated",
+   "autor": "huihui_ai",
+   "tipos": [
+    "razonamiento"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "flojo",
+   "licencia": "MIT",
+   "desc": "Razonador de 1.5B centrado en matemáticas, sin rechazos.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/deepscaler-abliterated:1.5b",
+     "params": "1.5B",
+     "disco_gb": 1.1,
+     "ram_gb": 2.4,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 35
+  },
+  {
+   "id": "huihui_ai/magistral-abliterated",
+   "nombre": "Magistral abliterated",
+   "autor": "huihui_ai (base Mistral AI)",
+   "tipos": [
+    "razonamiento"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Magistral (razonador de Mistral) sin rechazos.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/magistral-abliterated:24b",
+     "params": "24B",
+     "disco_gb": 14,
+     "ram_gb": 15.5,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 35
+  },
+  {
+   "id": "huihui_ai/devstral-abliterated",
+   "nombre": "Devstral abliterated",
+   "autor": "huihui_ai (base Mistral AI)",
+   "tipos": [
+    "codigo",
+    "herramientas"
+   ],
+   "sin_censura": true,
+   "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "Devstral para agentes de código, sin rechazos.",
+   "variantes": [
+    {
+     "tag": "huihui_ai/devstral-abliterated:24b",
+     "params": "24B",
+     "disco_gb": 14,
+     "ram_gb": 15.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 35
+  },
+  {
+   "id": "translategemma",
+   "nombre": "TranslateGemma",
+   "autor": "Google",
+   "tipos": [
+    "chat",
+    "vision"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Gemma",
+   "desc": "Gemma especializado en traducción entre muchos idiomas.",
+   "variantes": [
+    {
+     "tag": "translategemma:4b",
+     "params": "4B",
+     "disco_gb": 3.3,
+     "ram_gb": 4.8,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "translategemma:12b",
+     "params": "12B",
+     "disco_gb": 8.1,
+     "ram_gb": 9.6,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "translategemma:27b",
+     "params": "27B",
+     "disco_gb": 17,
+     "ram_gb": 18.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 35
+  },
+  {
+   "id": "cogito",
+   "nombre": "Cogito",
+   "autor": "Deep Cogito",
+   "tipos": [
+    "chat",
+    "razonamiento",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Llama 3.2 Community / Apache 2.0 según tamaño",
+   "desc": "Modelos híbridos (respuesta rápida o razonamiento).",
+   "variantes": [
+    {
+     "tag": "cogito:3b",
+     "params": "3B",
+     "disco_gb": 2.2,
+     "ram_gb": 3.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "cogito:8b",
+     "params": "8B",
+     "disco_gb": 4.9,
+     "ram_gb": 6.4,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "cogito:14b",
+     "params": "14B",
+     "disco_gb": 9.0,
+     "ram_gb": 10.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "cogito:32b",
+     "params": "32B",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "cogito:70b",
+     "params": "70B",
+     "disco_gb": 43,
+     "ram_gb": 44.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 35
+  },
+  {
+   "id": "moondream",
+   "nombre": "Moondream 2",
+   "autor": "vikhyatk",
+   "tipos": [
+    "vision"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "flojo",
+   "licencia": "Apache 2.0",
+   "desc": "Visión diminuta (1.8B): ligera pero básica; contexto 2K.",
+   "variantes": [
+    {
+     "tag": "moondream:1.8b",
+     "params": "1.8B",
+     "disco_gb": 1.7,
+     "ram_gb": 3.0,
+     "ctx_max": 2048
+    }
+   ],
+   "recomendado_portatil": true,
+   "prioridad": 35
+  },
+  {
+   "id": "dolphin-phi",
+   "nombre": "Dolphin Phi-2",
+   "autor": "Cognitive Computations",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "sin censura por entrenamiento (dataset filtrado de rechazos); responde a casi todo, úsalo con cabeza",
+   "espanol": "flojo",
+   "licencia": "MIT",
+   "desc": "Dolphin con Phi-2 (2.7B). Muy ligero pero antiguo, con solo 2K de contexto y poco español.",
+   "variantes": [
+    {
+     "tag": "dolphin-phi:2.7b",
+     "params": "2.7B",
+     "disco_gb": 1.6,
+     "ram_gb": 2.9,
+     "ctx_max": 2048
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 30
+  },
+  {
+   "id": "llama3.2-vision",
+   "nombre": "Llama 3.2 Vision",
+   "autor": "Meta",
+   "tipos": [
+    "vision"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Llama 3.2 Community",
+   "desc": "Entiende imágenes. El 11B pide unos 10 GB libres.",
+   "variantes": [
+    {
+     "tag": "llama3.2-vision:11b",
+     "params": "11B",
+     "disco_gb": 7.8,
+     "ram_gb": 9.3,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "llama3.2-vision:90b",
+     "params": "90B",
+     "disco_gb": 55,
+     "ram_gb": 56.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 30
+  },
+  {
+   "id": "qwen3.6",
+   "nombre": "Qwen 3.6",
+   "autor": "Alibaba",
+   "tipos": [
+    "chat",
+    "vision",
+    "razonamiento",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Qwen 3.6 multimodal. Grande: pide 24 GB de RAM o más.",
+   "variantes": [
+    {
+     "tag": "qwen3.6:27b",
+     "params": "27B",
+     "disco_gb": 18,
+     "ram_gb": 19.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "qwen3.6:35b",
+     "params": "35B (MoE)",
+     "disco_gb": 23,
+     "ram_gb": 24.5,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 30
+  },
+  {
+   "id": "qwen3.8",
+   "nombre": "Qwen 3.8",
+   "autor": "Alibaba",
+   "tipos": [
+    "chat",
+    "vision",
+    "razonamiento",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Qwen 3.8 de 27B, multimodal. Para equipos con 24 GB o más.",
+   "variantes": [
+    {
+     "tag": "qwen3.8:27b",
+     "params": "27B",
+     "disco_gb": 18,
+     "ram_gb": 19.5,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 30
+  },
+  {
+   "id": "deepseek-coder-v2",
+   "nombre": "DeepSeek-Coder-V2",
+   "autor": "DeepSeek",
+   "tipos": [
+    "codigo"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "DeepSeek License",
+   "desc": "Código con 16B (MoE, solo ~2.4B activos): rápido para su tamaño.",
+   "variantes": [
+    {
+     "tag": "deepseek-coder-v2:16b",
+     "params": "16B (MoE)",
+     "disco_gb": 8.9,
+     "ram_gb": 10.4,
+     "ctx_max": 163840
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 30
+  },
+  {
+   "id": "granite3.3",
+   "nombre": "Granite 3.3",
+   "autor": "IBM",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "Granite 3.3 de 2B y 8B.",
+   "variantes": [
+    {
+     "tag": "granite3.3:2b",
+     "params": "2B",
+     "disco_gb": 1.5,
+     "ram_gb": 2.8,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "granite3.3:8b",
+     "params": "8B",
+     "disco_gb": 4.9,
+     "ram_gb": 6.4,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 30
+  },
+  {
+   "id": "smollm2",
+   "nombre": "SmolLM2",
+   "autor": "Hugging Face",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "flojo",
+   "licencia": "Apache 2.0",
+   "desc": "Modelos diminutos (135M a 1.7B) para equipos muy limitados; mejor en inglés. Contexto 8K.",
+   "variantes": [
+    {
+     "tag": "smollm2:135m",
+     "params": "135M",
+     "disco_gb": 0.27,
+     "ram_gb": 1.3,
+     "ctx_max": 8192
+    },
+    {
+     "tag": "smollm2:360m",
+     "params": "360M",
+     "disco_gb": 0.73,
+     "ram_gb": 1.7,
+     "ctx_max": 8192
+    },
+    {
+     "tag": "smollm2:1.7b",
+     "params": "1.7B",
+     "disco_gb": 1.8,
+     "ram_gb": 3.0,
+     "ctx_max": 8192
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 30
+  },
+  {
+   "id": "lfm2.5-thinking",
+   "nombre": "LFM 2.5 Thinking",
+   "autor": "Liquid AI",
+   "tipos": [
+    "razonamiento",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Ver ficha del modelo",
+   "desc": "1.2B que razona y gasta muy poca RAM.",
+   "variantes": [
+    {
+     "tag": "lfm2.5-thinking:1.2b",
+     "params": "1.2B",
+     "disco_gb": 0.73,
+     "ram_gb": 1.7,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 30
+  },
+  {
+   "id": "mxbai-embed-large",
+   "nombre": "mxbai-embed-large",
+   "autor": "Mixedbread",
+   "tipos": [
+    "embeddings"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "Embeddings de calidad (335M); contexto 512.",
+   "variantes": [
+    {
+     "tag": "mxbai-embed-large:335m",
+     "params": "335M",
+     "disco_gb": 0.67,
+     "ram_gb": 1.7,
+     "ctx_max": 512
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 30
+  },
+  {
+   "id": "qwen3-embedding",
+   "nombre": "Qwen3 Embedding",
+   "autor": "Alibaba",
+   "tipos": [
+    "embeddings"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Embeddings multilingües de Qwen3.",
+   "variantes": [
+    {
+     "tag": "qwen3-embedding:0.6b",
+     "params": "0.6B",
+     "disco_gb": 0.64,
+     "ram_gb": 1.6,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "qwen3-embedding:4b",
+     "params": "4B",
+     "disco_gb": 2.5,
+     "ram_gb": 3.8,
+     "ctx_max": 40960
+    },
+    {
+     "tag": "qwen3-embedding:8b",
+     "params": "8B",
+     "disco_gb": 4.7,
+     "ram_gb": 6.2,
+     "ctx_max": 40960
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 30
+  },
+  {
+   "id": "llama2-uncensored",
+   "nombre": "Llama 2 Uncensored",
+   "autor": "George Sung",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "sin censura por entrenamiento (dataset filtrado de rechazos); responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "Llama 2 Community",
+   "desc": "Llama 2 afinado sin rechazos. Antiguo, con 2K de contexto.",
+   "variantes": [
+    {
+     "tag": "llama2-uncensored:7b",
+     "params": "7B",
+     "disco_gb": 3.8,
+     "ram_gb": 5.3,
+     "ctx_max": 2048
+    },
+    {
+     "tag": "llama2-uncensored:70b",
+     "params": "70B",
+     "disco_gb": 39,
+     "ram_gb": 40.5,
+     "ctx_max": 2048
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 28
+  },
+  {
+   "id": "qwen3-coder",
+   "nombre": "Qwen3-Coder",
+   "autor": "Alibaba",
+   "tipos": [
+    "codigo",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "Código con 256K de contexto. El 30B (MoE) pide 24 GB o más.",
+   "variantes": [
+    {
+     "tag": "qwen3-coder:30b",
+     "params": "30B (MoE)",
+     "disco_gb": 19,
+     "ram_gb": 20.5,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "qwen3-coder:480b",
+     "params": "480B (MoE)",
+     "disco_gb": 290,
+     "ram_gb": 291.5,
+     "ctx_max": 262144
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 28
+  },
+  {
+   "id": "olmo-3",
+   "nombre": "OLMo 3",
+   "autor": "AI2",
+   "tipos": [
+    "chat",
+    "razonamiento",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "Modelo totalmente abierto (datos y código) de AI2.",
+   "variantes": [
+    {
+     "tag": "olmo-3:7b",
+     "params": "7B",
+     "disco_gb": 4.5,
+     "ram_gb": 6.0,
+     "ctx_max": 65536
+    },
+    {
+     "tag": "olmo-3:32b",
+     "params": "32B",
+     "disco_gb": 19,
+     "ram_gb": 20.5,
+     "ctx_max": 65536
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 28
+  },
+  {
+   "id": "wizard-vicuna-uncensored",
+   "nombre": "Wizard Vicuna Uncensored",
+   "autor": "Eric Hartford",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "sin censura por entrenamiento (dataset filtrado de rechazos); responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "Llama 2 Community",
+   "desc": "Wizard-Vicuna sin rechazos. Antiguo, 2K de contexto.",
+   "variantes": [
+    {
+     "tag": "wizard-vicuna-uncensored:7b",
+     "params": "7B",
+     "disco_gb": 3.8,
+     "ram_gb": 5.3,
+     "ctx_max": 2048
+    },
+    {
+     "tag": "wizard-vicuna-uncensored:13b",
+     "params": "13B",
+     "disco_gb": 7.4,
+     "ram_gb": 8.9,
+     "ctx_max": 2048
+    },
+    {
+     "tag": "wizard-vicuna-uncensored:30b",
+     "params": "30B",
+     "disco_gb": 18,
+     "ram_gb": 19.5,
+     "ctx_max": 2048
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 26
+  },
+  {
+   "id": "tinydolphin",
+   "nombre": "TinyDolphin",
+   "autor": "Cognitive Computations",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "sin censura por entrenamiento (dataset filtrado de rechazos); responde a casi todo, úsalo con cabeza",
+   "espanol": "flojo",
+   "licencia": "Apache 2.0",
+   "desc": "Dolphin diminuto (1.1B, sobre TinyLlama) para equipos muy justos.",
+   "variantes": [
+    {
+     "tag": "tinydolphin:1.1b",
+     "params": "1.1B",
+     "disco_gb": 0.64,
+     "ram_gb": 1.6,
+     "ctx_max": 4096
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 25
+  },
+  {
+   "id": "qwen2.5vl",
+   "nombre": "Qwen2.5-VL",
+   "autor": "Alibaba",
+   "tipos": [
+    "vision"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Ver ficha (el 3B y el 72B no son Apache)",
+   "desc": "Visión de Qwen 2.5.",
+   "variantes": [
+    {
+     "tag": "qwen2.5vl:3b",
+     "params": "3B",
+     "disco_gb": 3.2,
+     "ram_gb": 4.7,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "qwen2.5vl:7b",
+     "params": "7B",
+     "disco_gb": 6.0,
+     "ram_gb": 7.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "qwen2.5vl:32b",
+     "params": "32B",
+     "disco_gb": 21,
+     "ram_gb": 22.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "qwen2.5vl:72b",
+     "params": "72B",
+     "disco_gb": 49,
+     "ram_gb": 50.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 25
+  },
+  {
+   "id": "mistral-small3.2",
+   "nombre": "Mistral Small 3.2",
+   "autor": "Mistral AI",
+   "tipos": [
+    "chat",
+    "vision",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "24B con visión; para 24 GB de RAM o más.",
+   "variantes": [
+    {
+     "tag": "mistral-small3.2:24b",
+     "params": "24B",
+     "disco_gb": 15,
+     "ram_gb": 16.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 25
+  },
+  {
+   "id": "phi4-mini-reasoning",
+   "nombre": "Phi-4 mini reasoning",
+   "autor": "Microsoft",
+   "tipos": [
+    "razonamiento"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "flojo",
+   "licencia": "MIT",
+   "desc": "3.8B centrado en razonamiento matemático.",
+   "variantes": [
+    {
+     "tag": "phi4-mini-reasoning:3.8b",
+     "params": "3.8B",
+     "disco_gb": 3.2,
+     "ram_gb": 4.7,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 25
+  },
+  {
+   "id": "falcon3",
+   "nombre": "Falcon 3",
+   "autor": "TII",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Falcon LLM TII License",
+   "desc": "Falcon 3 de 1B a 10B.",
+   "variantes": [
+    {
+     "tag": "falcon3:1b",
+     "params": "1B",
+     "disco_gb": 1.8,
+     "ram_gb": 3.0,
+     "ctx_max": 8192
+    },
+    {
+     "tag": "falcon3:3b",
+     "params": "3B",
+     "disco_gb": 2.0,
+     "ram_gb": 3.2,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "falcon3:7b",
+     "params": "7B",
+     "disco_gb": 4.6,
+     "ram_gb": 6.1,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "falcon3:10b",
+     "params": "10B",
+     "disco_gb": 6.3,
+     "ram_gb": 7.8,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 25
+  },
+  {
+   "id": "command-r7b",
+   "nombre": "Command R7B",
+   "autor": "Cohere",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "CC-BY-NC (no comercial)",
+   "desc": "Bueno con RAG y herramientas; licencia no comercial.",
+   "variantes": [
+    {
+     "tag": "command-r7b:7b",
+     "params": "7B",
+     "disco_gb": 5.1,
+     "ram_gb": 6.6,
+     "ctx_max": 8192
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 25
+  },
+  {
+   "id": "nemotron-3-nano",
+   "nombre": "Nemotron 3 Nano",
+   "autor": "NVIDIA",
+   "tipos": [
+    "chat",
+    "razonamiento",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "NVIDIA Open Model License",
+   "desc": "Nano de 4B y de 30B (MoE).",
+   "variantes": [
+    {
+     "tag": "nemotron-3-nano:4b",
+     "params": "4B",
+     "disco_gb": 2.9,
+     "ram_gb": 4.2,
+     "ctx_max": 262144
+    },
+    {
+     "tag": "nemotron-3-nano:30b",
+     "params": "30B (MoE)",
+     "disco_gb": 24,
+     "ram_gb": 25.5,
+     "ctx_max": 1048576
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 25
+  },
+  {
+   "id": "llava",
+   "nombre": "LLaVA",
+   "autor": "Haotian Liu et al.",
+   "tipos": [
+    "vision"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "flojo",
+   "licencia": "Apache 2.0 / Llama 2",
+   "desc": "Visión clásica; descripciones de imágenes, mejor en inglés.",
+   "variantes": [
+    {
+     "tag": "llava:7b",
+     "params": "7B",
+     "disco_gb": 4.7,
+     "ram_gb": 6.2,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "llava:13b",
+     "params": "13B",
+     "disco_gb": 8.0,
+     "ram_gb": 9.5,
+     "ctx_max": 4096
+    },
+    {
+     "tag": "llava:34b",
+     "params": "34B",
+     "disco_gb": 20,
+     "ram_gb": 21.5,
+     "ctx_max": 4096
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 25
+  },
+  {
+   "id": "minicpm-v",
+   "nombre": "MiniCPM-V",
+   "autor": "OpenBMB",
+   "tipos": [
+    "vision"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Ver ficha del modelo",
+   "desc": "Visión de 8B, buena para leer texto en imágenes.",
+   "variantes": [
+    {
+     "tag": "minicpm-v:8b",
+     "params": "8B",
+     "disco_gb": 5.5,
+     "ram_gb": 7.0,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 25
+  },
+  {
+   "id": "wizardlm-uncensored",
+   "nombre": "WizardLM Uncensored",
+   "autor": "Eric Hartford",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "sin censura por entrenamiento (dataset filtrado de rechazos); responde a casi todo, úsalo con cabeza",
+   "espanol": "regular",
+   "licencia": "Llama 2 Community",
+   "desc": "WizardLM sin rechazos (13B). Antiguo.",
+   "variantes": [
+    {
+     "tag": "wizardlm-uncensored:13b",
+     "params": "13B",
+     "disco_gb": 7.4,
+     "ram_gb": 8.9,
+     "ctx_max": 4096
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 22
+  },
+  {
+   "id": "devstral-small-2",
+   "nombre": "Devstral Small 2",
+   "autor": "Mistral AI",
+   "tipos": [
+    "codigo",
+    "vision",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "Agente de código de 24B con visión.",
+   "variantes": [
+    {
+     "tag": "devstral-small-2:24b",
+     "params": "24B",
+     "disco_gb": 15,
+     "ram_gb": 16.5,
+     "ctx_max": 393216
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 22
+  },
+  {
+   "id": "dolphin-mixtral",
+   "nombre": "Dolphin Mixtral",
+   "autor": "Cognitive Computations",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": true,
+   "nota_censura": "sin censura por entrenamiento (dataset filtrado de rechazos); responde a casi todo, úsalo con cabeza",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Dolphin sobre Mixtral (MoE). Pesado para portátil.",
+   "variantes": [
+    {
+     "tag": "dolphin-mixtral:8x7b",
+     "params": "8x7B (MoE)",
+     "disco_gb": 26,
+     "ram_gb": 27.5,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "dolphin-mixtral:8x22b",
+     "params": "8x22B (MoE)",
+     "disco_gb": 80,
+     "ram_gb": 81.5,
+     "ctx_max": 65536
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 20
+  },
+  {
+   "id": "codegemma",
+   "nombre": "CodeGemma",
+   "autor": "Google",
+   "tipos": [
+    "codigo"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Gemma",
+   "desc": "Código con Gemma, contexto 8K.",
+   "variantes": [
+    {
+     "tag": "codegemma:2b",
+     "params": "2B",
+     "disco_gb": 1.6,
+     "ram_gb": 2.9,
+     "ctx_max": 8192
+    },
+    {
+     "tag": "codegemma:7b",
+     "params": "7B",
+     "disco_gb": 5.0,
+     "ram_gb": 6.5,
+     "ctx_max": 8192
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 20
+  },
+  {
+   "id": "magistral",
+   "nombre": "Magistral",
+   "autor": "Mistral AI",
+   "tipos": [
+    "razonamiento",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Razonador de Mistral (24B).",
+   "variantes": [
+    {
+     "tag": "magistral:24b",
+     "params": "24B",
+     "disco_gb": 14,
+     "ram_gb": 15.5,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 20
+  },
+  {
+   "id": "phi3",
+   "nombre": "Phi-3",
+   "autor": "Microsoft",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "flojo",
+   "licencia": "MIT",
+   "desc": "Phi-3 mini (3.8B) y medium (14B). Antiguo pero ligero.",
+   "variantes": [
+    {
+     "tag": "phi3:3.8b",
+     "params": "3.8B",
+     "disco_gb": 2.2,
+     "ram_gb": 3.5,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "phi3:14b",
+     "params": "14B",
+     "disco_gb": 7.9,
+     "ram_gb": 9.4,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 20
+  },
+  {
+   "id": "llava-llama3",
+   "nombre": "LLaVA Llama 3",
+   "autor": "XTuner",
+   "tipos": [
+    "vision"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Llama 3 Community",
+   "desc": "LLaVA sobre Llama 3 8B.",
+   "variantes": [
+    {
+     "tag": "llava-llama3:8b",
+     "params": "8B",
+     "disco_gb": 5.5,
+     "ram_gb": 7.0,
+     "ctx_max": 8192
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 20
+  },
+  {
+   "id": "starcoder2",
+   "nombre": "StarCoder2",
+   "autor": "BigCode",
+   "tipos": [
+    "codigo"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "flojo",
+   "licencia": "BigCode OpenRAIL-M",
+   "desc": "Autocompletado y código, contexto 16K.",
+   "variantes": [
+    {
+     "tag": "starcoder2:3b",
+     "params": "3B",
+     "disco_gb": 1.7,
+     "ram_gb": 3.0,
+     "ctx_max": 16384
+    },
+    {
+     "tag": "starcoder2:7b",
+     "params": "7B",
+     "disco_gb": 4.0,
+     "ram_gb": 5.5,
+     "ctx_max": 16384
+    },
+    {
+     "tag": "starcoder2:15b",
+     "params": "15B",
+     "disco_gb": 9.1,
+     "ram_gb": 10.6,
+     "ctx_max": 16384
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 18
+  },
+  {
+   "id": "codestral",
+   "nombre": "Codestral",
+   "autor": "Mistral AI",
+   "tipos": [
+    "codigo"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Mistral Non-Production License (no comercial)",
+   "desc": "Código en 80+ lenguajes (22B). Licencia no comercial.",
+   "variantes": [
+    {
+     "tag": "codestral:22b",
+     "params": "22B",
+     "disco_gb": 13,
+     "ram_gb": 14.5,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 15
+  },
+  {
+   "id": "olmo2",
+   "nombre": "OLMo 2",
+   "autor": "AI2",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Apache 2.0",
+   "desc": "OLMo 2 abierto; contexto de 4K.",
+   "variantes": [
+    {
+     "tag": "olmo2:7b",
+     "params": "7B",
+     "disco_gb": 4.5,
+     "ram_gb": 6.0,
+     "ctx_max": 4096
+    },
+    {
+     "tag": "olmo2:13b",
+     "params": "13B",
+     "disco_gb": 8.4,
+     "ram_gb": 9.9,
+     "ctx_max": 4096
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 15
+  },
+  {
+   "id": "all-minilm",
+   "nombre": "all-MiniLM",
+   "autor": "Sentence Transformers",
+   "tipos": [
+    "embeddings"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "flojo",
+   "licencia": "Apache 2.0",
+   "desc": "Embeddings diminutos para búsqueda en inglés.",
+   "variantes": [
+    {
+     "tag": "all-minilm:22m",
+     "params": "22M",
+     "disco_gb": 0.05,
+     "ram_gb": 1.1,
+     "ctx_max": 512
+    },
+    {
+     "tag": "all-minilm:33m",
+     "params": "33M",
+     "disco_gb": 0.07,
+     "ram_gb": 1.1,
+     "ctx_max": 512
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 15
+  },
+  {
+   "id": "paraphrase-multilingual",
+   "nombre": "paraphrase-multilingual",
+   "autor": "Sentence Transformers",
+   "tipos": [
+    "embeddings"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Apache 2.0",
+   "desc": "Embeddings multilingües pequeños (278M).",
+   "variantes": [
+    {
+     "tag": "paraphrase-multilingual:278m",
+     "params": "278M",
+     "disco_gb": 0.56,
+     "ram_gb": 1.6,
+     "ctx_max": 512
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 15
+  },
+  {
+   "id": "deepseek-coder",
+   "nombre": "DeepSeek-Coder",
+   "autor": "DeepSeek",
+   "tipos": [
+    "codigo"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "flojo",
+   "licencia": "DeepSeek License",
+   "desc": "Código, antiguo pero ligero.",
+   "variantes": [
+    {
+     "tag": "deepseek-coder:1.3b",
+     "params": "1.3B",
+     "disco_gb": 0.8,
+     "ram_gb": 1.8,
+     "ctx_max": 16384
+    },
+    {
+     "tag": "deepseek-coder:6.7b",
+     "params": "6.7B",
+     "disco_gb": 3.8,
+     "ram_gb": 5.3,
+     "ctx_max": 16384
+    },
+    {
+     "tag": "deepseek-coder:33b",
+     "params": "33B",
+     "disco_gb": 19,
+     "ram_gb": 20.5,
+     "ctx_max": 16384
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 12
+  },
+  {
+   "id": "deepcoder",
+   "nombre": "DeepCoder",
+   "autor": "Agentica / Together",
+   "tipos": [
+    "codigo",
+    "razonamiento"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "flojo",
+   "licencia": "MIT",
+   "desc": "Razonador para código basado en DeepSeek-R1-Distill.",
+   "variantes": [
+    {
+     "tag": "deepcoder:1.5b",
+     "params": "1.5B",
+     "disco_gb": 1.1,
+     "ram_gb": 2.4,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "deepcoder:14b",
+     "params": "14B",
+     "disco_gb": 9.0,
+     "ram_gb": 10.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 12
+  },
+  {
+   "id": "functiongemma",
+   "nombre": "FunctionGemma",
+   "autor": "Google",
+   "tipos": [
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "flojo",
+   "licencia": "Gemma",
+   "desc": "Modelito de 270M para llamar a funciones; no es para charlar.",
+   "variantes": [
+    {
+     "tag": "functiongemma:270m",
+     "params": "270M",
+     "disco_gb": 0.3,
+     "ram_gb": 1.3,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 10
+  },
+  {
+   "id": "smollm",
+   "nombre": "SmolLM",
+   "autor": "Hugging Face",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "flojo",
+   "licencia": "Apache 2.0",
+   "desc": "Versión anterior de SmolLM, contexto de 2K.",
+   "variantes": [
+    {
+     "tag": "smollm:135m",
+     "params": "135M",
+     "disco_gb": 0.09,
+     "ram_gb": 1.1,
+     "ctx_max": 2048
+    },
+    {
+     "tag": "smollm:360m",
+     "params": "360M",
+     "disco_gb": 0.23,
+     "ram_gb": 1.2,
+     "ctx_max": 2048
+    },
+    {
+     "tag": "smollm:1.7b",
+     "params": "1.7B",
+     "disco_gb": 0.99,
+     "ram_gb": 2.0,
+     "ctx_max": 2048
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 10
+  },
+  {
+   "id": "tinyllama",
+   "nombre": "TinyLlama",
+   "autor": "TinyLlama",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "flojo",
+   "licencia": "Apache 2.0",
+   "desc": "1.1B muy ligero pero limitado; contexto 2K.",
+   "variantes": [
+    {
+     "tag": "tinyllama:1.1b",
+     "params": "1.1B",
+     "disco_gb": 0.64,
+     "ram_gb": 1.6,
+     "ctx_max": 2048
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 10
+  },
+  {
+   "id": "exaone-deep",
+   "nombre": "EXAONE Deep",
+   "autor": "LG AI",
+   "tipos": [
+    "razonamiento"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "flojo",
+   "licencia": "EXAONE AI Model License (no comercial)",
+   "desc": "Razonador de LG; fuerte en matemáticas.",
+   "variantes": [
+    {
+     "tag": "exaone-deep:2.4b",
+     "params": "2.4B",
+     "disco_gb": 1.6,
+     "ram_gb": 2.9,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "exaone-deep:7.8b",
+     "params": "7.8B",
+     "disco_gb": 4.8,
+     "ram_gb": 6.3,
+     "ctx_max": 32768
+    },
+    {
+     "tag": "exaone-deep:32b",
+     "params": "32B",
+     "disco_gb": 19,
+     "ram_gb": 20.5,
+     "ctx_max": 32768
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 10
+  },
+  {
+   "id": "glm4",
+   "nombre": "GLM-4",
+   "autor": "Zhipu AI",
+   "tipos": [
+    "chat"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "GLM-4 License",
+   "desc": "GLM-4 9B, bilingüe chino/inglés.",
+   "variantes": [
+    {
+     "tag": "glm4:9b",
+     "params": "9B",
+     "disco_gb": 5.5,
+     "ram_gb": 7.0,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 10
+  },
+  {
+   "id": "yi-coder",
+   "nombre": "Yi-Coder",
+   "autor": "01.AI",
+   "tipos": [
+    "codigo"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "flojo",
+   "licencia": "Apache 2.0",
+   "desc": "Código en 1.5B y 9B.",
+   "variantes": [
+    {
+     "tag": "yi-coder:1.5b",
+     "params": "1.5B",
+     "disco_gb": 0.9,
+     "ram_gb": 1.9,
+     "ctx_max": 131072
+    },
+    {
+     "tag": "yi-coder:9b",
+     "params": "9B",
+     "disco_gb": 5.0,
+     "ram_gb": 6.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 10
+  },
+  {
+   "id": "codellama",
+   "nombre": "Code Llama",
+   "autor": "Meta",
+   "tipos": [
+    "codigo"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "regular",
+   "licencia": "Llama 2 Community",
+   "desc": "Código con Llama 2; antiguo.",
+   "variantes": [
+    {
+     "tag": "codellama:7b",
+     "params": "7B",
+     "disco_gb": 3.8,
+     "ram_gb": 5.3,
+     "ctx_max": 16384
+    },
+    {
+     "tag": "codellama:13b",
+     "params": "13B",
+     "disco_gb": 7.4,
+     "ram_gb": 8.9,
+     "ctx_max": 16384
+    },
+    {
+     "tag": "codellama:34b",
+     "params": "34B",
+     "disco_gb": 19,
+     "ram_gb": 20.5,
+     "ctx_max": 16384
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 10
+  },
+  {
+   "id": "llama3.3",
+   "nombre": "Llama 3.3",
+   "autor": "Meta",
+   "tipos": [
+    "chat",
+    "herramientas"
+   ],
+   "sin_censura": false,
+   "nota_censura": "",
+   "espanol": "bueno",
+   "licencia": "Llama 3.3 Community",
+   "desc": "Llama 70B de calidad alta; solo para equipos con 64 GB o más.",
+   "variantes": [
+    {
+     "tag": "llama3.3:70b",
+     "params": "70B",
+     "disco_gb": 43,
+     "ram_gb": 44.5,
+     "ctx_max": 131072
+    }
+   ],
+   "recomendado_portatil": false,
+   "prioridad": 5
+  }
+ ]
+}
