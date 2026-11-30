@@ -28,7 +28,7 @@ jobs:
 
   macos:
     needs: version
-    runs-on: macos-latest
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -103,7 +103,7 @@ jobs:
       - name: Meter la versión y comprimir
         run: |
           V=${{ needs.version.outputs.v }}
-          grep -rl "__ZENAI_VERSION__" install cli | xargs -r sed -i "s/__ZENAI_VERSION__/$V/g"
+          grep -rlZ "__ZENAI_VERSION__" install cli | xargs -0 -r sed -i "s/__ZENAI_VERSION__/$V/g"
           mkdir -p out w
           cp cli/zenai.js w/
           (cd install && zip -r ../out/ZenAI-Instalador-Mac.zip . -x '*.bat' '*.ps1' '*.sh')
