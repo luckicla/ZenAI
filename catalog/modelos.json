@@ -42,7 +42,8 @@
    "tipos": [
     "chat",
     "vision",
-    "razonamiento"
+    "razonamiento",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -101,7 +102,7 @@
     }
    ],
    "recomendado_portatil": true,
-   "prioridad": 98
+   "prioridad": 118
   },
   {
    "id": "huihui_ai/qwen3-abliterated",
@@ -109,7 +110,8 @@
    "autor": "huihui_ai (base Alibaba)",
    "tipos": [
     "chat",
-    "razonamiento"
+    "razonamiento",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -182,7 +184,7 @@
     }
    ],
    "recomendado_portatil": true,
-   "prioridad": 96
+   "prioridad": 116
   },
   {
    "id": "huihui_ai/qwen2.5-abliterate",
@@ -190,7 +192,8 @@
    "autor": "huihui_ai (base Alibaba)",
    "tipos": [
     "chat",
-    "herramientas"
+    "herramientas",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -249,14 +252,15 @@
     }
    ],
    "recomendado_portatil": true,
-   "prioridad": 94
+   "prioridad": 114
   },
   {
    "id": "huihui_ai/dolphin3-abliterated",
    "nombre": "Dolphin 3 abliterated",
    "autor": "huihui_ai (base Cognitive Computations / Meta)",
    "tipos": [
-    "chat"
+    "chat",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -273,14 +277,15 @@
     }
    ],
    "recomendado_portatil": true,
-   "prioridad": 92
+   "prioridad": 112
   },
   {
    "id": "dolphin3",
    "nombre": "Dolphin 3",
    "autor": "Cognitive Computations",
    "tipos": [
-    "chat"
+    "chat",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "sin censura por entrenamiento (dataset filtrado de rechazos); responde a casi todo, úsalo con cabeza",
@@ -297,7 +302,7 @@
     }
    ],
    "recomendado_portatil": true,
-   "prioridad": 91
+   "prioridad": 111
   },
   {
    "id": "huihui_ai/qwen2.5-coder-abliterate",
@@ -305,7 +310,8 @@
    "autor": "huihui_ai (base Alibaba)",
    "tipos": [
     "codigo",
-    "herramientas"
+    "herramientas",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -357,7 +363,7 @@
     }
    ],
    "recomendado_portatil": true,
-   "prioridad": 90
+   "prioridad": 110
   },
   {
    "id": "huihui_ai/Hermes-3-Llama-3.2-abliterated",
@@ -390,7 +396,8 @@
    "autor": "huihui_ai (base IBM)",
    "tipos": [
     "chat",
-    "herramientas"
+    "herramientas",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -421,7 +428,7 @@
     }
    ],
    "recomendado_portatil": true,
-   "prioridad": 87
+   "prioridad": 107
   },
   {
    "id": "huihui_ai/phi4-mini-abliterated",
@@ -476,7 +483,8 @@
    "nombre": "DeepSeek-R1 abliterated",
    "autor": "huihui_ai (base DeepSeek)",
    "tipos": [
-    "razonamiento"
+    "razonamiento",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -528,14 +536,15 @@
     }
    ],
    "recomendado_portatil": true,
-   "prioridad": 84
+   "prioridad": 104
   },
   {
    "id": "dolphin-llama3",
    "nombre": "Dolphin Llama 3",
    "autor": "Cognitive Computations",
    "tipos": [
-    "chat"
+    "chat",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "sin censura por entrenamiento (dataset filtrado de rechazos); responde a casi todo, úsalo con cabeza",
@@ -559,14 +568,15 @@
     }
    ],
    "recomendado_portatil": true,
-   "prioridad": 83
+   "prioridad": 103
   },
   {
    "id": "dolphin-mistral",
    "nombre": "Dolphin Mistral",
    "autor": "Cognitive Computations",
    "tipos": [
-    "chat"
+    "chat",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "sin censura por entrenamiento (dataset filtrado de rechazos); responde a casi todo, úsalo con cabeza",
@@ -583,7 +593,7 @@
     }
    ],
    "recomendado_portatil": true,
-   "prioridad": 82
+   "prioridad": 102
   },
   {
    "id": "hf.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF",
@@ -1001,7 +1011,8 @@
    "tipos": [
     "chat",
     "vision",
-    "razonamiento"
+    "razonamiento",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -1053,7 +1064,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 65
+   "prioridad": 85
   },
   {
    "id": "gemma3",
@@ -1181,7 +1192,8 @@
    "autor": "Alibaba",
    "tipos": [
     "codigo",
-    "herramientas"
+    "herramientas",
+    "seguridad"
    ],
    "sin_censura": false,
    "nota_censura": "",
@@ -1279,7 +1291,8 @@
    "nombre": "Qwen 2.5 1M abliterated",
    "autor": "huihui_ai (base Alibaba)",
    "tipos": [
-    "chat"
+    "chat",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -1303,7 +1316,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 60
+   "prioridad": 80
   },
   {
    "id": "huihui_ai/gemma3-abliterated",
@@ -1364,7 +1377,8 @@
    "autor": "mradermacher (base Alibaba)",
    "tipos": [
     "chat",
-    "razonamiento"
+    "razonamiento",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "GGUF comunitario de Hugging Face; versión sin rechazos (abliterated/uncensored), úsalo con cabeza",
@@ -1381,7 +1395,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 60
+   "prioridad": 80
   },
   {
    "id": "ministral-3",
@@ -1429,7 +1443,8 @@
    "autor": "mradermacher (base Alibaba)",
    "tipos": [
     "chat",
-    "razonamiento"
+    "razonamiento",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "GGUF comunitario de Hugging Face; versión sin rechazos (abliterated/uncensored), úsalo con cabeza",
@@ -1446,7 +1461,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 58
+   "prioridad": 78
   },
   {
    "id": "phi4-mini",
@@ -1572,7 +1587,8 @@
    "autor": "huihui_ai (base Cohere)",
    "tipos": [
     "chat",
-    "herramientas"
+    "herramientas",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -1589,7 +1605,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 52
+   "prioridad": 72
   },
   {
    "id": "mistral-nemo",
@@ -1698,7 +1714,8 @@
    "autor": "huihui_ai (base OpenAI)",
    "tipos": [
     "razonamiento",
-    "herramientas"
+    "herramientas",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -1722,14 +1739,15 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 50
+   "prioridad": 71
   },
   {
    "id": "hf.co/zaakirio/gemma-4-12b-it-uncensored-GGUF",
    "nombre": "Gemma 4 12B uncensored (HF)",
    "autor": "zaakirio (base Google)",
    "tipos": [
-    "chat"
+    "chat",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "GGUF comunitario de Hugging Face; versión sin rechazos (abliterated/uncensored), úsalo con cabeza",
@@ -1746,7 +1764,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 50
+   "prioridad": 71
   },
   {
    "id": "qwen3-vl",
@@ -1904,7 +1922,8 @@
    "autor": "huihui_ai (base Nous Research)",
    "tipos": [
     "chat",
-    "razonamiento"
+    "razonamiento",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -1921,7 +1940,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 48
+   "prioridad": 71
   },
   {
    "id": "deepseek-r1",
@@ -2034,7 +2053,8 @@
    "nombre": "Phi-4 abliterated",
    "autor": "huihui_ai (base Microsoft)",
    "tipos": [
-    "chat"
+    "chat",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -2051,7 +2071,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 45
+   "prioridad": 71
   },
   {
    "id": "huihui_ai/qwen3-coder-abliterated",
@@ -2059,7 +2079,8 @@
    "autor": "huihui_ai (base Alibaba)",
    "tipos": [
     "codigo",
-    "herramientas"
+    "herramientas",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -2076,14 +2097,15 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 45
+   "prioridad": 71
   },
   {
    "id": "dolphincoder",
    "nombre": "DolphinCoder",
    "autor": "Cognitive Computations",
    "tipos": [
-    "codigo"
+    "codigo",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "sin censura por entrenamiento (dataset filtrado de rechazos); responde a casi todo, úsalo con cabeza",
@@ -2107,7 +2129,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 45
+   "prioridad": 71
   },
   {
    "id": "gpt-oss",
@@ -2192,7 +2214,8 @@
    "nombre": "Qwen 2.5 Coder 7B abliterated (HF)",
    "autor": "bartowski (base Alibaba)",
    "tipos": [
-    "codigo"
+    "codigo",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "GGUF comunitario de Hugging Face; versión sin rechazos (abliterated/uncensored), úsalo con cabeza",
@@ -2209,7 +2232,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 44
+   "prioridad": 71
   },
   {
    "id": "huihui_ai/Qwen3.6-abliterated",
@@ -2218,7 +2241,8 @@
    "tipos": [
     "chat",
     "vision",
-    "razonamiento"
+    "razonamiento",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -2242,7 +2266,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 42
+   "prioridad": 71
   },
   {
    "id": "huihui_ai/Qwen3.8-abliterated",
@@ -2251,7 +2275,8 @@
    "tipos": [
     "chat",
     "vision",
-    "razonamiento"
+    "razonamiento",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -2268,7 +2293,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 42
+   "prioridad": 71
   },
   {
    "id": "granite4",
@@ -2338,7 +2363,8 @@
    "nombre": "OpenThinker abliterated",
    "autor": "huihui_ai",
    "tipos": [
-    "razonamiento"
+    "razonamiento",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -2362,14 +2388,15 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 40
+   "prioridad": 71
   },
   {
    "id": "huihui_ai/mistral-small-abliterated",
    "nombre": "Mistral Small 24B abliterated",
    "autor": "huihui_ai (base Mistral AI)",
    "tipos": [
-    "chat"
+    "chat",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -2386,7 +2413,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 40
+   "prioridad": 71
   },
   {
    "id": "hf.co/bartowski/huihui-ai_Qwen3-14B-abliterated-GGUF",
@@ -2394,7 +2421,8 @@
    "autor": "bartowski (base Alibaba)",
    "tipos": [
     "chat",
-    "razonamiento"
+    "razonamiento",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "GGUF comunitario de Hugging Face; versión sin rechazos (abliterated/uncensored), úsalo con cabeza",
@@ -2411,7 +2439,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 40
+   "prioridad": 71
   },
   {
    "id": "gemma3n",
@@ -2570,7 +2598,8 @@
    "nombre": "Magistral abliterated",
    "autor": "huihui_ai (base Mistral AI)",
    "tipos": [
-    "razonamiento"
+    "razonamiento",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -2587,7 +2616,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 35
+   "prioridad": 71
   },
   {
    "id": "huihui_ai/devstral-abliterated",
@@ -2595,7 +2624,8 @@
    "autor": "huihui_ai (base Mistral AI)",
    "tipos": [
     "codigo",
-    "herramientas"
+    "herramientas",
+    "seguridad"
    ],
    "sin_censura": true,
    "nota_censura": "abliterated: se le quitó el rechazo; responde a casi todo, úsalo con cabeza",
@@ -2612,7 +2642,7 @@
     }
    ],
    "recomendado_portatil": false,
-   "prioridad": 35
+   "prioridad": 71
   },
   {
    "id": "translategemma",
@@ -2852,7 +2882,8 @@
    "nombre": "DeepSeek-Coder-V2",
    "autor": "DeepSeek",
    "tipos": [
-    "codigo"
+    "codigo",
+    "seguridad"
    ],
    "sin_censura": false,
    "nota_censura": "",
@@ -3066,7 +3097,8 @@
    "autor": "Alibaba",
    "tipos": [
     "codigo",
-    "herramientas"
+    "herramientas",
+    "seguridad"
    ],
    "sin_censura": false,
    "nota_censura": "",
@@ -3478,7 +3510,8 @@
    "tipos": [
     "codigo",
     "vision",
-    "herramientas"
+    "herramientas",
+    "seguridad"
    ],
    "sin_censura": false,
    "nota_censura": "",
@@ -3682,7 +3715,8 @@
    "nombre": "Codestral",
    "autor": "Mistral AI",
    "tipos": [
-    "codigo"
+    "codigo",
+    "seguridad"
    ],
    "sin_censura": false,
    "nota_censura": "",

@@ -19,6 +19,10 @@
       dark: P('#17140d', '#201c12', '#2b2618', '#3a3322', '#4a422d', '#efe6cf', '#b3a785'),
       light: P('#f1e9d5', '#fbf6e8', '#e9dfc6', '#dccfb0', '#cdbf9a', '#2b2417', '#6e6246') },
   };
+  // Estilo «Ciberseguridad»: paleta propia (consola de operaciones en oscuro, «papel de informe» en claro). No es un tema elegible.
+  const CYBER = { name: 'Ciberseguridad', desc: 'fósforo y ámbar', acc: '#3df5a2', acc2: '#ffb547', accL: '#0a7a4d', acc2L: '#9a5a00',
+    dark: P('#040706', '#080d0b', '#0e1612', '#15201a', '#1d2b24', '#d3e8dc', '#7f978a'),
+    light: P('#ecefe6', '#f7f8f2', '#e3e7dc', '#d3d9ca', '#c2cab9', '#0f1f18', '#51655a') };
   // Cristal líquido solo en detalles (como MixUp 2.5): gk = barra de abajo (compositor, paleta y avisos), gt = barra de arriba (búsqueda y franja superior)
   const DEFAULT_UI = { theme: 'zen', scheme: 'dark', accent: '', ga: 88, gb: 20, gk: 52, gt: 55, glass: true, refr: true, corners: 'round', pixel: false, style: 'normal', logo: 'loto' };
   const GLASS_KEYS = ['gk', 'gt'];
@@ -31,16 +35,19 @@
   }
   function apply(ui, eco) {
     ui = { ...DEFAULT_UI, ...ui };
-    const t = THEMES[ui.theme] || THEMES.zen, sc = scheme(ui, t), p = t[sc];
+    const cy = ui.style === 'cyber', t = cy ? CYBER : (THEMES[ui.theme] || THEMES.zen), sc = scheme(ui, t), p = t[sc];
     const r = document.documentElement, st = r.style;
     r.dataset.theme = ui.theme; r.dataset.scheme = sc; r.dataset.corners = ui.corners;
     r.dataset.font = ui.pixel ? 'titles' : 'none';
+    r.dataset.style = ui.style === 'pixel' || cy ? ui.style : 'normal';
     r.classList.toggle('eco', !!eco);
     const acc = /^#[0-9a-f]{6}$/i.test(ui.accent) ? ui.accent : (sc === 'light' ? t.accL : t.acc);
     const set = (k, v) => st.setProperty(k, v);
     set('--ink', p.bg); set('--s1', p.s1); set('--s2', p.s2); set('--s3', p.s3); set('--s4', p.s4);
     set('--tx', p.tx); set('--mut', p.mut);
-    set('--acc', acc); set('--acc2', t.acc2); set('--accInk', lum(acc) > 0.55 ? '#0a0a0d' : '#ffffff');
+    set('--acc', acc); set('--acc2', sc === 'light' && t.acc2L ? t.acc2L : t.acc2);
+    // cursor «›» del compositor en el estilo Ciberseguridad (del color del acento)
+    set('--cy-prompt', 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M5 2.5L10.5 8L5 13.5" fill="none" stroke="' + acc + '" stroke-width="2.2" stroke-linecap="square"/></svg>') + '")'); set('--accInk', lum(acc) > 0.55 ? '#0a0a0d' : '#ffffff');
     set('--ga', ui.ga + '%'); set('--gb', ui.gb + 'px');
     // Cristal líquido: valores efectivos. Con prefers-reduced-transparency todo es opaco; en Ahorro el cristal flotante
     // sube a un mínimo para leerse sin desenfoque.
@@ -62,7 +69,7 @@
   let last = null; const _apply = apply;
   const wrapped = (ui, eco) => { last = [ui, eco]; return _apply(ui, eco); };
   ['(prefers-reduced-motion: reduce)', '(prefers-reduced-transparency: reduce)'].forEach(q => { try { matchMedia(q).addEventListener('change', () => last && _apply(last[0], last[1])); } catch (e) {} });
-  window.ZTheme = { THEMES, DEFAULT_UI, apply: wrapped };
+  window.ZTheme = { THEMES, CYBER, DEFAULT_UI, apply: wrapped };
 
   // ---------- cristal: reflejo que sigue al puntero, pulgar de lente, «peek» y altura del compositor ----------
   const doc = document, root = doc.documentElement;

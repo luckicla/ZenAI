@@ -41,7 +41,7 @@ function applyLogo() { $$('[data-logo]').forEach(i => { delete i.dataset.fb; i.s
 document.addEventListener('error', e => { const i = e.target; if (i && i.tagName === 'IMG' && !i.dataset.fb) { i.dataset.fb = '1'; i.src = 'assets/logo.svg'; } }, true);
 function setLogo(id) { if (!LOGOS.some(l => l[0] === id)) return; saveUI({ logo: id }); call('icon:set', id); applyLogo(); }
 function setStyle(st) {
-  saveUI(st === 'pixel' ? { style: 'pixel', corners: 'pixel', pixel: true, logo: 'loto-pixel' } : { style: 'normal', corners: 'round', pixel: false, logo: 'loto' });
+  saveUI(st === 'pixel' ? { style: 'pixel', corners: 'pixel', pixel: true, logo: 'loto-pixel' } : st === 'cyber' ? { style: 'cyber', corners: 'round', pixel: false, logo: 'loto-pixel' } : { style: 'normal', corners: 'round', pixel: false, logo: 'loto' });
   call('icon:set', logoId()); applyLogo();
 }
 function toast(t, ms = 3200) {
@@ -194,13 +194,13 @@ function fillSelects() {
   }
   syncModelChip();
 }
-function syncModelChip() { $('#model-name').textContent = $('#model').value || 'Sin modelo'; refreshPlan(); }
+function syncModelChip() { $('#model-name').textContent = $('#model').value || 'Sin modelo'; refreshPlan(); ATT.sync(); }
 function useModel(name) {
   const sel = $('#model'); if (![...sel.options].some(o => o.value === name)) return;
   sel.value = name; saveCfg({ modelo: name }); syncModelChip(); renderModels();
 }
 // ---------- catálogo de modelos ----------
-const TIPOS = { chat: 'Chat', codigo: 'Código', vision: 'Visión', razonamiento: 'Razonamiento', herramientas: 'Herramientas', embeddings: 'Embeddings' };
+const TIPOS = { seguridad: 'Seguridad', chat: 'Chat', codigo: 'Código', vision: 'Visión', razonamiento: 'Razonamiento', herramientas: 'Herramientas', embeddings: 'Embeddings' };
 const catF = { q: '', tipo: '', unc: false }, catSel = {};
 const FIT_T = { cabe: 'Cabe', justo: 'Justo', nocabe: 'No cabe' }, FIT_R = { cabe: 0, justo: 1, nocabe: 2 };
 const ORIGEN = { vivo: 'al día', 'caché': 'copia guardada', copia: 'copia incluida', ninguno: 'lista básica' };
@@ -375,8 +375,13 @@ $('#newchat').onclick = startNew;
 
 function msgEl(m) {
   const d = document.createElement('div'); d.className = 'msg ' + (m.role === 'user' ? 'user' : 'ai'); d._m = m;
-  if (m.role === 'user') d.textContent = m.content;
-  else {
+  if (m.role === 'user') {
+    if (m.adj && m.adj.length) {                  // adjuntos: tarjetas encima de la burbuja
+      d.classList.add('wadj'); d.innerHTML = ATT.row(m.adj) + (m.content ? '<div class="ub"></div>' : '');
+      const u = d.querySelector('.ub'); if (u) u.textContent = m.content;
+      ATT.hydrate(d);
+    } else d.textContent = m.content;
+  } else {
     d.innerHTML = '<div class="body">' + md(m.content) + '</div><div class="mfoot"><button class="ibtn" data-cpm type="button" title="Copiar respuesta" aria-label="Copiar respuesta">' + ic('copy') + '</button><span class="meta">' + esc(m.meta || '') + '</span></div>';
   }
   return d;
@@ -410,20 +415,20 @@ $('#msgs').onclick = e => {
   call('copy', b.closest('.code').querySelector('code').textContent);
   b.classList.add('ok'); b.innerHTML = ic('check') + 'Copiado'; setTimeout(() => { b.classList.remove('ok'); b.innerHTML = ic('copy') + 'Copiar'; }, 1200);
 };
-function syncSend() { const b = $('#send'); b.disabled = !streaming && !$('#inp').value.trim(); }
+function syncSend() { const b = $('#send'); b.disabled = !streaming && !$('#inp').value.trim() && !ATT.count(); }
 function setBusy(on) {
   const b = $('#send'); b.innerHTML = ic(on ? 'stop' : 'arrow-up'); b.setAttribute('aria-label', on ? 'Parar' : 'Enviar'); b.title = on ? 'Parar (Esc)' : 'Enviar'; b.classList.toggle('busy', on); syncSend();
 }
 function autosize() { const t = $('#inp'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px'; syncSend(); }
 function cancelEdit() {
   if (!edit) return;
-  edit = null; $('#editbar').hidden = true; $('#inp').value = ''; autosize(); $$('#thread .msg.dim').forEach(e => e.classList.remove('dim'));
+  edit = null; $('#editbar').hidden = true; $('#inp').value = ''; ATT.clear(); autosize(); $$('#thread .msg.dim').forEach(e => e.classList.remove('dim'));
 }
 function editLast() {
   if (streaming || !cur) return false;
   for (let i = cur.msgs.length - 1; i >= 0; i--) {
     if (cur.msgs[i].role !== 'user') continue;
-    edit = { chat: cur, i }; const inp = $('#inp'); inp.value = cur.msgs[i].content; autosize();
+    edit = { chat: cur, i }; const inp = $('#inp'); inp.value = cur.msgs[i].content; ATT.restore(cur.msgs[i].adj); autosize();
     inp.setSelectionRange(inp.value.length, inp.value.length);
     $('#editbar').hidden = false; $$('#thread .msg').forEach((el, k) => el.classList.toggle('dim', k >= i));
     return true;
@@ -481,16 +486,18 @@ function paintCompact() {
 async function send() {
   if (streaming) { stopStream(); return; }
   const inp = $('#inp'), text = inp.value.trim(), model = $('#model').value;
-  if (!text) return;
+  if (!text && !ATT.count()) return;
   if (!model) { toast('Elige o baja un modelo primero.'); return; }
   if (engine.state !== 'ready' && engine.state !== 'remote') { toast('El motor aún no está listo.'); return; }
+  if (!ATT.gate()) return;                        // adjuntos preparándose, con error o sin visión en el modelo
   if (!cur) newChat();
   const chat = cur;
   if (edit && edit.chat === chat) { chat.msgs.length = Math.min(edit.i, chat.msgs.length); if ((chat.sumUpTo || 0) > chat.msgs.length) { chat.summary = ''; chat.sumUpTo = 0; } }
   edit = null; $('#editbar').hidden = true;
-  if (!chat.msgs.length) chat.title = text.slice(0, 40);
+  const adj = ATT.take();
+  if (!chat.msgs.length) chat.title = (text || (adj[0] && adj[0].name) || 'Adjuntos').slice(0, 40);
   chat.ts = Date.now();
-  chat.msgs.push({ role: 'user', content: text });
+  chat.msgs.push(adj.length ? { role: 'user', content: text, adj } : { role: 'user', content: text });
   const ai = { role: 'assistant', content: '' }; chat.msgs.push(ai);
   inp.value = ''; autosize(); renderList(); renderChat();
   const el = msgEl(ai); el.classList.add('streaming'); $('#thread').appendChild(el);
@@ -508,8 +515,10 @@ async function send() {
   if (s.cancelled) { streaming = null; setBusy(false); const k = chat.msgs.indexOf(ai); if (k >= 0) chat.msgs.splice(k, 1); el.remove(); persist(); return; }
   body.innerHTML = dots;
   const start = chat.sumUpTo || 0, hist = fallback || chat.msgs.slice(start, -1);
+  const wired = await ATT.wire(hist, { num: (PLAN && PLAN.num_ctx) || (eco ? 2048 : 4096), extra: (CFG.sistema || '').length + (chat.summary || '').length });   // adjuntos → images / texto, según num_ctx
+  if (s.cancelled) { streaming = null; setBusy(false); const k = chat.msgs.indexOf(ai); if (k >= 0) chat.msgs.splice(k, 1); el.remove(); persist(); return; }
   const messages = (CFG.sistema ? [{ role: 'system', content: CFG.sistema }] : [])
-    .concat(chat.summary && start ? [{ role: 'system', content: 'Resumen de lo hablado: ' + chat.summary }] : [], hist);
+    .concat(chat.summary && start ? [{ role: 'system', content: 'Resumen de lo hablado: ' + chat.summary }] : [], wired);
   s.id = 'pending';
   const id = await startStream('/api/chat', { model, messages, stream: true, keep_alive: eco ? '1m' : '5m', options: opts() }, d => {
     for (const it of d.items) {
@@ -533,6 +542,7 @@ $('#inp').onkeydown = e => {
   else if (e.key === 'ArrowUp' && !e.shiftKey && !e.altKey && !$('#inp').value && !e.isComposing) { if (editLast()) e.preventDefault(); }
 };
 $('#inp').oninput = autosize;
+ATT.init();                                       // adjuntos: botón +, arrastrar, pegar, vista previa (adjuntos.js)
 $('#model').onchange = e => { if (e.target.value) { saveCfg({ modelo: e.target.value }); syncModelChip(); } };
 $('#model-chip').onclick = () => palOpen('model');
 $('#eco-chip').onclick = toggleEco;
@@ -596,6 +606,7 @@ $('#colab').onclick = () => call('open', COLAB);
 
 // ---------- ajustes ----------
 function setTheme(k) {
+  if (UI.style === 'cyber') return toast('El estilo Ciberseguridad usa su propia paleta. Cambia el estilo en Ajustes para elegir un tema.', 4500);
   const T = window.ZTheme.THEMES, u = { ...window.ZTheme.DEFAULT_UI, ...UI }, patch = { theme: k };
   if (T[k].light0 && u.scheme === 'dark') { patch.scheme = 'light'; patch.al = true; }
   else if (!T[k].light0 && u.al && u.scheme === 'light') { patch.scheme = 'dark'; patch.al = false; }
@@ -621,11 +632,11 @@ function renderSettings() {
   const key = (l, k) => '<div class="srow"><div class="sl"><b>' + l + '</b></div><div class="sc krow">' + k.map(x => '<kbd>' + x + '</kbd>').join('') + '</div></div>';
   body.innerHTML =
     '<h3 class="gt">Apariencia</h3><div class="group">' +
-    '<div class="srow stack"><div class="themes" role="radiogroup" aria-label="Tema">' + Object.entries(T).map(([k, t]) => {
+    (u.style === 'cyber' ? '<div class="srow stack"><div class="cy-pal" aria-label="Paleta del estilo"><span class="tp cy-tp" style="--b:' + window.ZTheme.CYBER[schemeNow].bg + ';--c:' + window.ZTheme.CYBER[schemeNow].s2 + ';--a:' + (schemeNow === 'light' ? window.ZTheme.CYBER.accL : window.ZTheme.CYBER.acc) + ';--a2:' + (schemeNow === 'light' ? window.ZTheme.CYBER.acc2L : window.ZTheme.CYBER.acc2) + ';--m:' + window.ZTheme.CYBER[schemeNow].tx + '"><i></i><i></i></span><div class="sl"><b>Paleta Ciberseguridad</b><small>Fósforo verde y ámbar de alerta; en claro, papel de informe. Los temas Zen, Sakura, Bosque, Noche y Papel se eligen con el estilo Normal o Pixel art.</small></div></div></div>' : '<div class="srow stack"><div class="themes" role="radiogroup" aria-label="Tema">' + Object.entries(T).map(([k, t]) => {
       const p = t[schemeNow] || t.dark, acc = schemeNow === 'light' ? t.accL : t.acc;
       return '<button class="tcard' + (u.theme === k ? ' on' : '') + '" data-theme="' + k + '" type="button" role="radio" aria-checked="' + (u.theme === k) + '"><span class="tp" style="--b:' + p.bg + ';--c:' + p.s2 + ';--a:' + acc + ';--a2:' + t.acc2 + ';--m:' + p.tx + '"><i></i><i></i></span><b>' + t.name + '</b><small>' + t.desc + '</small></button>';
-    }).join('') + '</div></div>' +
-    row('Estilo', 'Un solo toque cambia fuente, esquinas y logo', seg('style', 'Estilo', [['normal', 'Normal'], ['pixel', 'Pixel art']])) +
+    }).join('') + '</div></div>') +
+    row('Estilo', 'Un solo toque cambia fuente, esquinas y logo', seg('style', 'Estilo', [['normal', 'Normal'], ['pixel', 'Pixel art'], ['cyber', 'Ciberseguridad']])) +
     '<div class="srow stack"><div class="sl"><b>Logo</b><small>Se ve en la app y en el icono del Dock o de la barra de tareas</small></div><div class="logos" role="radiogroup" aria-label="Logo">' + LOGOS.map(([id, n]) =>
       '<button class="lcard' + (logoId() === id ? ' on' : '') + '" type="button" role="radio" aria-checked="' + (logoId() === id) + '" data-logo-id="' + id + '"><img src="' + logoSrc(id) + '" alt="" width="40" height="40"><span>' + n + '</span></button>').join('') + '</div></div>' +
     row('Claro / oscuro', 'Auto sigue al sistema', seg('scheme', 'Esquema', [['auto', 'Auto'], ['light', 'Claro'], ['dark', 'Oscuro']])) +
@@ -634,9 +645,9 @@ function renderSettings() {
     row('Esquinas', null, seg('corners', 'Esquinas', [['round', 'Redondas'], ['pixel', 'Pixel']])) +
     row('Fuente pixel en títulos', 'Un toque retro, opcional', tgl('s-pixel', !!u.pixel, 'Fuente pixel en títulos')) + '</div>' +
     '<h3 class="gt">Cristal</h3><div class="group">' +
-    row('Cristal líquido', eco ? 'Modo Ahorro: se muestra como cristal simple, sin desplazamiento ni animaciones' : 'Brillo en los bordes y reflejos en el compositor, la búsqueda, la franja superior, la paleta y los avisos', tgl('s-glass', u.glass !== false, 'Cristal líquido')) +
-    row('Refracción', u.corners === 'pixel' ? 'No se usa con las esquinas pixel' : eco ? 'Desactivada en modo Ahorro' : 'Desplaza un poco lo que hay detrás del compositor y de la paleta', tgl('s-refr', u.refr !== false, 'Refracción', (u.glass === false || eco || u.corners === 'pixel') ? ' disabled' : '')) +
-    row('Cristal de la barra de abajo', 'El compositor flotante, la paleta y los avisos. Más bajo, más transparente', rng('gk', 20, 100, '%', 'Opacidad del cristal de la barra de abajo')) +
+    row('Cristal líquido', eco ? 'Modo Ahorro: se muestra como cristal simple, sin desplazamiento ni animaciones' : 'Brillo en los bordes y reflejos en la búsqueda, la franja superior, la paleta y los avisos', tgl('s-glass', u.glass !== false, 'Cristal líquido')) +
+    row('Refracción', u.corners === 'pixel' ? 'No se usa con las esquinas pixel' : eco ? 'Desactivada en modo Ahorro' : 'Desplaza un poco lo que hay detrás de la paleta', tgl('s-refr', u.refr !== false, 'Refracción', (u.glass === false || eco || u.corners === 'pixel') ? ' disabled' : '')) +
+    row('Cristal de la barra de abajo', 'La paleta y los avisos. Más bajo, más transparente', rng('gk', 20, 100, '%', 'Opacidad del cristal de la barra de abajo')) +
     row('Cristal de la barra de arriba', 'La búsqueda de la barra lateral y la franja superior del chat', rng('gt', 20, 100, '%', 'Opacidad del cristal de la barra de arriba')) +
     row('Desenfoque', 'Del cristal; con menos de 35% de opacidad desaparece', rng('gb', 0, 30, 'px', 'Desenfoque')) +
     row('Valores por defecto', 'Vuelve a las opacidades y al desenfoque originales del cristal', '<button class="btn sm" id="s-glass-r" type="button">Restablecer</button>') + '</div>' +
@@ -867,7 +878,7 @@ document.addEventListener('keydown', e => {
   renderEx(); renderModels(); fillSelects(); renderList(); renderChat(); syncEco(); setBusy(false); syncRanges();
   cur = null; renderList(); renderChat();
   requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('boot')));
-  if (!UI.onboarded) { obSelect(UI.style === 'pixel' ? 'pixel' : 'normal'); $('#onboard').hidden = false; $('.scard.on').focus(); }
+  if (!UI.onboarded) { obSelect(UI.style === 'pixel' || UI.style === 'cyber' ? UI.style : 'normal'); $('#onboard').hidden = false; $('.scard.on').focus(); }
   showEngine(await call('engine:status'));
   setTimeout(checkUpd, 5000); setInterval(checkUpd, 6 * 3600 * 1000);   // al abrir y cada 6 h
 })();

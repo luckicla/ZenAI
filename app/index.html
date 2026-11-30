@@ -2,7 +2,7 @@
 <html lang="es" class="boot" data-theme="zen" data-scheme="dark" data-corners="round" data-font="none">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'none'; script-src 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ZenAI</title>
 <link rel="stylesheet" href="app.css">
@@ -35,6 +35,15 @@
   <symbol id="i-memory" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="10" rx="2"/><path d="M8 7v10M12 7v10M16 7v10M7 4v3M12 4v3M17 4v3M7 17v3M12 17v3M17 17v3" stroke-width="1.4"/></symbol>
   <symbol id="i-wmin" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
   <symbol id="i-wmax" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M7.5 3.5h6L19 9v10.5a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 19.5V5a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="M13.5 3.5V9H19M9.5 13h5M9.5 16.5h3"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4M13.5 6.5l-3 11"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4 10h16M10 10v9"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="12" height="11" rx="2.5"/><path d="m15.5 11 5-2.5v7l-5-2.5"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="m5 17 4.5-4.5 3 3 2-2L19 17"/></symbol>
+  <symbol id="i-screen" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11.5" rx="2.5"/><path d="M9 20h6M12 16.5V20"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><rect x="6" y="5" width="12" height="15.5" rx="2.5"/><path d="M9.5 5V4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1M9.5 11h5M9.5 14.5h3"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V4.5M7.5 9 12 4.5 16.5 9M5 19.5h14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8.5 5.5v13l10-6.5Z" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-wres" viewBox="0 0 24 24"><rect x="5.5" y="9.5" width="9" height="9" rx="1.8"/><path d="M9.5 9.5V7.3a1.8 1.8 0 0 1 1.8-1.8h5.4a1.8 1.8 0 0 1 1.8 1.8v5.4a1.8 1.8 0 0 1-1.8 1.8h-2.2"/></symbol>
 </svg>
 
@@ -74,6 +83,7 @@
       <div class="tb-l"><button id="sb-show" class="ibtn" type="button" title="Mostrar barra lateral" aria-label="Mostrar barra lateral" aria-expanded="false"><svg class="i"><use href="#i-sidebar"/></svg></button></div>
       <h2 id="ttl" class="ttl">Nuevo chat</h2>
       <div class="tb-r">
+        <div class="cyflags" role="note" aria-label="Local, sin nube, sin filtros"><span>Local</span><span>Sin nube</span><span class="am">Sin filtros</span></div>
         <span id="tps" class="mono mut"></span>
         <div id="wc" class="wc" role="group" aria-label="Ventana">
           <button id="wc-min" class="wcb" type="button" title="Minimizar" aria-label="Minimizar"><svg class="i"><use href="#i-wmin"/></svg></button>
@@ -90,8 +100,11 @@
         <div class="cwrap">
           <div id="editbar" class="editbar" hidden><svg class="i"><use href="#i-pen"/></svg><span>Editando tu último mensaje</span><button id="edit-x" class="btn ghost sm" type="button">Cancelar <kbd>Esc</kbd></button></div>
           <div class="cbox">
+            <div id="atts" class="atts" role="group" aria-label="Archivos adjuntos" hidden></div>
+            <div id="attwarn" class="attwarn" role="alert" hidden></div>
             <textarea id="inp" rows="1" placeholder="Pregunta lo que quieras…" aria-label="Mensaje"></textarea>
             <div class="crow">
+              <button id="plus" class="plus" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu" title="Adjuntar archivos" aria-label="Adjuntar archivos"><svg class="i"><use href="#i-plus"/></svg></button>
               <button id="model-chip" class="chip" type="button" aria-haspopup="dialog" title="Cambiar modelo"><svg class="i"><use href="#i-layers"/></svg><span id="model-name">Sin modelo</span><svg class="i caret"><use href="#i-chev"/></svg></button>
               <select id="model" hidden aria-hidden="true" tabindex="-1"></select>
               <button id="eco-chip" class="chip" type="button" aria-pressed="true" title="Modo Ahorro: poca CPU y contexto corto"><svg class="i"><use href="#i-battery"/></svg><span>Ahorro</span></button>
@@ -195,6 +208,10 @@
         <span class="sp sp-p"><img src="assets/logos/loto-pixel.svg" alt="" width="44" height="44"><span class="sk"><i></i><i></i><i></i></span></span>
         <b>Pixel art</b><small>Fuente y esquinas pixel. Logo loto pixel.</small>
       </button>
+      <button class="scard" type="button" role="radio" aria-checked="false" data-style="cyber">
+        <span class="sp sp-c"><img src="assets/logos/loto-pixel.svg" alt="" width="44" height="44" class="cy-logo"><span class="sk"><em>LOCAL · SIN NUBE</em><i></i><i></i><u>›</u></span></span>
+        <b>Ciberseguridad</b><small>Consola oscura, verde fósforo y ámbar. Modelos sin filtros.</small>
+      </button>
     </div>
     <button id="ob-go" class="btn pri lg" type="button">Empezar</button>
   </div>
@@ -210,8 +227,22 @@
     <small id="inst-msg" class="mut" role="status"></small>
   </div>
 </div>
+<!-- adjuntos: menú «+», capa de arrastrar y vista previa -->
+<div id="plus-menu" class="amenu" role="menu" aria-label="Adjuntar" hidden>
+  <button type="button" role="menuitem" data-act="pick"><svg class="i"><use href="#i-upload"/></svg><span>Subir archivos o fotos</span></button>
+  <button type="button" role="menuitem" data-act="shot"><svg class="i"><use href="#i-screen"/></svg><span>Hacer captura de pantalla</span></button>
+  <button type="button" role="menuitem" data-act="clip"><svg class="i"><use href="#i-clip"/></svg><span>Pegar del portapapeles</span><kbd data-kbd="V"></kbd></button>
+</div>
+<div id="drop" hidden aria-hidden="true"><div class="dbox"><svg class="i"><use href="#i-upload"/></svg><b>Suelta aquí para adjuntar</b><small>Imágenes, vídeos, PDF, Word y archivos de texto o código</small></div></div>
+<div id="att-view" class="overlay center" hidden>
+  <div class="avbox" role="dialog" aria-modal="true" aria-labelledby="av-t">
+    <div class="avhead"><b id="av-t"></b><small id="av-m" class="mut"></small><div class="grow"></div><button id="av-x" class="ibtn" type="button" title="Cerrar" aria-label="Cerrar vista previa"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div id="av-body" class="avbody"></div>
+  </div>
+</div>
 <div id="toasts" role="status" aria-live="polite"></div>
 <script src="theme.js"></script>
+<script src="adjuntos.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

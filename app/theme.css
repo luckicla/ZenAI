@@ -69,12 +69,12 @@ html.eco .overlay,html.no-blur .overlay{backdrop-filter:none}
 /* =====================================================================
    CRISTAL LÍQUIDO (html.glass), solo en detalles. Ajustes › Apariencia › Cristal.
    Normal: brillo especular en el borde, borde interior luminoso, saturación, sombras suaves y
-   refracción sutil (html.glass-refr) en el compositor y la paleta.
+   refracción sutil (html.glass-refr) en la paleta. El compositor ya no es cristal: superficie casi sólida, borde fino y sombra suave.
    Ahorro (html.eco): cristal simple, solo translucidez y bordes; sin filtros ni animaciones.
    ===================================================================== */
 /* anillo especular: borde de 1px con brillo en esquinas opuestas, como el vidrio con luz de lado */
 html.glass :is(.cbox,.pbox,.toast,.ssearch,.topbar){position:relative}
-html.glass :is(.cbox,.pbox,.toast,.ssearch)::before{
+html.glass :is(.pbox,.toast,.ssearch)::before{
   content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:7;background:var(--gl-ring);
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);
 }
@@ -85,15 +85,11 @@ html.glass .composer{position:absolute;left:0;right:0;bottom:0;z-index:5;pointer
 html.glass .composer>.cwrap{pointer-events:auto}
 html.glass .msgs{padding-bottom:calc(var(--comp-h,118px) + 22px);-webkit-mask-image:none;mask-image:none}
 html.glass .composer::before{content:"";position:absolute;left:0;right:0;bottom:0;height:64px;z-index:-1;pointer-events:none;background:linear-gradient(transparent,color-mix(in srgb,var(--s1) 80%,transparent))}
-html.glass .cbox{border-radius:calc(var(--rad) + 10px);border-color:var(--gl-edge);
-  box-shadow:var(--gl-in),inset 0 -16px 28px -20px color-mix(in srgb,var(--acc) 34%,transparent),var(--gl-drop),0 24px 46px -26px color-mix(in srgb,var(--acc2) 55%,transparent);
-  background:radial-gradient(90% 120% at 50% -30%,rgb(255 255 255/.10),transparent 62%),var(--gl-sheen),color-mix(in srgb,color-mix(in srgb,var(--tx) 8%,var(--s1)) var(--zgk),transparent);
-  -webkit-backdrop-filter:var(--bfk) var(--rf);backdrop-filter:var(--bfk) var(--rf)}
-html.glass .cbox:focus-within{border-color:color-mix(in srgb,var(--acc) 45%,var(--gl-edge));
-  box-shadow:var(--gl-in),inset 0 -16px 28px -20px color-mix(in srgb,var(--acc) 44%,transparent),var(--gl-drop),0 0 0 3px var(--accSoft),0 0 38px -8px color-mix(in srgb,var(--acc) 45%,transparent)}
-html.glass .sendbtn:not(:disabled):not(.busy){box-shadow:inset 0 1px 0 rgb(255 255 255/.55),inset 0 -2px 5px rgb(0 0 0/.16),0 4px 14px -3px color-mix(in srgb,var(--acc) 55%,transparent)}
-html.glass .cbox .chip{background:linear-gradient(180deg,rgb(255 255 255/.08),rgb(255 255 255/.01)),var(--hov);box-shadow:inset 0 1px 0 var(--gl-hi)}
-html.glass .cbox .chip[aria-pressed=true]{background:linear-gradient(180deg,rgb(255 255 255/.12),rgb(255 255 255/.02)),var(--accSoft)}
+html.glass .cbox{border-radius:calc(var(--rad) + 10px);border-color:var(--line2);
+  background:color-mix(in srgb,color-mix(in srgb,var(--tx) 5%,var(--s1)) 95%,transparent);
+  box-shadow:0 1px 2px rgb(0 0 0/.12),0 8px 24px -10px rgb(0 0 0/.32);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+html.glass .cbox:focus-within{border-color:color-mix(in srgb,var(--acc) 50%,var(--line2));box-shadow:0 1px 2px rgb(0 0 0/.12),0 8px 24px -10px rgb(0 0 0/.32),0 0 0 3px var(--accSoft)}
 
 /* paleta ⌘K y avisos */
 html.glass .overlay:not(.center){background:radial-gradient(70% 55% at 50% 12%,color-mix(in srgb,var(--acc2) 12%,transparent),transparent 75%),color-mix(in srgb,var(--ink) 30%,transparent);-webkit-backdrop-filter:none;backdrop-filter:none}
@@ -127,10 +123,10 @@ html.glass #main:has(#p-chat.on) .msgs{padding-top:50px}
 html.glass-refr{--rf:url(#zg-refract)}
 
 /* reflejo especular que sigue al puntero (compositor y paleta; solo cristal vivo) */
-html.glass-live :is(.cbox,.pbox)::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:6;opacity:0;transition:opacity .3s;
+html.glass-live .pbox::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:6;opacity:0;transition:opacity .3s;
   background:radial-gradient(240px circle at var(--mx,50%) var(--my,0%),rgb(255 255 255/.13),transparent 66%)}
-html.glass-live :is(.cbox,.pbox):hover::after{opacity:1}
-html[data-scheme=light].glass-live :is(.cbox,.pbox)::after{background:radial-gradient(240px circle at var(--mx,50%) var(--my,0%),rgb(255 255 255/.55),transparent 66%)}
+html.glass-live .pbox:hover::after{opacity:1}
+html[data-scheme=light].glass-live .pbox::after{background:radial-gradient(240px circle at var(--mx,50%) var(--my,0%),rgb(255 255 255/.55),transparent 66%)}
 /* la paleta entra con un destello en el borde */
 html.glass-live .overlay:not([hidden]) .pbox::before{animation:zg-glint .9s .05s ease-out both}
 @keyframes zg-glint{from{filter:brightness(2.4)}to{filter:none}}
@@ -244,3 +240,152 @@ html.eco *,html.eco *::before,html.eco *::after{transition:none!important;animat
 html.eco{--shadow:none;--pop:0 0 0 1px var(--line2)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 html.boot *{transition:none!important}
+
+/* =====================================================================
+   ESTILO «CIBERSEGURIDAD» (html[data-style=cyber]): consola de operaciones.
+   Casi negro, verde fósforo y ámbar de alerta, mono en títulos y metadatos, esquinas pequeñas, rejilla muy tenue
+   (y scanlines casi invisibles) que se apagan en modo Ahorro. En claro: «papel de informe».
+   La paleta (--ink --s1… --acc --acc2) la escribe theme.js; aquí solo el aspecto.
+   ===================================================================== */
+html[data-style=cyber]{
+  --mono:"JetBrains Mono","SF Mono",ui-monospace,Menlo,Consolas,"Liberation Mono",monospace;
+  --amber:#ffb547;--red:#ff6b6b;
+  --line:color-mix(in srgb,var(--acc) 11%,transparent);
+  --line2:color-mix(in srgb,var(--acc) 21%,transparent);
+  --hov:color-mix(in srgb,var(--acc) 6%,transparent);
+  --act:color-mix(in srgb,var(--acc) 11%,transparent);
+  --grid:color-mix(in srgb,var(--acc) 5.5%,transparent);
+  --shadow:none;
+  --pop:0 0 0 1px var(--line2),0 22px 60px rgb(0 0 0/.6);
+}
+html[data-style=cyber]:not([data-corners=pixel]){--rad:5px}
+html[data-style=cyber][data-scheme=light]{
+  --amber:#9a5a00;--red:#b3261e;
+  --line:color-mix(in srgb,var(--tx) 11%,transparent);
+  --line2:color-mix(in srgb,var(--tx) 22%,transparent);
+  --hov:color-mix(in srgb,var(--tx) 5.5%,transparent);
+  --act:color-mix(in srgb,var(--acc) 12%,transparent);
+  --grid:color-mix(in srgb,var(--tx) 7%,transparent);
+  --pop:0 0 0 1px var(--line2),0 22px 60px rgb(30 40 30/.28);
+}
+html[data-style=cyber] ::selection{background:color-mix(in srgb,var(--acc) 32%,transparent);color:var(--tx)}
+
+/* lienzo: rejilla tenue y scanlines casi invisibles */
+html[data-style=cyber] #main{border-radius:6px;box-shadow:none;border-color:var(--line2);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:28px 28px;background-position:-1px -1px}
+html[data-style=cyber][data-scheme=dark]:not(.eco) #main::after{content:"";position:absolute;inset:0;z-index:4;pointer-events:none;opacity:.32;
+  background:repeating-linear-gradient(0deg,transparent 0 2px,rgb(0 0 0/.12) 2px 3px)}
+html.eco[data-style=cyber] #main{background-image:none}
+
+/* tipografía: mono en títulos y metadatos, sans en el texto de las respuestas */
+html[data-style=cyber] :is(h1,.brand,.greet,.ttl,.gt,.gl,.sub,.engine,.hint,.mfoot,.mono,.snew,.code .ch,.pg,.pfoot,.crumb,.tp+b,.tcard b,.lcard span){font-family:var(--mono)}
+html[data-style=cyber] h1{font-size:20px;font-weight:700;letter-spacing:-.015em}
+html[data-style=cyber] .sheet h1{font-size:19px}
+html[data-style=cyber] .brand{font-size:14px;font-weight:700;letter-spacing:.01em}
+html[data-style=cyber] .greet{font-size:25px;font-weight:600;letter-spacing:-.02em}
+html[data-style=cyber] .greet::before{content:"› ";color:var(--acc)}
+html[data-style=cyber] .sub{font-size:12.5px}
+html[data-style=cyber] .gt{display:flex;align-items:center;gap:8px;font-size:10.5px;font-weight:600;letter-spacing:.15em;text-transform:uppercase;color:var(--mut)}
+html[data-style=cyber] .gt::before{content:"";width:6px;height:6px;background:var(--acc);flex:none}
+html[data-style=cyber][data-scheme=light] .gt{border-bottom:1px solid var(--line2);padding-bottom:6px}
+html[data-style=cyber] .gl{font-size:10px;font-weight:600;letter-spacing:.15em;text-transform:uppercase;padding:16px 10px 6px}
+html[data-style=cyber] kbd{font-family:var(--mono);font-size:10.5px;border-radius:2px}
+html[data-style=cyber] .hint{font-size:10.5px}
+html[data-style=cyber] .engine{font-size:11px}
+
+/* cabecera del chat: ruta a la izquierda, indicadores a la derecha */
+html[data-style=cyber] .topbar{grid-template-columns:auto minmax(0,1fr) auto}
+html[data-style=cyber] .ttl{text-align:left;font-size:12px;font-weight:500;color:var(--fg2)}
+html[data-style=cyber] .ttl::before{content:"› ";color:var(--acc);font-weight:700}
+html[data-style=cyber] .ttl:empty::before{display:none}
+html[data-style=cyber] .topbar::after{left:12px;right:12px;background:var(--line)}
+html[data-style=cyber] #main:has(#p-chat.on) .cyflags{display:flex}
+.cyflags{align-items:center;gap:6px;margin-right:4px}
+.cyflags span{display:inline-flex;align-items:center;gap:6px;padding:4px 7px 4px 6px;border-radius:2px;white-space:nowrap;
+  font:600 9.5px/1 var(--mono);letter-spacing:.11em;text-transform:uppercase;
+  color:var(--acc);border:1px solid color-mix(in srgb,var(--acc) 32%,transparent);background:color-mix(in srgb,var(--acc) 7%,transparent)}
+.cyflags span::before{content:"";width:5px;height:5px;background:currentColor;flex:none;box-shadow:0 0 6px currentColor}
+.cyflags .am{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 38%,transparent);background:color-mix(in srgb,var(--amber) 8%,transparent)}
+html[data-scheme=light] .cyflags span::before{box-shadow:none}
+.cyflags span:first-child::before{animation:cy-pulse 3.2s ease-in-out infinite}
+@keyframes cy-pulse{50%{opacity:.35}}
+@media (max-width:1060px){.cyflags span:nth-child(2){display:none}}
+@media (max-width:880px){.cyflags span:nth-child(3){display:none}}
+
+/* barra lateral */
+html[data-style=cyber] .snew{border-radius:3px;font-family:var(--mono);font-size:12px;font-weight:600;border-color:var(--line2)}
+html[data-style=cyber] .snew:hover{border-color:var(--acc)}
+html[data-style=cyber] :is(.chat,.nav,.ssearch,.ibtn,.wcb){border-radius:3px}
+html[data-style=cyber] .chat.on{background:var(--act);box-shadow:inset 2px 0 0 var(--acc);border-radius:2px}
+html[data-style=cyber] .nav.on{box-shadow:inset 2px 0 0 var(--acc);border-radius:2px}
+html[data-style=cyber] .engine.ok i{border-radius:0;box-shadow:0 0 8px var(--acc)}
+html[data-style=cyber] .engine i{border-radius:0;width:6px;height:6px}
+
+/* mensajes */
+html[data-style=cyber] .msg.user{border-radius:3px;font-size:14.5px;background:color-mix(in srgb,var(--acc) 7%,transparent);border:1px solid color-mix(in srgb,var(--acc) 22%,transparent)}
+html[data-style=cyber] .msg.ai{padding-left:16px;border-left:1px solid color-mix(in srgb,var(--acc) 30%,transparent);font-size:14.5px}
+html[data-style=cyber] .body :not(pre)>code{border-radius:2px;color:var(--acc);background:var(--accSoft)}
+html[data-style=cyber] .code{border-radius:3px;border-color:var(--line2);border-left:2px solid var(--acc)}
+html[data-style=cyber] .code .ch{font-size:10px;letter-spacing:.1em;text-transform:uppercase;background:color-mix(in srgb,var(--acc) 5%,transparent)}
+html[data-style=cyber] .cp{border-radius:2px}
+html[data-style=cyber] .dots i{border-radius:0}
+html[data-style=cyber] .msg.streaming .body>p:last-child::after,html[data-style=cyber] .msg.streaming .body>ul:last-child>li:last-child::after,html[data-style=cyber] .msg.streaming .body>ol:last-child>li:last-child::after{
+  width:8px;height:15px;margin-left:4px;border-radius:0;vertical-align:-2px;animation:cy-blink 1.05s steps(1) infinite}
+@keyframes cy-blink{50%{opacity:0}}
+html[data-style=cyber] .hero img{border-radius:8px;box-shadow:0 0 0 1px var(--line2)}
+html[data-style=cyber] .sheet img{border-radius:8px;box-shadow:0 0 0 1px var(--line2)}
+html[data-style=cyber] .idea{border-radius:3px;background:transparent;border-color:var(--line2)}
+html[data-style=cyber] .idea:hover{background:var(--hov);border-color:var(--acc);transform:none}
+html[data-style=cyber] .idea small{font-family:var(--mono);font-size:10px;letter-spacing:.13em;text-transform:uppercase}
+
+/* compositor: caja plana con el prompt › y cursor de bloque */
+html[data-style=cyber] :is(.cbox,.pbox,.toast,.ssearch)::before{display:none}
+html[data-style=cyber] .cbox{border-radius:5px;border:1px solid var(--line2);box-shadow:none;padding:11px 10px 9px 12px;
+  background:color-mix(in srgb,var(--s1) 93%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+html[data-style=cyber] .cbox:focus-within{border-color:var(--acc);box-shadow:0 0 0 1px color-mix(in srgb,var(--acc) 32%,transparent),0 0 26px -12px var(--acc)}
+html.eco[data-style=cyber] .cbox,html.no-blur[data-style=cyber] .cbox{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--s1)}
+html[data-style=cyber] .cbox textarea{font-family:var(--mono);font-size:13.5px;padding-left:24px;caret-color:var(--acc);caret-shape:block;
+  background:var(--cy-prompt) 3px 5px/14px 14px no-repeat}
+html[data-style=cyber] .cbox .chip{border-radius:3px;height:26px;font-family:var(--mono);font-size:11px;background:transparent;border:1px solid var(--line);box-shadow:none}
+html[data-style=cyber] .cbox .chip:hover{background:var(--hov);border-color:var(--line2)}
+html[data-style=cyber] .cbox .chip[aria-pressed=true]{background:var(--accSoft);border-color:color-mix(in srgb,var(--acc) 40%,transparent);color:var(--acc)}
+html[data-style=cyber] .sendbtn{border-radius:3px;width:30px;height:30px}
+html[data-style=cyber] .sendbtn:not(:disabled):not(.busy){box-shadow:none}
+html[data-style=cyber].glass #main:has(#p-chat.on) .topbar{-webkit-mask-image:none;mask-image:none;background:var(--s1);box-shadow:inset 0 -1px 0 var(--line)}
+
+/* paleta ⌘K, hojas, avisos */
+html[data-style=cyber] .pbox{border-radius:6px;border-color:var(--line2);background:color-mix(in srgb,var(--s1) 96%,transparent);box-shadow:var(--pop)}
+html[data-style=cyber].glass .pbox{border-radius:6px;box-shadow:var(--pop);background:color-mix(in srgb,var(--s1) 94%,transparent)}
+html[data-style=cyber] .pi{border-radius:3px}
+html[data-style=cyber] .pbox .pi[aria-selected=true]{background:var(--act);box-shadow:inset 2px 0 0 var(--acc)}
+html[data-style=cyber] .pin input{font-family:var(--mono);font-size:14px}
+html[data-style=cyber] .sheet{border-radius:6px}
+html[data-style=cyber] .toast,html[data-style=cyber].glass .toast{border-radius:4px;font-family:var(--mono);font-size:12px;border-color:var(--line2);background:color-mix(in srgb,var(--s2) 96%,transparent);box-shadow:var(--pop)}
+html[data-style=cyber] .banner{border-radius:3px}
+html[data-style=cyber].glass .ssearch{border-radius:3px;background:var(--hov);border-color:var(--line);box-shadow:none}
+html[data-style=cyber].glass .ssearch:focus-within{border-color:var(--acc);box-shadow:none}
+
+/* ajustes y controles */
+html[data-style=cyber] :is(.group,.note,.tcard,.lcard,.scard,.code){border-radius:4px}
+html[data-style=cyber] .group{border-color:var(--line2)}
+html[data-style=cyber] .tp{border-radius:2px}
+html[data-style=cyber] :is(.btn,.in,.seg,.seg button,.chip,.ex textarea){border-radius:3px}
+html[data-style=cyber] .btn{font-family:var(--mono);font-size:12px;font-weight:600}
+html[data-style=cyber] .btn.pri{box-shadow:none}
+html[data-style=cyber] .btn:not(.pri):not(.ghost){background:transparent;border:1px solid var(--line2)}
+html[data-style=cyber] .btn:not(.pri):not(.ghost):hover{background:var(--hov);border-color:var(--acc)}
+html[data-style=cyber] .seg button{font-family:var(--mono);font-size:11.5px}
+html[data-style=cyber] .seg button.on{background:var(--accSoft);color:var(--acc);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 40%,transparent)}
+html[data-style=cyber] .tag{border-radius:2px;font:600 9.5px/1.5 var(--mono);letter-spacing:.07em;text-transform:uppercase;padding:1px 6px}
+html[data-style=cyber] .chip{font-family:var(--mono);font-size:11.5px}
+html[data-style=cyber] .tgl i{border-radius:3px}
+html[data-style=cyber] .tgl i::after{border-radius:2px}
+html[data-style=cyber] .bar,html[data-style=cyber] .bar i{border-radius:1px}
+html[data-style=cyber] .bar i{background:repeating-linear-gradient(90deg,var(--acc) 0 6px,color-mix(in srgb,var(--acc) 55%,transparent) 6px 8px)}
+html[data-style=cyber] input[type=range]::-webkit-slider-runnable-track{border-radius:1px}
+html[data-style=cyber] input[type=range]::-webkit-slider-thumb{border-radius:3px}
+html[data-style=cyber] .scard.on,html[data-style=cyber] .tcard.on,html[data-style=cyber] .lcard.on{box-shadow:0 0 0 1px var(--acc),0 0 22px -12px var(--acc)}
+.cy-pal{display:flex;align-items:center;gap:14px}
+.cy-pal .cy-tp{width:104px;flex:none}
+/* loto pixel con tinte verde fósforo (solo dentro de la app; el icono del Dock no cambia) */
+html[data-style=cyber] img[data-logo][src*="loto-pixel"],.sp-c img{filter:grayscale(1) sepia(1) hue-rotate(92deg) saturate(3) brightness(1.2) contrast(1.1)}

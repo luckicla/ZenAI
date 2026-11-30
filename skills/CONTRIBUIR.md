@@ -63,7 +63,7 @@ Una skill de ZenAI es **solo datos** (un archivo `.json`): un prompt de sistema,
 }
 ```
 
-Categorías válidas: `escritura`, `codigo`, `estudio`, `trabajo`, `negocio`, `creatividad`, `vision`, `utilidades`, `sin-censura`.
+Categorías válidas: `escritura`, `codigo`, `estudio`, `trabajo`, `negocio`, `creatividad`, `vision`, `utilidades`, `sin-censura`, `ciberseguridad`.
 `tipos_entrada`: `texto`, `imagen`, `video`, `archivo`. Deja `descargas` en `0`.
 
 ## Campos

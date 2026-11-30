@@ -9,6 +9,9 @@
     "start": "electron .",
     "dist": "electron-builder --publish never"
   },
+  "dependencies": {
+    "pdfjs-dist": "^4.10.38"
+  },
   "devDependencies": {
     "electron": "^31.0.0",
     "electron-builder": "^24.13.3"
@@ -28,6 +31,8 @@
       "theme.js",
       "memoria.js",
       "actualizador.js",
+      "leer-archivo.js",
+      "adjuntos.js",
       "app.js",
       "assets/**",
       "package.json"

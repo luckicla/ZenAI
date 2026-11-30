@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, clipboard, nativeImage, Menu, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, clipboard, nativeImage, Menu, net, desktopCapturer, screen, systemPreferences } = require('electron');
 const path = require('path'), fs = require('fs'), os = require('os'), crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { Readable } = require('stream');
@@ -596,6 +596,64 @@ Object.assign(H, {
   'update:check': () => checkUpdate(),
   'update:download': () => downloadUpdate(),
   'update:install': () => installUpdate(),
+});
+
+// ---------- adjuntos del chat (userData/adjuntos) ----------
+// La interfaz nunca pasa rutas arbitrarias: solo se lee, se lista o se borra dentro de userData/adjuntos.
+const LEER = require('./leer-archivo.js');
+const ADJ = () => path.join(app.getPath('userData'), 'adjuntos');
+const ADJ_MB = 1024 * 1024;
+const ADJ_LIM = n => (/\.(mp4|mov|webm|m4v)$/i.test(n) ? 150 : /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|svg)$/i.test(n) ? 30 : 25) * ADJ_MB;
+const ADJ_EXT = 'png jpg jpeg webp gif bmp avif heic heif svg mp4 mov webm m4v pdf docx txt md csv tsv json xml yaml yml html css js ts py sh sql log'.split(' ');
+const adjDentro = f => { try { const d = fs.realpathSync(ADJ()), r = fs.realpathSync(String(f)); return r.startsWith(d + path.sep); } catch { return false; } };
+const adjBytes = b => (b instanceof ArrayBuffer ? Buffer.from(b) : ArrayBuffer.isView(b) ? Buffer.from(b.buffer, b.byteOffset, b.byteLength) : null);
+function adjGuardar(nombre, buf) {
+  if (!buf || !buf.length) throw new Error('Archivo vacío.');
+  if (buf.length > 160 * ADJ_MB) throw new Error('Pesa demasiado.');
+  fs.mkdirSync(ADJ(), { recursive: true });
+  const seguro = String(nombre || 'archivo').replace(/[^\w.\-]+/g, '_').replace(/^\.+/, '').slice(-80) || 'archivo';
+  const f = path.join(ADJ(), crypto.randomBytes(5).toString('hex') + '-' + seguro);
+  fs.writeFileSync(f, buf);
+  return { path: f, size: buf.length };
+}
+Object.assign(H, {
+  'adj:pick': async () => {                      // diálogo nativo, varios archivos; devuelve los bytes (con tope por tipo)
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Imágenes, vídeos y documentos', extensions: ADJ_EXT }, { name: 'Todos los archivos', extensions: ['*'] }] });
+    if (r.canceled || !r.filePaths.length) return null;
+    return r.filePaths.slice(0, 10).map(f => {
+      const name = path.basename(f);
+      try {
+        const size = fs.statSync(f).size, lim = ADJ_LIM(name);
+        if (size > lim) return { name, size, error: 'Pesa más de ' + Math.round(lim / ADJ_MB) + ' MB.' };
+        return { name, size, bytes: fs.readFileSync(f) };
+      } catch (e) { return { name, size: 0, error: e.message }; }
+    });
+  },
+  'adj:save': (_e, name, bytes) => adjGuardar(name, adjBytes(bytes)),
+  'adj:read': (_e, f) => { if (!adjDentro(f)) throw new Error('Ruta no permitida'); return fs.readFileSync(f); },
+  'adj:del': (_e, f) => { if (adjDentro(f)) fs.rm(f, { force: true }, () => {}); return true; },
+  'file:read': (_e, f) => { if (!adjDentro(f)) throw new Error('Ruta no permitida'); return LEER.leer(f); },
+  'adj:clip': () => {                            // «Pegar del portapapeles»: imagen, o si no, texto
+    const img = clipboard.readImage();
+    if (!img.isEmpty()) return { tipo: 'imagen', name: 'portapapeles.png', bytes: img.toPNG() };
+    const t = clipboard.readText();
+    return t && t.trim() ? { tipo: 'texto', name: 'texto-pegado.txt', bytes: Buffer.from(t.slice(0, 2e6), 'utf8') } : null;
+  },
+  'adj:shot': async () => {                      // captura de la pantalla principal; la ventana se oculta un instante
+    try {
+      if (IS_MAC && systemPreferences.getMediaAccessStatus('screen') === 'denied') return { error: 'Permite grabar la pantalla a ZenAI en Ajustes del Sistema › Privacidad y seguridad.' };
+      const d = screen.getPrimaryDisplay(), k = Math.min(1, 2000 / Math.max(d.size.width, d.size.height));
+      const was = win && win.isVisible();
+      if (was) { win.hide(); await sleep(400); }
+      let src = [];
+      try { src = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(d.size.width * k), height: Math.round(d.size.height * k) } }); }
+      finally { if (was && win) { win.show(); win.focus(); } }
+      const s = src.find(x => String(x.display_id) === String(d.id)) || src[0];
+      if (!s || s.thumbnail.isEmpty()) return { error: 'No se pudo capturar la pantalla.' };
+      return { name: 'captura-' + new Date().toTimeString().slice(0, 5).replace(':', '') + '.png', bytes: s.thumbnail.toPNG() };
+    } catch (e) { return { error: e.message }; }
+  },
 });
 
 // macOS: menú de aplicación mínimo con el nombre ZenAI y Editar (para que funcionen ⌘C/⌘V)
