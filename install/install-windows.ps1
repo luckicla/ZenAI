@@ -2,7 +2,11 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Modelo = 'huihui_ai/llama3.2-abliterate:3b'
-$Raw = 'https://raw.githubusercontent.com/luckicla/ZenAI/main/cli/zenai.js'
+# Version (el flujo de publicacion sustituye el marcador; sin sustituir = desarrollo)
+$ZenaiVersion = '__ZENAI_VERSION__'
+if ($ZenaiVersion.StartsWith('__ZENAI')) { $ZenaiVersion = 'desarrollo' }
+$Base = 'https://github.com/luckicla/ZenAI/releases/download/app-latest'
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 $HostUrl = 'http://127.0.0.1:11434'
 $Aqui = Split-Path -Parent $MyInvocation.MyCommand.Path
 
@@ -13,10 +17,28 @@ function BuscarOllama {
   if ($c) { return $c.Source }
   return $null
 }
+# Baja un archivo de app-latest y comprueba su sha256 contra SHA256SUMS.txt. Devuelve 'ok', 'sha' (no coincide) o 'red'.
+function BajarVerificado($nombre, $destino) {
+  $tmp = Join-Path $env:TEMP ('zenai-' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+  try {
+    Invoke-WebRequest -UseBasicParsing -Uri "$Base/SHA256SUMS.txt" -OutFile (Join-Path $tmp 'SUMS')
+    Invoke-WebRequest -UseBasicParsing -Uri "$Base/$nombre" -OutFile (Join-Path $tmp 'f')
+    $esperado = $null
+    foreach ($l in Get-Content (Join-Path $tmp 'SUMS')) {
+      $p = $l.Trim() -split '\s+', 2
+      if ($p.Count -eq 2 -and $p[1].TrimStart('*') -eq $nombre) { $esperado = $p[0].ToLower(); break }
+    }
+    $real = (Get-FileHash -Algorithm SHA256 -Path (Join-Path $tmp 'f')).Hash.ToLower()
+    if (-not $esperado -or $esperado -ne $real) { return 'sha' }
+    Move-Item (Join-Path $tmp 'f') $destino -Force
+    return 'ok'
+  } catch { return 'red' } finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
 function MotorActivo { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 "$HostUrl/api/version" | Out-Null; return $true } catch { return $false } }
 
 Write-Host ''
-Write-Host '  ZenAI - instalando...'
+Write-Host "  ZenAI - instalando... (version $ZenaiVersion)"
 Write-Host ''
 
 # 1) Instalar Ollama si falta
@@ -77,8 +99,17 @@ $ok = $false
 if (Test-Path $Local) { Copy-Item $Local $Js -Force; $ok = $true }
 elseif (Test-Path (Join-Path $Aqui 'zenai.js')) { Copy-Item (Join-Path $Aqui 'zenai.js') $Js -Force; $ok = $true }
 else {
-  try { Invoke-WebRequest -UseBasicParsing -Uri $Raw -OutFile $Js; $ok = $true }
-  catch { Write-Host '  AVISO: no se pudo descargar zenai.js; el comando no se instaló.' -ForegroundColor Yellow }
+  $zip = Join-Path $env:TEMP ('zenai-cli-' + [guid]::NewGuid().ToString('N') + '.zip')
+  $r = BajarVerificado 'zenai-cli.zip' $zip
+  if ($r -eq 'ok') {
+    $x = Join-Path $env:TEMP ('zenai-cli-' + [guid]::NewGuid().ToString('N'))
+    try { Expand-Archive -Path $zip -DestinationPath $x -Force; Copy-Item (Join-Path $x 'zenai.js') $Js -Force; $ok = $true }
+    catch { Write-Host '  AVISO: no se pudo abrir zenai-cli.zip; el comando no se instaló.' -ForegroundColor Yellow }
+    Remove-Item $x -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  elseif ($r -eq 'sha') { Write-Host '  ERROR: el sha256 de zenai-cli.zip NO coincide. No se instaló el comando.' -ForegroundColor Red }
+  else { Write-Host '  AVISO: no se pudo descargar zenai-cli.zip; el comando no se instaló.' -ForegroundColor Yellow }
+  Remove-Item $zip -Force -ErrorAction SilentlyContinue
 }
 $App = Join-Path $env:LOCALAPPDATA 'Programs\ZenAI\ZenAI.exe'
 if ($ok) {

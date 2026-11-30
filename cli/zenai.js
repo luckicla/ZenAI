@@ -8,7 +8,9 @@ const path = require('path');
 const readline = require('readline');
 const { spawn, spawnSync, execFileSync } = require('child_process');
 
-const VERSION = '1.0.0';
+const VERSION = '__ZENAI_VERSION__';   // lo sustituye el flujo de publicación
+const VERSION_TXT = VERSION.startsWith('__ZENAI') ? 'desarrollo' : VERSION;
+const VERSION_V = VERSION_TXT === 'desarrollo' ? 'desarrollo' : 'v' + VERSION_TXT;
 const HOST_DEF = 'http://127.0.0.1:11434';
 const CONFIG_DIR = path.join(os.homedir(), '.zenai');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
@@ -319,7 +321,7 @@ async function cargarCatalogo() {
   const valido = (j) => (j && Array.isArray(j.modelos) && j.modelos.length ? j : null);
   let j = null, origen = '';
   try {
-    const r = await fetch(CAT_URL, { headers: { 'User-Agent': 'zenai-cli/' + VERSION }, signal: AbortSignal.timeout(4000) });
+    const r = await fetch(CAT_URL, { headers: { 'User-Agent': 'zenai-cli/' + VERSION_TXT }, signal: AbortSignal.timeout(4000) });
     if (r.ok) {
       j = valido(await r.json());
       if (j) { origen = 'en línea'; try { fs.mkdirSync(CONFIG_DIR, { recursive: true }); fs.writeFileSync(CAT_CACHE, JSON.stringify(j)); } catch (_) {} }
@@ -603,7 +605,7 @@ async function cmdPregunta(cfg, texto) {
 async function cmdChat(cfg) {
   if (!(await motorActivo())) throw new MotorApagado(`El motor está apagado (${HOST}).\n  Enciéndelo con:  ${menta('zenai encender')}`);
   const ctx0 = await planCtx(cfg);
-  out(`${violeta(neg('ZenAI'))} ${dim('v' + VERSION)}  ${dim('modelo')} ${menta(cfg.modelo)}  ${dim('ahorro')} ${cfg.ahorro ? menta('ON') : 'OFF'}  ${dim('contexto')} ${menta(ctxK(ctx0.num_ctx))}`);
+  out(`${violeta(neg('ZenAI'))} ${dim(VERSION_V)}  ${dim('modelo')} ${menta(cfg.modelo)}  ${dim('ahorro')} ${cfg.ahorro ? menta('ON') : 'OFF'}  ${dim('contexto')} ${menta(ctxK(ctx0.num_ctx))}`);
   out(dim('/modelo  /nuevo  /ahorro  /sistema  /salir   ·   Ctrl+C corta la respuesta'));
   out();
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: menta('› ') });
@@ -689,7 +691,7 @@ async function cmdChat(cfg) {
 // ---------- ayuda ----------
 function ayuda() {
   const h = (a, b) => `  ${menta(a.padEnd(46))}${b}`;
-  out(`${violeta(neg('ZenAI'))} ${dim('v' + VERSION)} — Tu IA. En tu Mac. Sin nube.\n`);
+  out(`${violeta(neg('ZenAI'))} ${dim(VERSION_V)} — Tu IA. En tu Mac. Sin nube.\n`);
   out(neg('Uso'));
   [
     ['zenai', 'chat interactivo (streaming)'],
@@ -717,7 +719,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   const f = args.flags;
   const [cmd, ...resto] = args._;
-  if (f.version) { out('zenai ' + VERSION); return; }
+  if (f.version) { out('zenai ' + VERSION_TXT); return; }
   if (f.ayuda || cmd === 'ayuda' || cmd === 'help') { ayuda(); return; }
 
   const cfg = leerConfig();

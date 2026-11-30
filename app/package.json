@@ -7,11 +7,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --publish never",
-    "release": "electron-builder --publish always"
-  },
-  "dependencies": {
-    "electron-updater": "^6.3.9"
+    "dist": "electron-builder --publish never"
   },
   "devDependencies": {
     "electron": "^31.0.0",
@@ -31,6 +27,7 @@
       "*.css",
       "theme.js",
       "memoria.js",
+      "actualizador.js",
       "app.js",
       "assets/**",
       "package.json"
@@ -81,14 +78,6 @@
       "allowToChangeInstallationDirectory": true,
       "artifactName": "ZenAI-${version}-win-x64.${ext}"
     },
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "luckicla",
-        "repo": "ZenAI",
-        "releaseType": "release"
-      }
-    ],
     "afterPack": "build/afterPack.js",
     "linux": {
       "target": [

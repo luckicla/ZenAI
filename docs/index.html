@@ -51,7 +51,7 @@
     <p class="slogan">Tu IA. En tu ordenador. <span class="hl">Sin nube.</span></p>
     <p class="lead">Un asistente que corre <b>dentro de tu ordenador</b>, sin cuentas, sin suscripciones y sin que nada salga de casa. Pensado también para <b>Macs Intel viejos</b>, con un modo Ahorro que cuida la batería.</p>
     <div class="hero-dl">
-      <a class="btn big mint" href="https://github.com/luckicla/ZenAI/releases" data-download><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg><span data-download-label>Descargar ZenAI</span></a>
+      <a class="btn big mint" href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" data-download><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg><span data-download-label>Descargar ZenAI</span></a>
       <a class="btn big ghost" href="https://github.com/luckicla/ZenAI" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-git"/></svg><span>Ver en GitHub</span></a>
     </div>
     <p class="mono-note pix">Mac (macOS 11+) y Windows 10/11 · MIT</p>
@@ -194,15 +194,16 @@
 <!-- ============ DESCARGAR ============ -->
 <section id="descargar" class="sec">
   <h2 class="label reveal">Descargar</h2>
-  <p class="intro reveal">Gratis, sin registro y de código abierto. Para Mac y Windows. Si no sabes cuál es el tuyo, el botón grande lo detecta.</p>
+  <p class="intro reveal">Gratis, sin registro y de código abierto. Para Mac, Windows y Linux. Si no sabes cuál es el tuyo, el botón grande lo detecta.</p>
   <div class="dl-box reveal">
     <div class="dl-main">
-      <a class="btn huge mint" href="https://github.com/luckicla/ZenAI/releases" data-download><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg><span data-download-label>Descargar ZenAI</span></a>
-      <a class="btn ghost sm" href="https://github.com/luckicla/ZenAI/releases" data-download-alt hidden>Otra versión de Mac</a>
+      <a class="btn huge mint" href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" data-download><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg><span data-download-label>Descargar ZenAI</span></a>
+      <a class="btn ghost sm" href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" data-download-alt hidden>Otra versión de Mac</a>
       <p class="mono dl-ver">Versión <b id="dl-version">…</b></p>
       <ul class="req" aria-label="Requisitos">
         <li><b>macOS 11</b> o más nuevo (Intel o Apple Silicon)</li>
         <li><b>Windows 10/11</b> (x64)</li>
+        <li><b>Linux</b> (x64): AppImage o .deb</li>
         <li><b>8 GB</b> de RAM mínimo, <b>16 GB</b> recomendado</li>
       </ul>
     </div>
@@ -212,7 +213,8 @@
     </div>
   </div>
   <ol class="steps reveal">
-    <li><b>Un clic con el instalador.</b> En Mac, baja <code>ZenAI-Instalador-Mac.zip</code> y ejecuta «Instalar ZenAI.command». En Windows, baja <code>ZenAI-Instalador-Windows.zip</code> y ejecuta «Instalar ZenAI (Windows).bat». Pone Ollama y el comando <code>zenai</code> y baja el modelo inicial.</li>
+    <li><b>Un clic con el instalador.</b> En Mac, baja <code>ZenAI-Instalador-Mac.zip</code> y ejecuta «Instalar ZenAI.command». En Windows, baja <code>ZenAI-Instalador-Windows.zip</code> y ejecuta «Instalar ZenAI (Windows).bat». En Linux, baja <code>ZenAI-Instalador-Linux.zip</code> y ejecuta <code>bash instalar-linux.sh</code>. Pone Ollama y el comando <code>zenai</code> y baja el modelo inicial.</li>
+    <li><b>Comprueba lo que bajas.</b> Los enlaces no cambian nunca y todos los archivos llevan su suma sha256 en <code>SHA256SUMS.txt</code> (en Mac y Linux: <code>shasum -a 256 -c</code> o <code>sha256sum -c</code>; en Windows: <code>Get-FileHash</code>). La app se actualiza sola y comprueba esa suma antes de instalar.</li>
     <li><b>Abre ZenAI.</b> En Mac, desde Aplicaciones: la primera vez, clic derecho en la app y <i>Abrir</i>. En Windows, si SmartScreen avisa, pulsa <i>Más información</i> y <i>Ejecutar de todas formas</i>. Ocurre porque la app no está firmada con certificado de pago.</li>
     <li><b>Escribe <code>zenai</code></b> en la terminal si quieres el chat sin ventanas. También puedes copiar el comando: <button class="copy" type="button" data-copy="zenai" aria-label="Copiar: zenai">copiar</button></li>
   </ol>

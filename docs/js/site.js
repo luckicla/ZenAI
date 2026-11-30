@@ -3,8 +3,8 @@
 // selector de temas, copiar. Vanilla y tolerante: si falta un elemento, se ignora.
 
 const REPO = 'luckicla/ZenAI';
-const API = `https://api.github.com/repos/${REPO}/releases/latest`;
-const RELEASES = `https://github.com/${REPO}/releases`;
+const API = `https://api.github.com/repos/${REPO}/releases/tags/app-latest`;
+const RELEASES = `https://github.com/${REPO}/releases/tag/app-latest`;   // respaldo si no hay enlace directo
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -67,6 +67,8 @@ $$('[data-copy]').forEach(btn => {
 });
 
 /* ---------- descargas ---------- */
+// Los enlaces apuntan a la release fija «app-latest» (nombres de archivo que no cambian nunca), así que funcionan
+// aunque falle la API. La versión se lee de la API de GitHub (las URLs de descarga no permiten CORS).
 function glRenderer() {
   try {
     const gl = document.createElement('canvas').getContext('webgl');
@@ -75,7 +77,7 @@ function glRenderer() {
   } catch { return ''; }
 }
 
-// devuelve {os:'mac'|'win'|'other', arch:'arm64'|'x64', sure:bool}
+// devuelve {os:'mac'|'win'|'linux'|'other', arch:'arm64'|'x64', sure:bool}
 async function detect() {
   const ua = navigator.userAgent || '';
   const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
@@ -84,9 +86,10 @@ async function detect() {
   if (!mobile) {
     if (/mac/i.test(plat) || /Macintosh|Mac OS X/i.test(ua)) os = 'mac';
     else if (/win/i.test(plat) || /Windows/i.test(ua)) os = 'win';
+    else if (/linux|x11/i.test(plat) || /Linux|X11/i.test(ua)) os = 'linux';
   }
   let arch = 'x64', sure = true;
-  if (os === 'win') return { os, arch, sure };
+  if (os === 'win' || os === 'linux') return { os, arch, sure };
   if (os === 'mac') {
     let a = '';
     try {
@@ -104,37 +107,46 @@ async function detect() {
   return { os, arch, sure };
 }
 
-const KINDS = {
-  'mac-arm64': /mac-arm64\.dmg$/i,
-  'mac-x64': /mac-x64\.dmg$/i,
-  'win': /win-x64\.exe$/i,
-  'installer-mac': /Instalador-Mac\.zip$/i,
-  'installer-win': /Instalador-Windows\.zip$/i,
-  'cli': /zenai-cli\.zip$/i,
+const DL_BASE = `https://github.com/${REPO}/releases/download/app-latest/`;
+const dl = name => DL_BASE + name;
+const FILES = {   // nombres fijos de la release «app-latest»
+  'mac-arm64': 'ZenAI-mac-arm64.dmg',
+  'mac-x64': 'ZenAI-mac-x64.dmg',
+  'win': 'ZenAI-win-x64.exe',
+  'linux-appimage': 'ZenAI-linux-x86_64.AppImage',
+  'linux-deb': 'ZenAI-linux-amd64.deb',
+  'installer-mac': 'ZenAI-Instalador-Mac.zip',
+  'installer-win': 'ZenAI-Instalador-Windows.zip',
+  'installer-linux': 'ZenAI-Instalador-Linux.zip',
+  'cli': 'zenai-cli.zip',
+  'sums': 'SHA256SUMS.txt',
 };
 const LABELS = {
   'mac-arm64': 'Descargar para Mac (Apple Silicon)',
   'mac-x64': 'Descargar para Mac (Intel)',
   'win': 'Descargar para Windows',
+  'linux-appimage': 'Descargar para Linux (AppImage)',
+  'linux-deb': 'Descargar para Linux (.deb)',
   'installer-mac': 'Instalador para Mac',
   'installer-win': 'Instalador para Windows',
+  'installer-linux': 'Instalador para Linux',
   'cli': 'Descargar el comando zenai',
   'releases': 'Ver todas las descargas',
 };
 
+// versión y tamaños desde la API: name «ZenAI 1.1.12 (última)»; si no, el body («**1.1.12**»)
 async function getRelease() {
-  const c = session.get('zenai:release');
+  const c = session.get('zenai:release2');
   if (c && Date.now() - c.t < 600000) return c.data;
   try {
     const r = await fetch(API, { headers: { Accept: 'application/vnd.github+json' } });
     if (!r.ok) return null;
     const j = await r.json();
-    const data = {
-      tag: j.tag_name, url: j.html_url,
-      assets: (j.assets || []).map(a => ({ name: a.name, size: a.size, url: a.browser_download_url })),
-    };
-    if (!data.assets.length) return null;
-    session.set('zenai:release', { t: Date.now(), data });
+    const m = /(\d+\.\d+\.\d+)/.exec(j.name || '') || /\*\*v?(\d+\.\d+\.\d+)\*\*/.exec(j.body || '');
+    const data = { version: m ? m[1] : null, sizes: {} };
+    (j.assets || []).forEach(a => { data.sizes[a.name] = a.size; });
+    if (!data.version && !(j.assets || []).length) return null;
+    session.set('zenai:release2', { t: Date.now(), data });
     return data;
   } catch { return null; }
 }
@@ -150,24 +162,18 @@ async function downloads() {
   if (!btns.length && !list && !ver) return;
   const d = await detect();
   document.documentElement.dataset.os = d.os;
-  const primary = d.os === 'mac' ? 'mac-' + d.arch : d.os === 'win' ? 'win' : 'releases';
+  const primary = d.os === 'mac' ? 'mac-' + d.arch : d.os === 'win' ? 'win' : d.os === 'linux' ? 'linux-appimage' : 'releases';
   const other = d.os === 'mac' ? (d.arch === 'arm64' ? 'mac-x64' : 'mac-arm64') : null;
   const globalLabel = $$('[data-download-label]').filter(l => !l.closest('[data-download]'));
+  const target = k => FILES[k] ? dl(FILES[k]) : RELEASES;
 
   const paint = rel => {
-    const find = k => rel && KINDS[k] ? rel.assets.find(a => KINDS[k].test(a.name)) : null;
-    const target = (kind, def) => {
-      if (kind === 'releases') return RELEASES;
-      const a = find(kind);
-      return a ? a.url : (rel && rel.url) || RELEASES;
-    };
-    const pk = find(primary) ? primary : 'releases';
     btns.forEach(b => {
       const v = (b.getAttribute('data-download') || 'auto').trim();
-      const k = v === 'auto' || v === '' ? pk : v;
+      const k = v === 'auto' || v === '' ? primary : v;
       setBtn(b, target(k), LABELS[k] || LABELS.releases);
     });
-    globalLabel.forEach(l => { l.textContent = LABELS[pk]; });
+    globalLabel.forEach(l => { l.textContent = LABELS[primary]; });
     // enlace alternativo (Mac sin dato claro de arquitectura): lo muestra si existe
     $$('[data-download-alt]').forEach(a => {
       if (other && !d.sure) {
@@ -175,22 +181,20 @@ async function downloads() {
         setBtn(a, target(other), other === 'mac-x64' ? '¿Mac con Intel? Descarga esta' : '¿Mac con chip Apple? Descarga esta');
       } else a.hidden = true;
     });
-    if (ver) ver.textContent = rel ? rel.tag.replace(/^v?/, 'v') : 'próximamente';
+    if (ver) ver.textContent = rel && rel.version ? 'v' + rel.version : 'última';
     if (list) {
       list.innerHTML = '';
-      if (!rel) {
+      const add = (href, text, size) => {
         const li = document.createElement('li'), a = document.createElement('a');
-        a.href = RELEASES; a.rel = 'noopener'; a.textContent = 'Ver las descargas en GitHub';
-        li.appendChild(a); list.appendChild(li);
-      } else rel.assets.forEach(x => {
-        const li = document.createElement('li'), a = document.createElement('a'), s = document.createElement('span');
-        a.href = x.url; a.rel = 'noopener'; a.textContent = x.name;
-        s.className = 'size'; s.textContent = mb(x.size);
-        li.append(a, ' ', s); list.appendChild(li);
-      });
+        a.href = href; a.rel = 'noopener'; a.textContent = text; li.appendChild(a);
+        if (size) { const s = document.createElement('span'); s.className = 'size'; s.textContent = mb(size); li.append(' ', s); }
+        list.appendChild(li);
+      };
+      Object.keys(FILES).forEach(k => add(dl(FILES[k]), FILES[k], rel && rel.sizes[FILES[k]]));
+      if (!rel) add(RELEASES, 'Ver la versión en GitHub');
     }
   };
-  paint(null); // ya con SO detectado y enlace a la página de releases
+  paint(null); // ya con SO detectado y enlaces fijos
   paint(await getRelease());
 }
 downloads();

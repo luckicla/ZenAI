@@ -1,0 +1,167 @@
+# Publica ZenAI en cada push a main (salvo cambios solo de web/notas).
+# Versión automática: 1.1.<run_number>  → la primera sale como 1.1.1.
+# Crea la release vX.Y.Z y actualiza la release fija «app-latest» (nombres de archivo fijos
+# + version-*.txt con «<versión> <sha256>»), que es la que usan la app y la web.
+name: release
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'notas/**'
+      - '**.md'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      v: ${{ steps.v.outputs.v }}
+    steps:
+      - id: v
+        run: echo "v=1.1.$(( ${{ github.run_number }} - 0 ))" >> "$GITHUB_OUTPUT"
+
+  macos:
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Dependencias y versión
+        working-directory: app
+        run: |
+          npm install
+          npm version ${{ needs.version.outputs.v }} --no-git-tag-version --allow-same-version
+      - name: Compilar macOS (Intel y Apple Silicon)
+        working-directory: app
+        run: npx electron-builder --mac dmg --x64 --arm64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: app/dist/*.dmg
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Dependencias y versión
+        working-directory: app
+        run: |
+          npm install
+          npm version ${{ needs.version.outputs.v }} --no-git-tag-version --allow-same-version
+      - name: Compilar Windows
+        working-directory: app
+        run: npx electron-builder --win nsis --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win
+          path: app/dist/*.exe
+
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Dependencias y versión
+        working-directory: app
+        run: |
+          npm install
+          npm version ${{ needs.version.outputs.v }} --no-git-tag-version --allow-same-version
+      - name: Compilar Linux
+        working-directory: app
+        run: npx electron-builder --linux AppImage deb --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            app/dist/*.AppImage
+            app/dist/*.deb
+
+  instaladores:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Meter la versión y comprimir
+        run: |
+          V=${{ needs.version.outputs.v }}
+          grep -rl "__ZENAI_VERSION__" install cli | xargs -r sed -i "s/__ZENAI_VERSION__/$V/g"
+          mkdir -p out w
+          cp cli/zenai.js w/
+          (cd install && zip -r ../out/ZenAI-Instalador-Mac.zip . -x '*.bat' '*.ps1' '*.sh')
+          cp install/*.bat install/*.ps1 install/LEEME.txt w/ && (cd w && zip -r ../out/ZenAI-Instalador-Windows.zip .)
+          rm -rf w && mkdir w && cp cli/zenai.js install/*.sh install/LEEME.txt w/ && (cd w && zip -r ../out/ZenAI-Instalador-Linux.zip .)
+          (cd cli && zip -r ../out/zenai-cli.zip .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instaladores
+          path: out/*.zip
+
+  release:
+    needs: [version, macos, windows, linux, instaladores]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Nombres fijos, sumas sha256 y version-*.txt
+        run: |
+          V=${{ needs.version.outputs.v }}
+          cd out && ls -la
+          mkdir -p ../latest
+          fijo() { f=$(ls $1 2>/dev/null | head -1); [ -n "$f" ] && cp "$f" "../latest/$2"; }
+          fijo "*mac-arm64*.dmg"        ZenAI-mac-arm64.dmg
+          fijo "*mac-x64*.dmg"          ZenAI-mac-x64.dmg
+          fijo "*win-x64*.exe"          ZenAI-win-x64.exe
+          fijo "*.AppImage"             ZenAI-linux-x86_64.AppImage
+          fijo "*.deb"                  ZenAI-linux-amd64.deb
+          cp ZenAI-Instalador-*.zip zenai-cli.zip ../latest/
+          cd ../latest
+          sha() { sha256sum "$1" | cut -d' ' -f1; }
+          [ -f ZenAI-mac-arm64.dmg ]        && echo "$V $(sha ZenAI-mac-arm64.dmg)"        > version-mac-arm64.txt
+          [ -f ZenAI-mac-x64.dmg ]          && echo "$V $(sha ZenAI-mac-x64.dmg)"          > version-mac-x64.txt
+          [ -f ZenAI-win-x64.exe ]          && echo "$V $(sha ZenAI-win-x64.exe)"          > version-win-x64.txt
+          [ -f ZenAI-linux-x86_64.AppImage ] && echo "$V $(sha ZenAI-linux-x86_64.AppImage)" > version-linux-appimage.txt
+          [ -f ZenAI-linux-amd64.deb ]      && echo "$V $(sha ZenAI-linux-amd64.deb)"      > version-linux-deb.txt
+          sha256sum ZenAI-* zenai-cli.zip > SHA256SUMS.txt
+          echo "$V $(sha SHA256SUMS.txt)" > version.txt
+          cat version*.txt
+          (cd ../out && sha256sum * > SHA256SUMS.txt)
+      - name: Release vX.Y.Z
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.version.outputs.v }}
+          target_commitish: ${{ github.sha }}
+          name: ZenAI ${{ needs.version.outputs.v }}
+          generate_release_notes: true
+          make_latest: true
+          files: out/*
+      - name: Release fija app-latest (se sobrescribe siempre)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-latest
+          name: ZenAI ${{ needs.version.outputs.v }} (última)
+          body: |
+            Última versión de ZenAI: **${{ needs.version.outputs.v }}**. Los enlaces de esta release no cambian nunca.
+            Cada `version-*.txt` contiene «<versión> <sha256>» del archivo de su plataforma.
+          make_latest: false
+          files: latest/*

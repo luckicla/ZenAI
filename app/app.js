@@ -676,13 +676,14 @@ $('#set-body').onchange = e => {
   else if (t.id === 's-sys') saveCfg({ sistema: t.value });
   else if (t.id === 's-temp') saveCfg({ temp: +t.value });
 };
-// Windows y Linux AppImage: se baja sola y se ofrece «Reiniciar y actualizar». Mac: se descarga el .dmg. Resto: aviso.
+// Actualizaciones: 'auto' (Windows, Mac, Linux AppImage) descarga, comprueba el sha256 e instala; 'deb' descarga, comprueba y abre el .deb; 'aviso' solo enlaza.
 let updShown = '', updQuiet = false;
 function updText(r) {
   if (r.error) return 'No se pudo comprobar (' + r.error + ')';
   if (!r.latest) return 'Aún no hay versiones publicadas.';
   if (!r.nueva) return 'Estás al día (' + r.current + ')';
-  return r.listo ? 'Nueva versión lista: ' + r.latest + '. Reinicia para actualizar.' : r.modo === 'auto' ? 'Hay una nueva (' + r.latest + '): descargando en segundo plano…' : 'Hay una nueva: ' + r.latest;
+  if (r.listo) return 'Nueva versión lista: ' + r.latest + '. Reinicia para actualizar.';
+  return r.descargando ? 'Descargando ' + r.latest + '…' : 'Hay una nueva: ' + r.latest;
 }
 function banner(msg, btn, onbtn, bar) {
   const b = $('#banner'); b.hidden = false;
@@ -695,11 +696,13 @@ function showUpdate(r, manual) {
   const key = r.latest + (r.listo ? ':listo' : '');
   if (!manual && updShown === key) return;       // no repetir el aviso en cada comprobación
   updShown = key; updQuiet = false;
-  const v = '<b>' + esc(r.latest) + '</b>';
+  const v = '<b>' + esc(r.latest) + '</b>', cur = r.current ? ' (tienes ' + esc(r.current) + ')' : '';
+  const bajar = () => { banner('Descargando ' + v + '…', null, null, 0); call('update:download').then(x => { if (x && x.error) banner('No se pudo actualizar: ' + esc(x.error)); }); };
   if (r.listo) banner('Nueva versión lista · ' + v, 'Reiniciar y actualizar', () => call('update:install'));
-  else if (r.modo === 'auto') banner('Nueva versión ' + v + ': descargando en segundo plano…', null, null, 0);
-  else if (r.modo === 'mac' && r.descargable) banner('Hay una versión nueva de ZenAI: ' + v + ' (tienes ' + esc(r.current) + ').', 'Descargar', () => { banner('Descargando ' + v + '…', null, null, 0); call('update:download'); });
-  else banner('Hay una versión nueva de ZenAI: ' + v + ' (tienes ' + esc(r.current) + ').', 'Ver descarga', () => call('open', r.url));
+  else if (r.descargando) banner('Descargando ' + v + '…', null, null, 0);
+  else if (r.modo === 'auto' && r.descargable) banner('Hay una versión nueva de ZenAI: ' + v + cur + '.', 'Descargar e instalar', bajar);
+  else if (r.modo === 'deb' && r.descargable) banner('Hay una versión nueva de ZenAI: ' + v + cur + '.', 'Descargar el .deb', bajar);
+  else banner('Hay una versión nueva de ZenAI: ' + v + cur + '.', 'Ver descarga', () => call('open', r.url));
 }
 api.on('update', d => {
   if (d.phase === 'progress') {
@@ -710,7 +713,8 @@ api.on('update', d => {
   }
   updQuiet = false;
   if (d.phase === 'ready') showUpdate({ latest: d.latest, current: '', listo: true, modo: 'auto' }, true);
-  else if (d.phase === 'dmg') banner('Descargado en Descargas y abierto: <b>arrastra ZenAI a Aplicaciones</b> para actualizar.');
+  else if (d.phase === 'installing') banner('Comprobada la descarga (sha256). Instalando <b>' + esc(d.latest || '') + '</b>: ZenAI se cerrará y volverá a abrirse…');
+  else if (d.phase === 'deb') banner('Descarga comprobada (sha256) y abierta con el instalador de paquetes. <b>Instálala y vuelve a abrir ZenAI</b>.');
   else if (d.phase === 'error') banner('No se pudo actualizar: ' + esc(d.msg));
 });
 async function checkUpd() { const r = await call('update:check'); if (r && r.nueva) showUpdate(r); }

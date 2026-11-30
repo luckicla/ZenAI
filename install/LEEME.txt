@@ -33,9 +33,10 @@ Ideal para portátiles: gasta poco con el modo Ahorro. Necesita curl y sudo.
    (si no arranca: chmod +x instalar-linux.sh apagar-linux.sh)
 2. Pedirá tu contraseña para instalar el motor (Ollama, con su script oficial), baja el modelo
    un modelo sin censura pequeño (Llama 3.2 3B abliterated, ~2 GB) e instala el comando «zenai» en ~/.local/bin.
-3. La app ZenAI se descarga aparte desde github.com/luckicla/ZenAI/releases:
-   - .deb:      sudo apt install ./ZenAI-*-linux-amd64.deb   (queda en el menú de aplicaciones)
-   - AppImage:  chmod +x ZenAI-*-linux-x86_64.AppImage y doble clic (se actualiza sola).
+3. La app ZenAI se descarga aparte desde github.com/luckicla/ZenAI/releases/tag/app-latest:
+   - .deb:      sudo apt install ./ZenAI-linux-amd64.deb   (queda en el menú de aplicaciones)
+   - AppImage:  chmod +x ZenAI-linux-x86_64.AppImage y doble clic (se actualiza sola).
+   Cada archivo lleva su suma en SHA256SUMS.txt: sha256sum -c SHA256SUMS.txt --ignore-missing
    Si ya la tienes instalada, el instalador la abre.
 4. Abre una terminal nueva y escribe: zenai   (usa Node 18+ si lo tienes; si no, la app ZenAI).
 5. Para apagar el motor y no gastar batería: bash apagar-linux.sh

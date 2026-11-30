@@ -2,11 +2,31 @@
 # ZenAI — instalador de un clic para Linux
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MODELO_INICIAL="huihui_ai/llama3.2-abliterate:3b"
-RAW="https://raw.githubusercontent.com/luckicla/ZenAI/main/cli/zenai.js"
+# Versión (el flujo de publicación sustituye el marcador; sin sustituir = desarrollo)
+ZENAI_VERSION="__ZENAI_VERSION__"
+case "$ZENAI_VERSION" in __ZENAI*) ZENAI_VERSION="desarrollo" ;; esac
 HOST="http://127.0.0.1:11434"
 
+# Descargas de la release fija «app-latest»: se comprueba el sha256 contra SHA256SUMS.txt antes de usar nada
+BASE="https://github.com/luckicla/ZenAI/releases/download/app-latest"
+sha_de() {
+  if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+  elif command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  else return 1; fi
+}
+# bajar_verificado <nombre en app-latest> <destino>: 0 = bajado y comprobado, 2 = sha256 distinto, 3 = no hay herramienta sha256, 1 = fallo de red
+bajar_verificado() {
+  local nombre="$1" destino="$2" tmp esperado real
+  tmp="$(mktemp -d)" || return 1
+  if ! curl -fsSL -o "$tmp/SUMS" "$BASE/SHA256SUMS.txt" || ! curl -fsSL -o "$tmp/f" "$BASE/$nombre"; then rm -rf "$tmp"; return 1; fi
+  real="$(sha_de "$tmp/f")" || { rm -rf "$tmp"; return 3; }
+  esperado="$(awk -v n="$nombre" '$2 == n || $2 == "*" n { print $1 }' "$tmp/SUMS" | head -n1)"
+  if [ -z "$esperado" ] || [ "$esperado" != "$real" ]; then rm -rf "$tmp"; return 2; fi
+  mv "$tmp/f" "$destino"; rm -rf "$tmp"
+}
+
 echo ""
-echo "  ZenAI — instalando..."
+echo "  ZenAI — instalando... (versión $ZENAI_VERSION)"
 echo ""
 
 buscar_ollama() {
@@ -80,18 +100,25 @@ fi
 
 # 4) Comando zenai
 echo "  [4/4] Instalando el comando zenai..."
-FUENTE=""
+FUENTE=""; TMPCLI=""
 if [ -f "$DIR/../cli/zenai.js" ]; then
   FUENTE="$DIR/../cli/zenai.js"
 elif [ -f "$DIR/zenai.js" ]; then
   FUENTE="$DIR/zenai.js"
 else
-  FUENTE="$(mktemp --suffix=.js)"
-  curl -fsSL -o "$FUENTE" "$RAW" || { echo "  AVISO: no se pudo descargar zenai.js; el comando no se instaló."; FUENTE=""; }
+  TMPCLI="$(mktemp -d)"
+  bajar_verificado "zenai-cli.zip" "$TMPCLI/zenai-cli.zip"; RC=$?
+  if [ "$RC" -eq 0 ]; then
+    if unzip -qo "$TMPCLI/zenai-cli.zip" zenai.js -d "$TMPCLI"; then FUENTE="$TMPCLI/zenai.js"
+    else echo "  AVISO: no se pudo abrir zenai-cli.zip (¿falta «unzip»?); el comando no se instaló."; fi
+  elif [ "$RC" -eq 2 ]; then echo "  ERROR: el sha256 de zenai-cli.zip NO coincide. No se instaló el comando."
+  elif [ "$RC" -eq 3 ]; then echo "  AVISO: no hay shasum ni sha256sum para comprobar la descarga; el comando no se instaló."
+  else echo "  AVISO: no se pudo descargar zenai-cli.zip; el comando no se instaló."; fi
 fi
 if [ -n "$FUENTE" ]; then
   mkdir -p "$HOME/.zenai"
   cp "$FUENTE" "$HOME/.zenai/zenai.js"
+  [ -n "$TMPCLI" ] && rm -rf "$TMPCLI"
   BIN="$HOME/.local/bin"; mkdir -p "$BIN"
   # Lanzador: usa Node si hay (>=18); si no, el Node que trae dentro la app ZenAI (.deb o AppImage)
   cat > "$BIN/zenai" <<'LANZADOR'

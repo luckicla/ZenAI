@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, clipboard, nativeImage, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, clipboard, nativeImage, Menu, net } = require('electron');
 const path = require('path'), fs = require('fs'), os = require('os'), crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { Readable } = require('stream');
@@ -297,88 +297,160 @@ function installCli() {
   });
 }
 
-// ---------- actualizaciones ----------
-// Windows y Linux AppImage: electron-updater descarga en segundo plano y ofrece «Reiniciar y actualizar».
-// macOS (sin firma de Apple no puede autoinstalarse): se baja el .dmg de su arquitectura a Descargas y se abre.
-// Resto (.deb, modo desarrollo): solo avisa y abre la página de la release.
-const semver = v => String(v).replace(/^v/, '').split('.').map(n => parseInt(n) || 0);
-const newer = (a, b) => { const x = semver(a), y = semver(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
-let autoUpdater = null;
-const upd = { latest: null, url: null, dmg: null, ready: false, busy: false };
+// ---------- actualizaciones (propias, sin electron-updater) ----------
+// Se lee version-<plataforma>.txt de la release fija «app-latest» («<versión> <sha256>»), se compara con la versión
+// instalada y, si hay una nueva, se descarga SU archivo y se comprueba el sha256 ANTES de instalar. Si no coincide se
+// borra y no se instala nada. Windows: .exe NSIS silencioso · mac: copia ZenAI.app del .dmg · AppImage: reemplazo atómico
+// · .deb: se abre con xdg-open. Todo lo demás (desarrollo, otras arquitecturas): solo aviso con enlace a la release.
+const UPD = require('./actualizador.js');
+const upd = { latest: null, sha: null, asset: null, file: null, tmpDir: null, ready: false, busy: false };
 const sendUpd = d => { if (win && !win.isDestroyed()) win.webContents.send('update', d); };
-const updMode = () => autoUpdater ? 'auto' : IS_MAC ? 'mac' : 'aviso';
-function initUpdater() {
-  if (!app.isPackaged || !(IS_WIN || process.env.APPIMAGE)) return;
-  try { ({ autoUpdater } = require('electron-updater')); } catch { autoUpdater = null; return; }
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.allowPrerelease = false;
-  autoUpdater.logger = null;
-  autoUpdater.on('update-available', i => { upd.busy = true; upd.latest = 'v' + i.version; });
-  autoUpdater.on('download-progress', p => sendUpd({ phase: 'progress', percent: Math.round(p.percent || 0), latest: upd.latest }));
-  autoUpdater.on('update-downloaded', i => { upd.busy = false; upd.ready = true; upd.latest = 'v' + i.version; sendUpd({ phase: 'ready', latest: upd.latest }); });
-  autoUpdater.on('error', e => { if (upd.busy) { upd.busy = false; sendUpd({ phase: 'error', msg: e.message }); } });
-}
-async function lastRelease() {
-  const r = await fetch('https://api.github.com/repos/' + REPO + '/releases/latest', { headers: { 'User-Agent': UA, Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
-  if (r.status === 404) return null;
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return r.json();
+const assetNow = () => UPD.pickAsset({ platform: process.platform, arch: process.arch, appimage: process.env.APPIMAGE, execPath: process.execPath });
+// 'auto' = descarga, comprueba e instala · 'deb' = descarga, comprueba y abre el .deb · 'aviso' = solo enlace
+const updMode = () => { const a = assetNow(); return a && app.isPackaged ? (a.kind === 'deb' ? 'deb' : 'auto') : 'aviso'; };
+const appImagePath = () => { try { return fs.realpathSync(process.env.APPIMAGE); } catch { return process.env.APPIMAGE; } };
+const runCmd = (cmd, args, o = {}) => new Promise((ok, ko) => execFile(cmd, args, { timeout: 300000, ...o }, (e, so, se) => e ? ko(new Error(String(se || e.message).trim().slice(0, 300))) : ok(String(so))));
+const spawnFree = (cmd, args, env) => new Promise(res => {   // lanza un proceso suelto (sigue vivo al salir la app)
+  try {
+    const p = spawn(cmd, args, { detached: true, stdio: 'ignore', env: env || process.env });
+    p.once('error', () => res(false)); p.once('spawn', () => { p.unref(); res(true); });
+  } catch { res(false); }
+});
+function initUpdater() {                         // limpieza de restos de descargas anteriores (no hay nada en curso al arrancar)
+  try {
+    for (const n of fs.readdirSync(os.tmpdir())) {
+      if (!/^zenai-upd-/.test(n)) continue;
+      const f = path.join(os.tmpdir(), n);
+      if (Date.now() - fs.statSync(f).mtimeMs > 24 * 3600 * 1000) fs.rm(f, { recursive: true, force: true }, () => {});
+    }
+  } catch {}
+  if (process.env.APPIMAGE) { const t = appImagePath(); fs.rm(path.join(path.dirname(t), '.' + path.basename(t) + '.zenai-nuevo'), { force: true }, () => {}); }
 }
 async function checkUpdate() {
-  const base = { current: VERSION, modo: updMode() };
+  const base = { current: VERSION, modo: updMode(), url: UPD.PAGE };
   try {
     if (upd.ready) return { ...base, latest: upd.latest, nueva: true, listo: true };
-    if (autoUpdater && upd.busy) return { ...base, latest: upd.latest, nueva: true };
-    if (autoUpdater) {
-      const r = await autoUpdater.checkForUpdates();
-      const v = r && r.updateInfo && r.updateInfo.version;
-      if (v) { upd.latest = 'v' + v; upd.url = 'https://github.com/' + REPO + '/releases/tag/v' + v; return { ...base, latest: upd.latest, url: upd.url, nueva: newer(v, VERSION) }; }
-    }
-    const j = await lastRelease();
-    if (!j) return { ...base, latest: null };
-    upd.latest = j.tag_name; upd.url = j.html_url;
-    upd.dmg = (j.assets || []).find(a => a.name.endsWith('-mac-' + process.arch + '.dmg')) || null;
-    if (upd.dmg) upd.dmg = { name: upd.dmg.name, url: upd.dmg.browser_download_url, size: upd.dmg.size };
-    return { ...base, latest: j.tag_name, url: j.html_url, nueva: newer(j.tag_name, VERSION), descargable: IS_MAC && !!upd.dmg };
-  } catch (e) { return /404/.test(e.message) ? { ...base, latest: null } : { ...base, error: e.message }; }
+    if (upd.busy) return { ...base, latest: upd.latest, nueva: true, descargando: true };
+    const a = assetNow();
+    if (!a) return { ...base, latest: null, error: 'Este sistema no tiene actualización automática.' };
+    const r = await net.fetch(UPD.BASE + a.ver, { headers: { 'User-Agent': UA }, cache: 'no-store', signal: AbortSignal.timeout(10000) });
+    if (r.status === 404) return { ...base, latest: null };
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const txt = await r.text();
+    const v = txt.length < 400 ? UPD.parseVersion(txt) : null;
+    if (!v) throw new Error('El archivo de versión no es válido.');
+    upd.latest = 'v' + v.version; upd.sha = v.sha256; upd.asset = a;
+    return { ...base, latest: upd.latest, nueva: UPD.newer(v.version, VERSION), descargable: app.isPackaged };
+  } catch (e) { return { ...base, error: e.name === 'TimeoutError' ? 'sin conexión o GitHub tarda demasiado' : e.message }; }
 }
-// macOS: descarga el .dmg de su arquitectura a Descargas (con progreso) y lo abre
-async function downloadDmg() {
-  if (!IS_MAC) return { error: 'Solo en macOS.' };
+// descarga el archivo de este sistema y comprueba su sha256; deja listo para instalar (o abre el .deb)
+async function downloadUpdate() {
+  if (!app.isPackaged) return { error: 'Solo en la app instalada.' };
   if (upd.busy) return { busy: true };
-  if (!upd.dmg) { const r = await checkUpdate(); if (r.error) return { error: r.error }; }
-  const a = upd.dmg;
-  let okUrl = false; try { okUrl = a && new URL(a.url).hostname === 'github.com'; } catch {}
-  if (!okUrl || !/^ZenAI-[\w.-]+-mac-(x64|arm64)\.dmg$/.test(a.name)) return { error: 'No encuentro el .dmg de tu Mac en la release.' };
-  upd.busy = true;
-  const dest = path.join(app.getPath('downloads'), a.name), tmp = dest + '.part';
+  if (upd.ready) return { ok: true, listo: true };
+  const c = await checkUpdate();                 // refresca versión y sha256 justo antes de bajar
+  if (c.error) { sendUpd({ phase: 'error', msg: c.error }); return { error: c.error }; }
+  if (!c.nueva || !upd.asset || !upd.sha) return { error: 'No hay ninguna versión nueva.' };
+  const a = upd.asset; upd.busy = true;
+  let dest = null, tmpDir = null;
   try {
-    const r = await fetch(a.url, { headers: { 'User-Agent': UA } });
-    if (!r.ok) throw new Error('Descarga fallida (' + r.status + ')');
-    const total = +r.headers.get('content-length') || a.size || 0;
-    let got = 0, last = 0;
-    const out = fs.createWriteStream(tmp);
-    for await (const chunk of Readable.fromWeb(r.body)) {
-      if (!out.write(chunk)) await new Promise(ok => out.once('drain', ok));
-      got += chunk.length;
-      if (Date.now() - last > 250) { last = Date.now(); sendUpd({ phase: 'progress', percent: total ? Math.round(got / total * 100) : 0, got, total, latest: upd.latest }); }
+    if (a.kind === 'appimage') {                 // misma carpeta que el AppImage para poder reemplazarlo con un rename atómico
+      const t = appImagePath(); fs.accessSync(path.dirname(t), fs.constants.W_OK);
+      dest = path.join(path.dirname(t), '.' + path.basename(t) + '.zenai-nuevo');
+    } else { tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenai-upd-')); dest = path.join(tmpDir, a.file); }
+    sendUpd({ phase: 'progress', percent: 0, latest: upd.latest });
+    await UPD.descargarVerificado({
+      fetchFn: (u, o) => net.fetch(u, o), url: UPD.BASE + a.file, dest, sha256: upd.sha, headers: { 'User-Agent': UA },
+      onProgress: p => sendUpd({ phase: 'progress', percent: p.percent, got: p.got, total: p.total, latest: upd.latest }),
+    });
+    upd.file = dest; upd.tmpDir = tmpDir;
+    if (a.kind === 'deb') {                      // .deb: no se instala solo (necesita permisos); se abre con el instalador del sistema
+      if (await spawnFree('xdg-open', [dest])) sendUpd({ phase: 'deb', file: dest, latest: upd.latest });
+      else sendUpd({ phase: 'error', msg: 'Descargado y comprobado en ' + dest + '. Instálalo con: sudo apt install ' + dest });
+      return { ok: true, file: dest };
     }
-    await new Promise(ok => out.end(ok));
-    if (a.size && got !== a.size) throw new Error('La descarga quedó incompleta.');
-    fs.renameSync(tmp, dest);
-    sendUpd({ phase: 'dmg', file: dest, latest: upd.latest });
-    shell.openPath(dest);
-    return { ok: true, file: dest };
+    upd.ready = true;
+    sendUpd({ phase: 'ready', latest: upd.latest });
+    return { ok: true, listo: true };
   } catch (e) {
-    fs.rm(tmp, { force: true }, () => {});
-    sendUpd({ phase: 'error', msg: e.message });
-    return { error: e.message };
+    if (dest) fs.rm(dest, { force: true }, () => {});
+    if (tmpDir) fs.rm(tmpDir, { recursive: true, force: true }, () => {});
+    const msg = e.code === 'EACCES' || e.code === 'EPERM' ? 'No puedo escribir en la carpeta de ZenAI. Muévelo a una carpeta tuya.' : e.message;
+    sendUpd({ phase: 'error', msg });
+    return { error: msg };
   } finally { upd.busy = false; }
 }
+
+// Windows: instalador NSIS en silencio (/S). --updated y --force-run hacen que vuelva a abrir ZenAI al terminar.
+async function instalarWin() {
+  if (!(await spawnFree(upd.file, ['/S', '--updated', '--force-run']))) {
+    shell.openPath(upd.file);                    // plan B: instalador normal, con ventanas
+    throw new Error('No pude lanzar el instalador en silencio; se abrió el instalador normal.');
+  }
+  setTimeout(() => app.quit(), 400);
+}
+// macOS: copia ZenAI.app del .dmg sobre la actual (por pasos, para no dejar la app a medias) y la vuelve a abrir.
+// $1 = app nueva, $2 = destino. Quita la cuarentena y, si algo falla, deja la app anterior donde estaba.
+const MAC_COPY = 'set -e; N="$2.zenai-nuevo"; O="$2.zenai-viejo"; rm -rf "$N" "$O"; /usr/bin/ditto "$1" "$N"; ' +
+  '/usr/bin/xattr -dr com.apple.quarantine "$N" || true; if [ -e "$2" ]; then mv "$2" "$O"; fi; ' +
+  'if mv "$N" "$2"; then rm -rf "$O"; else if [ -e "$O" ]; then mv "$O" "$2"; fi; rm -rf "$N"; exit 1; fi';
+function macDestino() {                          // {dst, admin}: la app actual (derivada de execPath) o /Applications con privilegios
+  const m = /^(.*\/[^/]+\.app)\/Contents\/MacOS\/[^/]+$/.exec(process.execPath);
+  const w = f => { try { fs.accessSync(f, fs.constants.W_OK); return true; } catch { return false; } };
+  if (m && w(path.dirname(m[1])) && w(m[1])) return { dst: m[1], admin: false };
+  return { dst: '/Applications/ZenAI.app', admin: true };
+}
+async function instalarMac() {
+  const dmg = upd.file, mnt = path.join(path.dirname(dmg), 'mnt');
+  let mounted = false, dst = null, fail = null;
+  try {
+    fs.mkdirSync(mnt);
+    await runCmd('hdiutil', ['attach', '-nobrowse', '-readonly', '-noverify', '-noautoopen', '-mountpoint', mnt, dmg]);
+    mounted = true;
+    const src = path.join(mnt, 'ZenAI.app');
+    if (!fs.statSync(path.join(src, 'Contents', 'Info.plist')).isFile()) throw new Error('El .dmg no trae ZenAI.app.');
+    const d = macDestino(); dst = d.dst;
+    if (d.admin) {                               // sin permiso de escritura: macOS pide la contraseña
+      const cmd = '/bin/sh -c ' + sh(MAC_COPY) + ' sh ' + sh(src) + ' ' + sh(dst);
+      await runCmd('osascript', ['-e', 'do shell script ' + JSON.stringify(cmd) + ' with administrator privileges'], { timeout: 600000 });
+    } else await runCmd('/bin/sh', ['-c', MAC_COPY, 'sh', src, dst]);
+  } catch (e) { fail = e; }
+  if (mounted) await runCmd('hdiutil', ['detach', mnt]).catch(() => runCmd('hdiutil', ['detach', '-force', mnt]).catch(() => {}));
+  if (fail) {                                    // plan B: se deja el .dmg (ya comprobado) en Descargas y se abre
+    let f = dmg; try { f = path.join(app.getPath('downloads'), path.basename(dmg)); fs.copyFileSync(dmg, f); } catch { f = dmg; }
+    shell.openPath(f);
+    throw new Error('No pude instalarla sola (' + fail.message + '). Se abrió el .dmg: arrastra ZenAI a Aplicaciones.');
+  }
+  await runCmd('xattr', ['-dr', 'com.apple.quarantine', dst]).catch(() => {});
+  if (upd.tmpDir) fs.rm(upd.tmpDir, { recursive: true, force: true }, () => {});
+  await spawnFree('/bin/sh', ['-c', 'sleep 2; /usr/bin/open -n "$1"', 'sh', dst]);   // espera a que esta copia salga (bloqueo de instancia única)
+  setTimeout(() => app.quit(), 300);
+}
+// Linux AppImage: el archivo nuevo ya está en la misma carpeta; chmod +x y rename atómico sobre el actual.
+async function instalarAppImage() {
+  const t = appImagePath();
+  fs.chmodSync(upd.file, 0o755);
+  fs.renameSync(upd.file, t);
+  const env = { ...process.env }; for (const k of ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD']) delete env[k];
+  await spawnFree('/bin/sh', ['-c', 'sleep 2; exec "$1"', 'sh', t], env);
+  setTimeout(() => app.quit(), 300);
+}
+async function runInstall() {
+  const a = upd.asset;
+  sendUpd({ phase: 'installing', latest: upd.latest });
+  if (!(await UPD.verificarArchivo(upd.file, upd.sha))) {   // nunca se instala sin sha256 correcto: se vuelve a comprobar justo antes
+    fs.rm(upd.file, { force: true }, () => {}); upd.ready = false; upd.file = null;
+    throw new Error('El archivo descargado no coincide con su sha256: se borró y no se instaló.');
+  }
+  if (a.kind === 'exe') await instalarWin();
+  else if (a.kind === 'dmg') await instalarMac();
+  else if (a.kind === 'appimage') await instalarAppImage();
+  else throw new Error('Este sistema no se actualiza solo.');
+}
 function installUpdate() {
-  if (!autoUpdater || !upd.ready) return false;
-  setImmediate(() => autoUpdater.quitAndInstall(true, true));   // silencioso y vuelve a abrir ZenAI
+  if (!app.isPackaged || !upd.ready || !upd.file || upd.busy) return false;
+  upd.busy = true;
+  runInstall().catch(e => sendUpd({ phase: 'error', msg: e.message })).finally(() => { upd.busy = false; });
   return true;
 }
 
@@ -495,7 +567,6 @@ const H = {
   'lora': (e, id, o) => { importLora(e.sender, id, o || {}).catch(err => e.sender.send('stream', { id, items: [], done: true, error: err.message })); return true; },
   'copy': (_e, t) => { clipboard.writeText(String(t || '').slice(0, 1e6)); return true; },
   'cli:install': () => installCli(),
-  'update:check': () => checkUpdate(),
   'open': (_e, url) => {
     let u; try { u = new URL(url); } catch { return false; }
     if (u.protocol !== 'https:' || !LINK_OK.has(u.hostname)) return false;
@@ -507,7 +578,7 @@ ipcMain.handle('call', (e, name, ...args) => {
   return H[name](e, ...args);
 });
 // los manejadores que no usan el evento reciben los argumentos tal cual
-for (const k of ['version', 'cfg:get', 'cfg:set', 'ui:get', 'ui:set', 'chats:get', 'chats:set', 'engine:status', 'engine:start', 'copy', 'cli:install', 'update:check']) {
+for (const k of ['version', 'cfg:get', 'cfg:set', 'ui:get', 'ui:set', 'chats:get', 'chats:set', 'engine:status', 'engine:start', 'copy', 'cli:install']) {
   const f = H[k]; H[k] = (_e, ...a) => f(...a);
 }
 
@@ -523,7 +594,7 @@ Object.assign(H, {
     try { win.setTitleBarOverlay({ color: o.color, symbolColor: o.symbolColor, height: 40 }); return true; } catch { return false; }
   },
   'update:check': () => checkUpdate(),
-  'update:download': () => downloadDmg(),
+  'update:download': () => downloadUpdate(),
   'update:install': () => installUpdate(),
 });
 
