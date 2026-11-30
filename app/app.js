@@ -167,14 +167,18 @@ function showEngine(e) {
 ZAPI.on('engine', showEngine);
 $('#inst-go').onclick = async () => {
   $('#inst-go').disabled = true; $('#inst-bar').hidden = false;
-  const r = await call('install:ollama');
+  $('#inst-msg').textContent = '';
+  let r;
+  try { r = await call('install:ollama'); } catch (er) { r = { manual: true, msg: 'Error: ' + er.message }; }
   $('#inst-go').disabled = false;
   if (r.manual) $('#inst-msg').textContent = r.msg || 'Se abrió ollama.com/download. Instálalo y pulsa «reintentar».';
 };
 $('#inst-retry').onclick = () => call('engine:start');
 ZAPI.on('install', d => {
   const b = $('#inst-bar'), i = b.querySelector('i'), s = b.querySelector('small');
-  if (d.phase === 'download') { const p = d.total ? d.got / d.total * 100 : 0; i.style.width = p + '%'; s.textContent = 'Descargando… ' + fmtGB(d.got) + (d.total ? ' de ' + fmtGB(d.total) : ''); }
+  if (d.phase === 'start') { i.style.width = '3%'; s.textContent = 'Conectando con ollama.com…'; }
+  else if (d.phase === 'retry') { s.textContent = 'Probando otra descarga… (' + d.msg + ')'; }
+  else if (d.phase === 'download') { const p = d.total ? d.got / d.total * 100 : Math.min(90, 5 + d.got / 2e7); i.style.width = p + '%'; s.textContent = 'Descargando… ' + fmtGB(d.got) + (d.total ? ' de ' + fmtGB(d.total) : ''); }
   else if (d.phase === 'unzip') { i.style.width = '100%'; s.textContent = 'Instalando…'; }
   else if (d.phase === 'done') s.textContent = 'Instalado en ' + d.dest;
   else if (d.phase === 'error') $('#inst-msg').textContent = 'Error: ' + d.msg;

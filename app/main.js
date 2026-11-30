@@ -143,42 +143,86 @@ async function installOllamaLinux(send) {
   await ensureEngine();
   return { ok: true, dest: path.dirname(findOllama()) };
 }
-// instalar Ollama: en macOS descarga el zip oficial; en Windows ejecuta OllamaSetup.exe en silencio
-async function installOllama(sender) {
-  const send0 = d => { if (!sender.isDestroyed()) sender.send('install', d); };
-  if (!IS_MAC && !IS_WIN) return installOllamaLinux(send0);
-  const send = d => { if (!sender.isDestroyed()) sender.send('install', d); };
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenai-'));
-  const file = path.join(tmpDir, IS_WIN ? 'OllamaSetup.exe' : 'Ollama-darwin.zip');
+// instalar Ollama: en macOS descarga el dmg oficial (o el zip de respaldo); en Windows, OllamaSetup.exe en silencio
+function ilog(...a) { try { const f = path.join(os.homedir(), '.zenai', 'zenai.log'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.appendFileSync(f, new Date().toISOString() + ' [instalar] ' + a.join(' ') + '\n'); } catch {} }
+async function bajar(url, file, send) {
+  // descarga con progreso; corta si no conecta en 30 s o si se queda 45 s sin recibir datos
+  const ac = new AbortController();
+  let vigia = setTimeout(() => ac.abort(new Error('No conecta con el servidor')), 30000);
+  const r = await fetch(url, { headers: { 'User-Agent': UA }, redirect: 'follow', signal: ac.signal });
+  if (!r.ok) { clearTimeout(vigia); throw new Error('Descarga fallida (' + r.status + ')'); }
+  const total = +r.headers.get('content-length') || 0;
+  let got = 0, last = 0;
+  const out = fs.createWriteStream(file);
+  const rearmar = () => { clearTimeout(vigia); vigia = setTimeout(() => ac.abort(new Error('La descarga se quedó parada')), 45000); };
+  rearmar();
   try {
-    const r = await fetch(IS_WIN ? 'https://ollama.com/download/OllamaSetup.exe' : 'https://ollama.com/download/Ollama-darwin.zip', { headers: { 'User-Agent': UA } });
-    if (!r.ok) throw new Error('Descarga fallida (' + r.status + ')');
-    const total = +r.headers.get('content-length') || 0;
-    let got = 0, last = 0;
-    const out = fs.createWriteStream(file);
     for await (const chunk of Readable.fromWeb(r.body)) {
       if (!out.write(chunk)) await new Promise(ok => out.once('drain', ok));
-      got += chunk.length;
+      got += chunk.length; rearmar();
       if (Date.now() - last > 250) { last = Date.now(); send({ phase: 'download', got, total }); }
     }
-    await new Promise(ok => out.end(ok));
-    send({ phase: 'unzip' });
+  } finally { clearTimeout(vigia); }
+  await new Promise(ok => out.end(ok));
+  send({ phase: 'download', got, total: total || got });
+  if (got < 5e6) throw new Error('El archivo descargado está incompleto');
+  ilog('descargado', url, got, 'bytes');
+}
+const run = (cmd, args, opt = {}) => new Promise((ok, ko) => execFile(cmd, args, { timeout: 600000, ...opt }, (e, so, se) => e ? ko(new Error(cmd + ': ' + (String(se || '').trim() || e.message))) : ok(String(so))));
+async function installOllama(sender) {
+  const send = d => { try { if (sender && !sender.isDestroyed()) sender.send('install', d); } catch {} };
+  if (!IS_MAC && !IS_WIN) return installOllamaLinux(send);
+  send({ phase: 'start' });
+  ilog('inicio', process.platform, process.arch);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenai-'));
+  try {
     let dest;
     if (IS_WIN) {
-      await new Promise((ok, ko) => execFile(file, ['/VERYSILENT', '/NORESTART'], { windowsHide: true, timeout: 600000 }, e => e ? ko(new Error('El instalador de Ollama falló: ' + e.message)) : ok()));
-      if (!findOllama()) await sleep(2000);      // el instalador puede tardar en dejar los archivos
+      const file = path.join(tmpDir, 'OllamaSetup.exe');
+      await bajar('https://ollama.com/download/OllamaSetup.exe', file, send);
+      send({ phase: 'unzip' });
+      await run(file, ['/VERYSILENT', '/NORESTART'], { windowsHide: true });
+      if (!findOllama()) await sleep(3000);
       dest = path.dirname(findOllama() || '') || 'Windows';
     } else {
       dest = '/Applications';
       try { fs.accessSync(dest, fs.constants.W_OK); } catch { dest = path.join(os.homedir(), 'Applications'); fs.mkdirSync(dest, { recursive: true }); }
-      await new Promise((ok, ko) => execFile('ditto', ['-x', '-k', file, dest], e => e ? ko(e) : ok()));
+      const fuentes = [['https://ollama.com/download/Ollama.dmg', 'dmg'], ['https://ollama.com/download/Ollama-darwin.zip', 'zip']];
+      let hecho = false, ultimo = null;
+      for (const [url, tipo] of fuentes) {
+        const file = path.join(tmpDir, 'Ollama.' + tipo);
+        try {
+          await bajar(url, file, send);
+          send({ phase: 'unzip' });
+          if (tipo === 'dmg') {
+            const mnt = path.join(tmpDir, 'mnt'); fs.mkdirSync(mnt);
+            await run('hdiutil', ['attach', '-nobrowse', '-noautoopen', '-quiet', '-mountpoint', mnt, file]);
+            try {
+              const app = fs.readdirSync(mnt).find(n => /^Ollama.*\.app$/i.test(n));
+              if (!app) throw new Error('No encuentro Ollama.app dentro del dmg');
+              fs.rmSync(path.join(dest, 'Ollama.app'), { recursive: true, force: true });
+              await run('ditto', [path.join(mnt, app), path.join(dest, 'Ollama.app')]);
+            } finally { await run('hdiutil', ['detach', '-quiet', '-force', mnt]).catch(() => {}); }
+          } else {
+            fs.rmSync(path.join(dest, 'Ollama.app'), { recursive: true, force: true });
+            await run('ditto', ['-x', '-k', file, dest]);
+          }
+          await run('xattr', ['-dr', 'com.apple.quarantine', path.join(dest, 'Ollama.app')]).catch(() => {});
+          hecho = true; break;
+        } catch (e) { ultimo = e; ilog('falló', url, e.message); send({ phase: 'retry', msg: e.message }); }
+      }
+      if (!hecho) throw ultimo || new Error('No se pudo instalar');
     }
+    ilog('instalado en', dest, 'binario:', findOllama());
+    if (!findOllama()) throw new Error('Se instaló, pero no encuentro el programa ollama dentro de ' + dest);
     send({ phase: 'done', dest });
     await ensureEngine();
     return { ok: true, dest };
   } catch (e) {
+    ilog('error', e.message);
     send({ phase: 'error', msg: e.message });
-    return { error: e.message };
+    if (IS_MAC) shell.openExternal('https://ollama.com/download/mac');
+    return { manual: true, msg: 'No se pudo instalar solo (' + e.message + '). Te abrí ollama.com/download: instálalo y pulsa «Ya lo tengo, reintentar».' };
   } finally { fs.rm(tmpDir, { recursive: true, force: true }, () => {}); }
 }
 
@@ -551,7 +595,7 @@ const H = {
   'chats:set': c => { writeSafe(CHATS(), Array.isArray(c) ? c : []); return true; },
   'engine:status': () => engine,
   'engine:start': async () => { await ensureEngine(); return engine; },
-  'install:ollama': (_e, ev) => installOllama(ev.sender),
+  'install:ollama': e => installOllama(e.sender),
   'ollama': (_e, p, body, method) => oll(p, body, method),
   'stream': (e, id, p, body) => { if (!API_OK.has(p) || typeof id !== 'string') throw new Error('Ruta no permitida'); runStream(e.sender, id, p, body); return true; },
   'abort': (_e, id) => { const a = streams.get(id); if (a) a.abort(); return true; },
