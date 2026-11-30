@@ -6,7 +6,7 @@ if (!window.api) {
 }
 window.addEventListener('error', e => console.error('Error: ' + e.message + ' @ ' + e.filename + ':' + e.lineno));
 window.addEventListener('unhandledrejection', e => console.error('Promesa rechazada: ' + (e.reason && e.reason.stack || e.reason)));
-const api = window.api, call = api.call;
+const ZAPI = window.api, call = ZAPI.call;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const uid = () => Math.random().toString(36).slice(2, 10);
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -24,13 +24,13 @@ const IDEAS = [
 ];
 const LOGOS = [['loto', 'Loto'], ['loto-pixel', 'Loto pixel'], ['enso', 'Ensō'], ['cairn', 'Cairn'], ['z-red', 'Z red'], ['recorte', 'Recorte']];
 const COLAB = 'https://github.com/luckicla/ZenAI/tree/main/training';
-const IS_MAC = api.platform === 'darwin';
+const IS_MAC = ZAPI.platform === 'darwin';
 const sc = k => (IS_MAC ? '⌘' : 'Ctrl ') + k;
 let CFG = {}, UI = {}, chats = [], cur = null, models = [], engine = { state: 'starting' }, streaming = null, eco = true, view = 'chat', edit = null, PLAN = null, CAT = null;
 const handlers = new Map();
 
-document.documentElement.dataset.os = IS_MAC ? 'mac' : api.platform === 'win32' ? 'win' : api.platform === 'linux' ? 'linux' : 'other';
-if (!IS_MAC && api.platform !== 'win32') document.documentElement.classList.add('solid');
+document.documentElement.dataset.os = IS_MAC ? 'mac' : ZAPI.platform === 'win32' ? 'win' : ZAPI.platform === 'linux' ? 'linux' : 'other';
+if (!IS_MAC && ZAPI.platform !== 'win32') document.documentElement.classList.add('solid');
 $$('[data-kbd]').forEach(e => { e.textContent = sc(e.dataset.kbd); });
 
 // ---------- utilidades ----------
@@ -53,7 +53,7 @@ function startStream(path, body, cb) {
   handlers.set(id, d => { cb(d); if (d.done) handlers.delete(id); });
   return call('stream', id, path, body).then(() => id, e => { handlers.delete(id); cb({ items: [], done: true, error: e.message }); return null; });
 }
-api.on('stream', d => { const h = handlers.get(d.id); if (h) h(d); });
+ZAPI.on('stream', d => { const h = handlers.get(d.id); if (h) h(d); });
 const fmtGB = b => (b / 1e9).toFixed(b > 1e10 ? 0 : 1) + ' GB';
 async function saveUI(patch) {
   UI = { ...UI, ...patch }; call('ui:set', UI);
@@ -164,7 +164,7 @@ function showEngine(e) {
   if (!was && !$('#welcome').hidden) $('#inst-go').focus();
   if (e.state === 'ready' || e.state === 'remote') { refreshModels(); if (!CAT) loadCatalog(); }
 }
-api.on('engine', showEngine);
+ZAPI.on('engine', showEngine);
 $('#inst-go').onclick = async () => {
   $('#inst-go').disabled = true; $('#inst-bar').hidden = false;
   const r = await call('install:ollama');
@@ -172,7 +172,7 @@ $('#inst-go').onclick = async () => {
   if (r.manual) $('#inst-msg').textContent = r.msg || 'Se abrió ollama.com/download. Instálalo y pulsa «reintentar».';
 };
 $('#inst-retry').onclick = () => call('engine:start');
-api.on('install', d => {
+ZAPI.on('install', d => {
   const b = $('#inst-bar'), i = b.querySelector('i'), s = b.querySelector('small');
   if (d.phase === 'download') { const p = d.total ? d.got / d.total * 100 : 0; i.style.width = p + '%'; s.textContent = 'Descargando… ' + fmtGB(d.got) + (d.total ? ' de ' + fmtGB(d.total) : ''); }
   else if (d.phase === 'unzip') { i.style.width = '100%'; s.textContent = 'Instalando…'; }
@@ -731,7 +731,7 @@ function showUpdate(r, manual) {
   else if (r.modo === 'deb' && r.descargable) banner('Hay una versión nueva de ZenAI: ' + v + cur + '.', 'Descargar el .deb', bajar);
   else banner('Hay una versión nueva de ZenAI: ' + v + cur + '.', 'Ver descarga', () => call('open', r.url));
 }
-api.on('update', d => {
+ZAPI.on('update', d => {
   if (d.phase === 'progress') {
     if (updQuiet) return;
     const t = $('#ban-t'), i = $('#banner .bar i'), txt = 'Descargando ' + (d.latest ? '<b>' + esc(d.latest) + '</b>' : 'la actualización') + '… ' + d.percent + '%';
@@ -751,11 +751,11 @@ async function checkUpd() { const r = await call('update:check'); if (r && r.nue
   const root = document.documentElement, mx = $('#wc-max');
   const setMax = m => { root.classList.toggle('max', !!m); const t = m ? 'Restaurar' : 'Maximizar'; mx.title = t; mx.setAttribute('aria-label', t); mx.innerHTML = ic(m ? 'wres' : 'wmax'); };
   $('#wc-min').onclick = () => call('win:min'); mx.onclick = () => call('win:max'); $('#wc-x').onclick = () => call('win:close');
-  api.on('winstate', st => { setMax(st.max); root.classList.toggle('full', !!st.full); });
+  ZAPI.on('winstate', st => { setMax(st.max); root.classList.toggle('full', !!st.full); });
   call('win:isMax').then(setMax);
   // doble clic en la franja: maximizar (en mac y Windows lo hace el sistema)
-  if (api.platform === 'linux') $('#topbar').addEventListener('dblclick', e => { if (!e.target.closest('button')) call('win:max'); });
-  if (api.platform === 'win32') {                // los controles nativos de Windows toman el color del tema
+  if (ZAPI.platform === 'linux') $('#topbar').addEventListener('dblclick', e => { if (!e.target.closest('button')) call('win:max'); });
+  if (ZAPI.platform === 'win32') {                // los controles nativos de Windows toman el color del tema
     let last = '', tm = 0;
     document.addEventListener('ztheme', e => {
       const { s1, tx, ga } = e.detail, h = n => parseInt(s1.slice(n, n + 2), 16);
