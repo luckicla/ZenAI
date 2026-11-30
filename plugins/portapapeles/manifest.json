@@ -1,0 +1,21 @@
+{
+  "id": "portapapeles",
+  "nombre": "Portapapeles",
+  "version": "1.0.0",
+  "autor": "luckicla",
+  "icono": "📋",
+  "desc": "Deja que el modelo lea lo que has copiado, para resumirlo, corregirlo o traducirlo sin pegarlo.",
+  "permisos": ["portapapeles"],
+  "herramientas": [
+    {
+      "name": "leer_portapapeles",
+      "description": "Lee el texto que el usuario tiene copiado en el portapapeles. Úsala cuando diga «lo que he copiado», «el texto del portapapeles» o similar.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "max_caracteres": { "type": "number", "description": "Máximo de caracteres a devolver. Por defecto 8000." }
+        }
+      }
+    }
+  ]
+}

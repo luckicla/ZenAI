@@ -1,0 +1,36 @@
+{
+  "id": "fecha-hora",
+  "nombre": "Fecha y hora",
+  "version": "1.0.0",
+  "autor": "luckicla",
+  "icono": "🕒",
+  "desc": "Fecha y hora actuales (con zona horaria) y cálculo de días entre fechas o sumando días.",
+  "permisos": [],
+  "herramientas": [
+    {
+      "name": "fecha_hora_actual",
+      "description": "Devuelve la fecha y hora actuales del equipo del usuario, con día de la semana y zona horaria. Úsala cuando pregunten qué día u hora es.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "zona_horaria": {
+            "type": "string",
+            "description": "Zona horaria IANA opcional, por ejemplo Europe/Madrid o America/Mexico_City. Por defecto la del equipo."
+          }
+        }
+      }
+    },
+    {
+      "name": "calcular_fechas",
+      "description": "Calcula los días que hay entre dos fechas, o la fecha resultante de sumar/restar días a una fecha.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fecha": { "type": "string", "description": "Fecha inicial en formato AAAA-MM-DD. Si se omite, hoy." },
+          "hasta": { "type": "string", "description": "Fecha final AAAA-MM-DD para calcular los días entre ambas." },
+          "sumar_dias": { "type": "number", "description": "Días a sumar (o restar si es negativo) a la fecha inicial." }
+        }
+      }
+    }
+  ]
+}

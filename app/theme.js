@@ -39,6 +39,7 @@
     set('--tx', p.tx); set('--mut', p.mut);
     set('--acc', acc); set('--acc2', t.acc2); set('--accInk', lum(acc) > 0.55 ? '#0a0a0d' : '#ffffff');
     set('--ga', ui.ga + '%'); set('--gb', ui.gb + 'px');
+    document.dispatchEvent(new CustomEvent('ztheme', { detail: { s1: p.s1, tx: p.tx, ga: +ui.ga } }));   // la barra de título de Windows toma estos colores
     return sc;
   }
   window.ZTheme = { THEMES, DEFAULT_UI, apply };

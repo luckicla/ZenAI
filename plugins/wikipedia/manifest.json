@@ -1,0 +1,34 @@
+{
+  "id": "wikipedia",
+  "nombre": "Wikipedia",
+  "version": "1.0.0",
+  "autor": "luckicla",
+  "icono": "📚",
+  "desc": "Busca en la Wikipedia en español y devuelve el resumen de un artículo.",
+  "permisos": ["red:es.wikipedia.org"],
+  "herramientas": [
+    {
+      "name": "buscar_wikipedia",
+      "description": "Busca artículos en la Wikipedia en español y devuelve títulos y fragmentos.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "consulta": { "type": "string", "description": "Texto a buscar" },
+          "limite": { "type": "number", "description": "Número de resultados, de 1 a 10. Por defecto 5." }
+        },
+        "required": ["consulta"]
+      }
+    },
+    {
+      "name": "resumen_wikipedia",
+      "description": "Devuelve el resumen de un artículo de la Wikipedia en español a partir de su título exacto.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "titulo": { "type": "string", "description": "Título del artículo, por ejemplo Alan Turing" }
+        },
+        "required": ["titulo"]
+      }
+    }
+  ]
+}

@@ -12,7 +12,7 @@ const VERSION = '1.0.0';
 const HOST_DEF = 'http://127.0.0.1:11434';
 const CONFIG_DIR = path.join(os.homedir(), '.zenai');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
-const DEF = { modelo: 'llama3.2:3b', ahorro: true, sistema: '', temp: 0.7, host: HOST_DEF };
+const DEF = { modelo: 'llama3.2:3b', ahorro: true, sistema: '', temp: 0.7, host: HOST_DEF, memoria: 'q8', sinCensuraPrimero: true };
 const SUGERIDOS = ['llama3.2:3b', 'qwen2.5:3b', 'qwen2.5:7b', 'llama3.1:8b', 'qwen2.5-coder:7b', 'dolphin-mistral:7b', 'dolphin-llama3:8b'];
 
 // ---------- colores (menta / violeta) ----------
@@ -50,11 +50,12 @@ function guardarConfig(cfg) {
 // ---------- args ----------
 function parseArgs(argv) {
   const a = { _: [], flags: {} };
-  const conValor = new Set(['-m', '--modelo', '--model', '--host', '--datos', '--base', '--nombre', '--sistema', '--temp']);
+  const conValor = new Set(['-m', '--modelo', '--model', '--host', '--datos', '--base', '--nombre', '--sistema', '--temp', '--tipo']);
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i];
     if (t === '-h' || t === '--help' || t === '--ayuda') a.flags.ayuda = true;
     else if (t === '-v' || t === '--version') a.flags.version = true;
+    else if (t === '--catalogo' || t === '--sin-censura') a.flags[t.slice(2)] = true;
     else if (conValor.has(t)) {
       const v = argv[++i];
       if (v === undefined) { err(`Falta el valor de ${t}`); process.exit(2); }
@@ -133,16 +134,139 @@ async function errorDe(res) {
   try { const j = await res.json(); return j.error || JSON.stringify(j); } catch (_) { return 'HTTP ' + res.status; }
 }
 
-function opcionesModo(cfg) {
+// ---------- memoria (RAM): contexto dinámico; mismas reglas que app/memoria.js ----------
+const GB = 1024 ** 3;
+const KV_B = { f16: 2, q8: 1, q4: 0.5 };
+const KV_ENV = { f16: 'f16', q8: 'q8_0', q4: 'q4_0' };
+const kvOk = (k) => (k === 'q4' || k === 'f16' ? k : 'q8');
+const MOTOR_FILE = path.join(CONFIG_DIR, 'motor.json');   // con qué caché KV arrancó ZenAI el motor (app o CLI)
+function memAvailable() {
+  if (process.platform !== 'linux') return 0;
+  try { const m = /MemAvailable:\s+(\d+)\s*kB/.exec(fs.readFileSync('/proc/meminfo', 'utf8')); return m ? +m[1] * 1024 : 0; } catch (_) { return 0; }
+}
+function leerModelo(info) {
+  info = info || {};
+  const arch = info['general.architecture'];
+  const get = (suf) => {
+    if (arch && info[arch + '.' + suf] != null) return info[arch + '.' + suf];
+    const k = Object.keys(info).find((x) => x.endsWith('.' + suf));
+    return k ? info[k] : undefined;
+  };
+  const num = (v) => (Array.isArray(v) ? Math.max(...v.map(Number).filter(Number.isFinite), 0) : Number(v)) || 0;
+  const capas = num(get('block_count')), heads = num(get('attention.head_count'));
+  const kvHeads = num(get('attention.head_count_kv')) || heads, emb = num(get('embedding_length'));
+  const kl = num(get('attention.key_length')), vl = num(get('attention.value_length'));
+  const hd = emb && heads ? emb / heads : 0;
+  return { capas, heads, kvHeads, emb, ctxMax: num(get('context_length')), kLen: kl || hd, vLen: vl || kl || hd, params: Number(info['general.parameter_count']) || 0 };
+}
+// bytes de KV por token = 2·capas·kv_heads·(emb/heads)·B
+function kvBytesToken(m, kv) {
+  if (!m.capas || !m.kvHeads || !m.kLen) return 0;
+  return m.capas * m.kvHeads * (m.kLen + m.vLen) * KV_B[kvOk(kv)];
+}
+// RAM útil = total·0.8 (o MemAvailable si es mayor) − 1.5 GB de margen del sistema
+const ramUtil = (ramTotal, memAvail) => Math.max(ramTotal * 0.8, memAvail || 0) - 1.5 * GB;
+// num_ctx = min(context_length, disponible/bytes_por_token) a múltiplo de 1024, mínimo 2048; Ahorro: tope 8192
+function calcNumCtx({ m, kv, ramTotal, memAvail, modeloBytes, ahorro }) {
+  const bt = kvBytesToken(m, kv);
+  if (!bt) return null;
+  let n = Math.floor(Math.min(m.ctxMax || 4096, (ramUtil(ramTotal, memAvail) - (modeloBytes || 0)) / bt) / 1024) * 1024;
+  n = Math.max(2048, n);
+  return ahorro ? Math.min(n, 8192) : n;
+}
+// «Cabe / Justo / No cabe» (ram_gb = RAM aprox. con contexto 4k en q4)
+function encaja(ramGb, ramTotal, memAvail) {
+  const u = ramUtil(ramTotal, memAvail) / GB;
+  if (!(ramGb > 0)) return 'justo';
+  return ramGb <= u * 0.75 ? 'cabe' : ramGb <= u ? 'justo' : 'nocabe';
+}
+// caché KV con la que corre de verdad el motor: motor.json con pid vivo, el entorno, o f16 (lo seguro)
+function kvEfectivo() {
+  if (!esLocal()) return 'f16';
+  try {
+    const m = JSON.parse(fs.readFileSync(MOTOR_FILE, 'utf8'));
+    if (m && m.pid) { process.kill(m.pid, 0); return kvOk(m.kv); }
+  } catch (_) {}
+  const e = process.env;
+  if (e.OLLAMA_FLASH_ATTENTION === '1' && /^(q8_0|q4_0)$/.test(e.OLLAMA_KV_CACHE_TYPE || '')) return e.OLLAMA_KV_CACHE_TYPE === 'q4_0' ? 'q4' : 'q8';
+  return 'f16';
+}
+const planCache = new Map();
+// {num_ctx, ctx_max, kvBytesToken, ramTotal (GB), modeloGB, kv}; si no se puede calcular, los valores de siempre (2048 / 4096)
+async function planCtx(cfg) {
+  const key = [HOST, cfg.modelo, cfg.ahorro, cfg.memoria].join('|'), c = planCache.get(key);
+  if (c && Date.now() - c.t < 30000) return c.p;
+  const kv = kvEfectivo(), ramTotal = os.totalmem();
+  const p = { num_ctx: cfg.ahorro ? 2048 : 4096, ctx_max: null, kvBytesToken: null, ramTotal: +(ramTotal / GB).toFixed(2), modeloGB: null, kv };
+  try {
+    const rs = await api('/api/show', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: cfg.modelo }), signal: AbortSignal.timeout(8000) });
+    if (rs.ok) {
+      const m = leerModelo((await rs.json()).model_info);
+      const t = (await listarModelos().catch(() => [])).find((x) => x.name === cfg.modelo || x.model === cfg.modelo);
+      const bytes = t ? t.size : (m.params ? m.params * 0.6 : 0);
+      p.ctx_max = m.ctxMax || null; p.modeloGB = bytes ? +(bytes / GB).toFixed(2) : null; p.kvBytesToken = kvBytesToken(m, kv) || null;
+      if (!esLocal()) p.num_ctx = Math.min(cfg.ahorro ? 4096 : 8192, Math.floor((m.ctxMax || 8192) / 1024) * 1024 || 4096);   // RAM remota desconocida
+      else { const n = calcNumCtx({ m, kv, ramTotal, memAvail: memAvailable(), modeloBytes: bytes, ahorro: cfg.ahorro }); if (n) p.num_ctx = n; }
+    }
+  } catch (_) {}
+  planCache.set(key, { t: Date.now(), p });
+  return p;
+}
+const ctxK = (n) => (n >= 1024 ? Math.round(n / 1024) + 'k' : String(n));
+
+// ---------- compactación de conversaciones largas ----------
+const COMPACT_KEEP = 6;
+const estTok = (n) => Math.ceil(n / 3.5);
+const clipMsg = (c) => (c.length > 3000 ? c.slice(0, 2000) + ' […] ' + c.slice(-800) : c);
+async function resumirTexto(cfg, plan, previo, lineas, ctl) {
+  const SYS = 'Resumes conversaciones para que otra IA pueda continuarlas. Escribe en español un resumen fiel y compacto (máximo 200 palabras, en viñetas o frases cortas): datos y cifras concretos, decisiones, preferencias del usuario, nombres, código o comandos clave y lo que quedó pendiente. No saludes ni añadas nada que no esté en la conversación.';
+  const modo = opcionesModo(cfg, plan);
+  const res = await api('/api/chat', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
+    body: JSON.stringify({ model: cfg.modelo, stream: true, keep_alive: modo.keep_alive, options: { ...modo.options, temperature: 0.2 }, messages: [{ role: 'system', content: SYS },
+      { role: 'user', content: (previo ? 'Resumen anterior:\n' + previo + '\n\n' : '') + 'Mensajes a incorporar:\n' + lineas.join('\n\n') + '\n\nEscribe el resumen actualizado.' }] }),
+  });
+  if (!res.ok) throw new Error(await errorDe(res));
+  let t = '';
+  await leerNDJSON(res, (o) => { if (o.error) throw new Error(o.error); if (o.message && o.message.content) t += o.message.content; });
+  return t.trim();
+}
+// est = {resumen, desde}: lo anterior a «desde» ya está resumido. Devuelve null o, si el resumen falla, los últimos 10 mensajes.
+async function compactar(cfg, est, hist, ctl) {
+  const plan = await planCtx(cfg), num = plan.num_ctx, vivo = hist.slice(est.desde);
+  const chars = vivo.reduce((n, m) => n + m.content.length, 0) + est.resumen.length + (cfg.sistema || '').length;
+  if (estTok(chars) <= num * 0.75 || vivo.length <= COMPACT_KEEP + 1) return null;
+  const viejos = vivo.slice(0, vivo.length - COMPACT_KEEP);
+  info('Compactando la conversación…');
+  const lineas = viejos.map((m) => (m.role === 'user' ? 'Usuario: ' : 'Asistente: ') + clipMsg(m.content));
+  const presup = Math.floor(num * 0.5 * 3.5), trozos = []; let act = [], n = 0;
+  for (const l of lineas) { if (n + l.length > presup && act.length) { trozos.push(act); act = []; n = 0; } act.push(l); n += l.length; }
+  if (act.length) trozos.push(act);
+  let sum = est.resumen;
+  try {
+    for (const t of trozos.slice(0, 8)) { sum = await resumirTexto(cfg, plan, sum, t, ctl); if (!sum) throw new Error('resumen vacío'); }
+  } catch (e) {
+    if (ctl.signal.aborted) throw e;
+    err('No pude compactar (' + e.message + '). Envío solo lo reciente.');
+    return vivo.slice(-10);
+  }
+  est.resumen = sum; est.desde += viejos.length;
+  out(dim('· conversación compactada (' + viejos.length + ' mensajes resumidos)'));
+  return null;
+}
+
+function opcionesModo(cfg, plan) {
+  const ctx = (plan && plan.num_ctx) || (cfg.ahorro ? 2048 : 4096);
   return cfg.ahorro
-    ? { options: { num_thread: 2, num_ctx: 2048, temperature: cfg.temp }, keep_alive: '1m', hist: 10 }
-    : { options: { num_thread: 4, num_ctx: 4096, temperature: cfg.temp }, keep_alive: '5m', hist: Infinity };
+    ? { options: { num_thread: 2, num_ctx: ctx, temperature: cfg.temp }, keep_alive: '1m' }
+    : { options: { num_thread: 4, num_ctx: ctx, temperature: cfg.temp }, keep_alive: '5m' };
 }
 
 // Envía el historial y pinta la respuesta en streaming. Devuelve el texto (parcial si se corta).
-async function chatStream(cfg, mensajes, ctl) {
-  const modo = opcionesModo(cfg);
-  let msgs = mensajes.slice(-modo.hist);
+async function chatStream(cfg, mensajes, ctl, resumen) {
+  const modo = opcionesModo(cfg, await planCtx(cfg));
+  let msgs = mensajes;
+  if (resumen) msgs = [{ role: 'system', content: 'Resumen de lo hablado: ' + resumen }, ...msgs];
   if (cfg.sistema) msgs = [{ role: 'system', content: cfg.sistema }, ...msgs];
   const res = await api('/api/chat', {
     method: 'POST',
@@ -171,7 +295,11 @@ async function chatStream(cfg, mensajes, ctl) {
 // ---------- comandos ----------
 async function cmdModelos(cfg) {
   const ms = await listarModelos();
-  if (!ms.length) { out('No hay modelos instalados. Prueba:  ' + menta('zenai bajar ' + cfg.modelo)); return; }
+  if (!ms.length) {
+    const cat = await cargarCatalogo().catch(() => null);
+    out('No hay modelos instalados. Prueba:  ' + menta('zenai bajar ' + ((cat && limpio(cat.modelo_inicial)) || 'llama3.2:3b')) + dim('   (catálogo: zenai modelos --catalogo)'));
+    return;
+  }
   out(neg('Modelos instalados') + dim(`  (en uso: ${cfg.modelo})`));
   for (const m of ms) {
     const marca = m.name === cfg.modelo ? menta('●') : ' ';
@@ -179,6 +307,79 @@ async function cmdModelos(cfg) {
   }
   const faltan = SUGERIDOS.filter((s) => !ms.some((m) => m.name === s || m.name === s + ':latest'));
   if (faltan.length) out('\n' + dim('Sugeridos: ' + faltan.join(', ')));
+}
+
+// ---------- catálogo de modelos (URL viva → ~/.zenai/modelos.json → ../catalog/modelos.json) ----------
+const CAT_URL = 'https://raw.githubusercontent.com/luckicla/ZenAI/main/catalog/modelos.json';
+const CAT_CACHE = path.join(CONFIG_DIR, 'modelos.json');
+const CAT_COPIA = path.join(__dirname, '..', 'catalog', 'modelos.json');
+const limpio = (s) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f-\u009f]/g, '');   // el catálogo viene de internet: sin secuencias de control
+const normTxt = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+async function cargarCatalogo() {
+  const valido = (j) => (j && Array.isArray(j.modelos) && j.modelos.length ? j : null);
+  let j = null, origen = '';
+  try {
+    const r = await fetch(CAT_URL, { headers: { 'User-Agent': 'zenai-cli/' + VERSION }, signal: AbortSignal.timeout(4000) });
+    if (r.ok) {
+      j = valido(await r.json());
+      if (j) { origen = 'en línea'; try { fs.mkdirSync(CONFIG_DIR, { recursive: true }); fs.writeFileSync(CAT_CACHE, JSON.stringify(j)); } catch (_) {} }
+    }
+  } catch (_) {}
+  if (!j) {                                   // la más reciente entre la caché y la copia junto al script
+    const leer = (f, o) => { try { const x = valido(JSON.parse(fs.readFileSync(f, 'utf8'))); return x ? [x, o] : null; } catch (_) { return null; } };
+    const c = [leer(CAT_CACHE, 'copia guardada'), leer(CAT_COPIA, 'copia incluida')].filter(Boolean);
+    c.sort((a, b) => String(b[0].actualizado || '').localeCompare(String(a[0].actualizado || '')));
+    if (c[0]) { j = c[0][0]; origen = c[0][1]; }
+  }
+  if (!j) return null;
+  j.modelos = j.modelos.filter((m) => m && typeof m.id === 'string' && Array.isArray(m.variantes) && m.variantes.length);
+  j.origen = origen;
+  return j;
+}
+// orden: «prioridad» (mayor primero) o, si falta, sin censura y luego portátil; con sinCensuraPrimero=false solo portátil
+function ordenarCatalogo(lista, cfg, ram) {
+  const primero = cfg.sinCensuraPrimero !== false, rec = (m) => (m.recomendado_portatil ? 1 : 0);
+  const pri = (m) => (typeof m.prioridad === 'number' ? m.prioridad : (m.sin_censura ? 2 : 0) + rec(m));
+  const R = { cabe: 0, justo: 1, nocabe: 2 };
+  const fr = (m) => { const r = Math.min(...m.variantes.map((v) => v.ram_gb || Infinity)); return ram && isFinite(r) ? R[encaja(r, ram.total, ram.disp)] : 1; };
+  return lista.slice().sort((a, b) => (primero ? pri(b) - pri(a) : rec(b) - rec(a)) || fr(a) - fr(b) || String(a.nombre).localeCompare(String(b.nombre)));
+}
+async function cmdCatalogo(cfg, flags, resto) {
+  const cat = await cargarCatalogo();
+  if (!cat) { err('No pude leer el catálogo (sin internet y sin copia local).'); process.exit(1); }
+  const local = esLocal(), ram = local ? { total: os.totalmem(), disp: memAvailable() } : null;
+  let instalados = [];
+  try { instalados = (await listarModelos()).map((m) => m.name); } catch (_) {}
+  const esInst = (tag) => instalados.some((n) => n === tag || n === tag + ':latest' || n.replace(/:latest$/, '') === tag);
+  const tipo = flags.tipo ? normTxt(flags.tipo) : '', toks = normTxt(resto.join(' ')).split(/\s+/).filter(Boolean);
+  const lista = ordenarCatalogo(cat.modelos.filter((m) => (!flags['sin-censura'] || m.sin_censura) && (!tipo || (m.tipos || []).some((t) => normTxt(t) === tipo)) &&
+    toks.every((t) => normTxt([m.nombre, m.id, m.autor, m.desc, (m.tipos || []).join(' '), m.sin_censura ? 'sin censura' : '', m.variantes.map((v) => v.tag).join(' ')].join(' ')).includes(t))), cfg, ram);
+  out(neg('Catálogo de modelos') + dim(`  (${limpio(cat.actualizado || 's/f')} · ${cat.origen}${ram ? ' · tu RAM: ' + (ram.total / GB).toFixed(0) + ' GB' : ' · equipo remoto: sin cabe/justo'})`));
+  if (!lista.length) { out(dim('Ningún modelo coincide.')); return; }
+  const col = { cabe: menta, justo: (s) => c('38;2;255;181;71', s), nocabe: rojo }, txt = { cabe: 'cabe', justo: 'justo', nocabe: 'no cabe' };
+  for (const m of lista) {
+    out('\n' + neg(limpio(m.nombre)) + (m.sin_censura ? ' ' + c('38;2;255;181;71', '⚠ sin censura') : '') + (m.recomendado_portatil ? dim(' · portátil') : '') + dim(' · ' + (m.tipos || []).map(limpio).join(', ')));
+    if (m.desc) out('  ' + dim(limpio(m.desc)));
+    if (m.sin_censura && m.nota_censura) out('  ' + c('38;2;255;181;71', limpio(m.nota_censura)));
+    for (const v of m.variantes.slice().sort((a, b) => (a.ram_gb || a.disco_gb || 0) - (b.ram_gb || b.disco_gb || 0))) {
+      const f = ram && v.ram_gb ? encaja(v.ram_gb, ram.total, ram.disp) : null;
+      out(`  ${esInst(v.tag) ? menta('✓') : ' '} ${limpio(v.tag).padEnd(30)} ${limpio(v.params).padEnd(5)} ${(v.disco_gb ? v.disco_gb + ' GB' : '').padStart(7)} disco  ${(v.ram_gb ? '~' + v.ram_gb + ' GB' : '').padStart(8)} RAM  ${f ? col[f](txt[f]) : ''}`);
+    }
+  }
+  out('\n' + dim('Bajar: zenai bajar <etiqueta>   ·   Filtros: --sin-censura  --tipo codigo|chat|vision|razonamiento|herramientas|embeddings  ·  texto libre para buscar'));
+}
+
+function cmdMemoria(cfg, val) {
+  const NOM = { q8: 'Equilibrado (q8)', q4: 'Máximo contexto (q4)', f16: 'Máxima calidad (f16)' };
+  if (!val) {
+    out('Memoria: ' + menta(NOM[kvOk(cfg.memoria)]) + dim('   (zenai memoria q8|q4|f16)'));
+    return;
+  }
+  const v = val.toLowerCase();
+  if (!KV_B[v]) { err('Usa: zenai memoria q8|q4|f16'); process.exit(2); }
+  cfg.memoria = v;
+  guardarConfig(cfg);
+  out(menta('✓ ') + 'Memoria: ' + NOM[v] + '. Se aplica al encender el motor: zenai apagar && zenai encender.');
 }
 
 async function cmdBajar(nombre) {
@@ -298,6 +499,10 @@ function binarioOllama() {
   const cands = win ? [
     path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'Programs', 'Ollama', 'ollama.exe'),
     path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Ollama', 'ollama.exe'),
+  ] : process.platform === 'linux' ? [
+    '/usr/local/bin/ollama',
+    '/usr/bin/ollama',
+    path.join(home, '.local', 'bin', 'ollama'),
   ] : [
     '/Applications/Ollama.app/Contents/Resources/ollama',
     path.join(home, 'Applications/Ollama.app/Contents/Resources/ollama'),
@@ -313,7 +518,7 @@ function binarioOllama() {
 function exigirOllama() {
   const b = binarioOllama();
   if (!b) {
-    err('No encuentro Ollama. Instálalo con el instalador de ZenAI («Instalar ZenAI.command» en Mac, «Instalar ZenAI (Windows).bat» en Windows) o desde https://ollama.com/download');
+    err('No encuentro Ollama. Instálalo con el instalador de ZenAI («Instalar ZenAI.command» en Mac, «Instalar ZenAI (Windows).bat» en Windows, «instalar-linux.sh» en Linux) o desde https://ollama.com/download');
     process.exit(1);
   }
   return b;
@@ -353,10 +558,12 @@ async function cmdEncender() {
   if (!esLocal()) { err('«encender» solo funciona en este equipo. Quita --host.'); process.exit(2); }
   if (await motorActivo()) { out(menta('✓ ') + 'El motor ya está encendido.'); return; }
   const bin = exigirOllama();
-  const env = Object.assign({}, process.env, { OLLAMA_ORIGINS: '*', OLLAMA_KEEP_ALIVE: '2m', OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '1' });
+  const kv = kvOk(leerConfig().memoria);
+  const env = Object.assign({}, process.env, { OLLAMA_ORIGINS: '*', OLLAMA_KEEP_ALIVE: '2m', OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '1', OLLAMA_FLASH_ATTENTION: '1', OLLAMA_KV_CACHE_TYPE: KV_ENV[kv] });
   info('Encendiendo el motor...');
   const p = spawn(bin, ['serve'], { detached: true, stdio: 'ignore', env, windowsHide: true });
   p.on('error', (e) => err('No se pudo lanzar Ollama: ' + e.message));
+  try { fs.mkdirSync(CONFIG_DIR, { recursive: true }); fs.writeFileSync(MOTOR_FILE, JSON.stringify({ kv, pid: p.pid, by: 'cli', ts: Date.now() })); } catch (_) {}
   p.unref();
   for (let i = 0; i < 30; i++) {
     await new Promise((r) => setTimeout(r, 1000));
@@ -372,6 +579,13 @@ function cmdApagar() {
   if (process.platform === 'win32') { q('taskkill', ['/IM', 'ollama app.exe', '/F']); q('taskkill', ['/IM', 'ollama.exe', '/F']); }
   else {
     if (process.platform === 'darwin') q('osascript', ['-e', 'quit app "Ollama"']);
+    if (process.platform === 'linux') {      // con el servicio de systemd, pkill no basta: se reinicia solo
+      const act = spawnSync('systemctl', ['is-active', '--quiet', 'ollama'], { stdio: 'ignore' });
+      if (act.status === 0) {
+        const r = spawnSync(process.getuid && process.getuid() === 0 ? 'systemctl' : 'sudo', process.getuid && process.getuid() === 0 ? ['stop', 'ollama'] : ['systemctl', 'stop', 'ollama'], { stdio: 'inherit' });
+        if (r.status !== 0) err('No pude parar el servicio. Prueba:  sudo systemctl stop ollama');
+      }
+    }
     q('pkill', ['-f', 'ollama serve']);
     q('pkill', ['-f', 'ollama runner']);
   }
@@ -388,11 +602,13 @@ async function cmdPregunta(cfg, texto) {
 
 async function cmdChat(cfg) {
   if (!(await motorActivo())) throw new MotorApagado(`El motor está apagado (${HOST}).\n  Enciéndelo con:  ${menta('zenai encender')}`);
-  out(`${violeta(neg('ZenAI'))} ${dim('v' + VERSION)}  ${dim('modelo')} ${menta(cfg.modelo)}  ${dim('ahorro')} ${cfg.ahorro ? menta('ON') : 'OFF'}`);
+  const ctx0 = await planCtx(cfg);
+  out(`${violeta(neg('ZenAI'))} ${dim('v' + VERSION)}  ${dim('modelo')} ${menta(cfg.modelo)}  ${dim('ahorro')} ${cfg.ahorro ? menta('ON') : 'OFF'}  ${dim('contexto')} ${menta(ctxK(ctx0.num_ctx))}`);
   out(dim('/modelo  /nuevo  /ahorro  /sistema  /salir   ·   Ctrl+C corta la respuesta'));
   out();
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: menta('› ') });
   let hist = [];
+  const est = { resumen: '', desde: 0 };         // compactación: lo anterior a «desde» ya está resumido
   let ctl = null;
   let ocupado = false;
   let avisado = false;
@@ -417,7 +633,7 @@ async function cmdChat(cfg) {
       const arg = r.join(' ').trim();
       switch (cmd) {
         case '/salir': case '/exit': case '/q': rl.close(); return;
-        case '/nuevo': hist = []; out(dim('Conversación nueva.')); return;
+        case '/nuevo': hist = []; est.resumen = ''; est.desde = 0; out(dim('Conversación nueva.')); return;
         case '/ahorro': {
           if (arg === 'on' || arg === 'off') cfg.ahorro = arg === 'on'; else cfg.ahorro = !cfg.ahorro;
           guardarConfig(cfg); out('Modo Ahorro: ' + (cfg.ahorro ? menta('ON') : 'OFF')); return;
@@ -428,7 +644,7 @@ async function cmdChat(cfg) {
           return;
         }
         case '/modelo': {
-          if (arg) { cfg.modelo = arg; guardarConfig(cfg); hist = []; out(dim('Modelo: ') + menta(arg)); return; }
+          if (arg) { cfg.modelo = arg; guardarConfig(cfg); hist = []; est.resumen = ''; est.desde = 0; out(dim('Modelo: ') + menta(arg)); return; }
           try {
             const ms = await listarModelos();
             ms.forEach((m, i) => out(` ${dim(String(i + 1) + '.')} ${m.name}${m.name === cfg.modelo ? menta(' ●') : ''}`));
@@ -437,7 +653,7 @@ async function cmdChat(cfg) {
             if (!sel) return;
             const m = ms[Number(sel) - 1];
             cfg.modelo = m ? m.name : sel;
-            guardarConfig(cfg); hist = []; out(dim('Modelo: ') + menta(cfg.modelo));
+            guardarConfig(cfg); hist = []; est.resumen = ''; est.desde = 0; out(dim('Modelo: ') + menta(cfg.modelo));
           } catch (e) { err(e.message); }
           return;
         }
@@ -448,13 +664,14 @@ async function cmdChat(cfg) {
     ctl = new AbortController();
     ocupado = true;
     try {
-      const t = await chatStream(cfg, hist, ctl);
+      const reciente = await compactar(cfg, est, hist, ctl);
+      const t = await chatStream(cfg, reciente || hist.slice(est.desde), ctl, reciente ? '' : est.resumen);
       if (ctl.signal.aborted) out(dim('\n[cortado]')); else out();
       if (t) hist.push({ role: 'assistant', content: t }); else hist.pop();
     } catch (e) {
       hist.pop();
       out();
-      err(e.message);
+      if (ctl && ctl.signal.aborted) out(dim('[cortado]')); else err(e.message);
     } finally { ctl = null; ocupado = false; }
   }
   async function bombear() {
@@ -479,12 +696,14 @@ function ayuda() {
     ['zenai "pregunta"', 'respuesta rápida'],
     ['zenai -m qwen2.5:7b', 'elegir modelo'],
     ['zenai modelos', 'listar instalados'],
+    ['zenai modelos --catalogo [--sin-censura] [--tipo T]', 'catálogo con «cabe / justo / no cabe» según tu RAM'],
     ['zenai bajar <modelo>', 'descargar'],
     ['zenai borrar <modelo>', 'borrar'],
     ['zenai entrenar', 'asistente para crear modelo personalizado (zen-…)'],
     ['zenai entrenar --datos x.jsonl --base M --nombre N', 'crear desde un JSONL {"user","assistant"}'],
     ['zenai lora adaptador.gguf --base M --nombre N', 'importar un LoRA entrenado fuera'],
     ['zenai ahorro on|off', 'modo ahorro (menos CPU y batería)'],
+    ['zenai memoria q8|q4|f16', 'RAM del contexto: equilibrado, máximo contexto, máxima calidad'],
     ['zenai encender | apagar', 'motor (Ollama)'],
     ['zenai --host http://IP:11434', 'conectarse a otro equipo (o "host" en config.json)'],
   ].forEach(([a, b]) => out(h(a, b)));
@@ -512,7 +731,8 @@ async function main() {
   }
 
   switch (cmd) {
-    case 'modelos': return cmdModelos(cfg);
+    case 'modelos': return f.catalogo ? cmdCatalogo(cfg, f, resto) : cmdModelos(cfg);
+    case 'memoria': return cmdMemoria(cfg, resto[0]);
     case 'bajar': return cmdBajar(resto[0]);
     case 'borrar': return cmdBorrar(resto[0]);
     case 'entrenar': return cmdEntrenar(cfg, f);

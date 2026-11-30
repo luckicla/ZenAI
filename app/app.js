@@ -20,10 +20,10 @@ const LOGOS = [['loto', 'Loto'], ['loto-pixel', 'Loto pixel'], ['enso', 'Ensō']
 const COLAB = 'https://github.com/luckicla/ZenAI/tree/main/training';
 const IS_MAC = api.platform === 'darwin';
 const sc = k => (IS_MAC ? '⌘' : 'Ctrl ') + k;
-let CFG = {}, UI = {}, chats = [], cur = null, models = [], engine = { state: 'starting' }, streaming = null, eco = true, view = 'chat', edit = null;
+let CFG = {}, UI = {}, chats = [], cur = null, models = [], engine = { state: 'starting' }, streaming = null, eco = true, view = 'chat', edit = null, PLAN = null, CAT = null;
 const handlers = new Map();
 
-document.documentElement.dataset.os = IS_MAC ? 'mac' : api.platform === 'win32' ? 'win' : 'other';
+document.documentElement.dataset.os = IS_MAC ? 'mac' : api.platform === 'win32' ? 'win' : api.platform === 'linux' ? 'linux' : 'other';
 if (!IS_MAC && api.platform !== 'win32') document.documentElement.classList.add('solid');
 $$('[data-kbd]').forEach(e => { e.textContent = sc(e.dataset.kbd); });
 
@@ -54,7 +54,26 @@ async function saveUI(patch) {
   window.ZTheme.apply(UI, eco);
 }
 async function saveCfg(patch) { CFG = (await call('cfg:set', patch)) || { ...CFG, ...patch }; eco = !!CFG.ahorro; window.ZTheme.apply(UI, eco); return CFG; }
-const opts = () => ({ ...(eco ? { num_thread: 2, num_ctx: 2048 } : { num_thread: 4, num_ctx: 4096 }), temperature: +CFG.temp });
+// num_ctx sale del plan de memoria (RAM del equipo y modelo); en Ahorro el tope es 8192 y 2 hilos
+const opts = () => ({ num_thread: eco ? 2 : 4, num_ctx: (PLAN && PLAN.num_ctx) || (eco ? 2048 : 4096), temperature: +CFG.temp });
+const ctxLabel = n => (n >= 1024 ? Math.round(n / 1024) + 'k' : String(n));
+let planTok = 0;
+async function refreshPlan() {
+  const tok = ++planTok, m = $('#model').value; let p = null;
+  if (m) { try { p = await call('mem:plan', m); } catch {} }
+  if (tok === planTok) { PLAN = p; syncCtxChip(); const o = $('#s-mem-o'); if (o) o.innerHTML = memNote(); }
+  return p;
+}
+function syncCtxChip() {
+  const c = $('#ctx-chip'), p = PLAN; if (!c) return;
+  c.hidden = !p || !$('#model').value; if (c.hidden) return;
+  c.querySelector('span').textContent = 'Contexto ' + ctxLabel(p.num_ctx);
+  const kb = p.kvBytesToken ? Math.round(p.kvBytesToken / 1024) + ' KB' : null;
+  c.title = ['Contexto de ' + p.num_ctx.toLocaleString('es') + ' tokens' + (p.ctx_max ? ' (el modelo admite hasta ' + p.ctx_max.toLocaleString('es') + ')' : ''),
+    p.remoto ? 'Equipo remoto: no conozco su RAM, uso un contexto prudente.' : 'RAM del equipo: ' + p.ramTotal + ' GB' + (p.modeloGB ? ' · modelo: ' + p.modeloGB + ' GB' : '') + (kb ? ' · caché de ' + kb + '/token (' + p.kv + ')' : ''),
+    p.ahorro && p.ctx_ram && p.ctx_ram > 8192 ? 'El modo Ahorro lo limita a 8k; sin él cabrían ' + ctxLabel(p.ctx_ram) + '.' : '',
+    !p.motorPropio && !p.remoto ? 'El motor no lo arrancó ZenAI: cuento con caché f16 por seguridad.' : ''].filter(Boolean).join('\n');
+}
 const pct = el => ((el.value - el.min) / (el.max - el.min) * 100) + '%';
 const syncRanges = root => (root || document).querySelectorAll('input[type=range]').forEach(r => r.style.setProperty('--p', pct(r)));
 document.addEventListener('input', e => { if (e.target.type === 'range') e.target.style.setProperty('--p', pct(e.target)); });
@@ -111,7 +130,7 @@ function tab(t) {
   $$('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + t));
   $$('.nav').forEach(n => { const on = n.dataset.tab === t; n.classList.toggle('on', on); on ? n.setAttribute('aria-current', 'page') : n.removeAttribute('aria-current'); });
   setTitle();
-  if (t === 'models') refreshModels();
+  if (t === 'models') { refreshModels(); loadCatalog(); }
   if (t === 'settings') renderSettings();
 }
 $('#nav').onclick = e => { const b = e.target.closest('.nav'); if (b) tab(b.dataset.tab); };
@@ -137,14 +156,14 @@ function showEngine(e) {
   const was = !$('#welcome').hidden;
   $('#welcome').hidden = e.state !== 'missing' || !UI.onboarded;
   if (!was && !$('#welcome').hidden) $('#inst-go').focus();
-  if (e.state === 'ready' || e.state === 'remote') refreshModels();
+  if (e.state === 'ready' || e.state === 'remote') { refreshModels(); if (!CAT) loadCatalog(); }
 }
 api.on('engine', showEngine);
 $('#inst-go').onclick = async () => {
   $('#inst-go').disabled = true; $('#inst-bar').hidden = false;
   const r = await call('install:ollama');
   $('#inst-go').disabled = false;
-  if (r.manual) $('#inst-msg').textContent = 'Se abrió ollama.com/download. Instálalo y pulsa «reintentar».';
+  if (r.manual) $('#inst-msg').textContent = r.msg || 'Se abrió ollama.com/download. Instálalo y pulsa «reintentar».';
 };
 $('#inst-retry').onclick = () => call('engine:start');
 api.on('install', d => {
@@ -169,46 +188,131 @@ function fillSelects() {
   }
   syncModelChip();
 }
-function syncModelChip() { $('#model-name').textContent = $('#model').value || 'Sin modelo'; }
+function syncModelChip() { $('#model-name').textContent = $('#model').value || 'Sin modelo'; refreshPlan(); }
 function useModel(name) {
   const sel = $('#model'); if (![...sel.options].some(o => o.value === name)) return;
   sel.value = name; saveCfg({ modelo: name }); syncModelChip(); renderModels();
 }
+// ---------- catálogo de modelos ----------
+const TIPOS = { chat: 'Chat', codigo: 'Código', vision: 'Visión', razonamiento: 'Razonamiento', herramientas: 'Herramientas', embeddings: 'Embeddings' };
+const catF = { q: '', tipo: '', unc: false }, catSel = {};
+const FIT_T = { cabe: 'Cabe', justo: 'Justo', nocabe: 'No cabe' }, FIT_R = { cabe: 0, justo: 1, nocabe: 2 };
+const ORIGEN = { vivo: 'al día', 'caché': 'copia guardada', copia: 'copia incluida', ninguno: 'lista básica' };
+let pulling = null;                               // { tag, cat, pct, text }
+const initialModel = () => (CAT && CAT.modelo_inicial) || 'llama3.2:3b';
+const fallbackCat = () => ({ origen: 'ninguno', modelos: SUGG.map(([tag, d]) => ({ id: tag, nombre: tag, tipos: ['chat'], sin_censura: /sin censura/.test(d), desc: d, variantes: [{ tag, params: '', ram_gb: 0 }] })) });
+async function loadCatalog(force) {
+  let c = null; try { c = await call('catalog:get', !!force); } catch {}
+  CAT = c && c.modelos && c.modelos.length ? c : { ...fallbackCat(), ram: c && c.ram, modelo_inicial: c && c.modelo_inicial };
+  renderModels(); if (!streaming && !(cur && cur.msgs.length)) renderChat();
+}
+const instName = tag => { const m = models.find(x => x.name === tag || x.name === tag + ':latest' || x.name.replace(/:latest$/, '') === tag); return m ? m.name : null; };
+const catOf = name => CAT && CAT.modelos.find(m => m.variantes.some(v => v.tag === name || v.tag + ':latest' === name));
+const vsorted = m => m.variantes.slice().sort((a, b) => (a.ram_gb || a.disco_gb || 0) - (b.ram_gb || b.disco_gb || 0));
+function ramUtil() { const r = CAT && CAT.ram; return r ? Math.max(r.total * 0.8, r.disp || 0) - 1.5 : 0; }   // GB útiles para un modelo
+function fit(ramGb) {                             // Cabe / Justo / No cabe según la RAM del equipo
+  if (!CAT || !CAT.ram || !(ramGb > 0)) return null;
+  const u = ramUtil(); return ramGb <= u * 0.75 ? 'cabe' : ramGb <= u ? 'justo' : 'nocabe';
+}
+function selVar(m) {
+  const vs = vsorted(m), v = vs.find(x => x.tag === catSel[m.id]); if (v) return v;
+  const ok = vs.filter(x => fit(x.ram_gb) === 'cabe'); return ok.length ? ok[ok.length - 1] : vs[0];
+}
+function catSorted(list) {                        // «prioridad» (mayor primero) o, si no hay: sin censura y luego portátil; el ajuste lo desactiva
+  const first = CFG.sinCensuraPrimero !== false, rec = m => (m.recomendado_portatil ? 1 : 0);
+  const pri = m => (typeof m.prioridad === 'number' ? m.prioridad : (m.sin_censura ? 2 : 0) + rec(m));
+  const fr = m => { const f = fit(vsorted(m)[0].ram_gb); return f ? FIT_R[f] : 1; };
+  return list.slice().sort((a, b) => (first ? pri(b) - pri(a) : rec(b) - rec(a)) || fr(a) - fr(b) || a.nombre.localeCompare(b.nombre));
+}
+function catFiltered() {
+  const toks = norm(catF.q).split(/\s+/).filter(Boolean);
+  return catSorted(CAT.modelos.filter(m => (!catF.tipo || (m.tipos || []).includes(catF.tipo)) && (!catF.unc || m.sin_censura) &&
+    toks.every(t => norm([m.nombre, m.id, m.autor, m.desc, (m.tipos || []).join(' '), m.sin_censura ? 'sin censura' : '', m.variantes.map(v => v.tag).join(' ')].join(' ')).includes(t))));
+}
+function catCard(m) {
+  const vs = vsorted(m), v = selVar(m), f = fit(v.ram_gb), inst = instName(v.tag), active = inst && inst === ($('#model').value || CFG.modelo);
+  const chips = vs.map(x => { const fx = fit(x.ram_gb), on = x.tag === v.tag; return '<button class="vchip' + (on ? ' on' : '') + '" type="button" role="radio" aria-checked="' + on + '" data-mid="' + esc(m.id) + '" data-vt="' + esc(x.tag) + '" title="' + esc(x.tag + (fx ? ' · ' + FIT_T[fx] : '')) + '">' + (fx ? '<i class="fdot ' + fx + '"></i>' : '') + esc(x.params || x.tag) + (instName(x.tag) ? ic('check', 'ok') : '') + '</button>'; }).join('');
+  const info = [v.disco_gb ? v.disco_gb + ' GB en disco' : '', v.ram_gb ? '~' + v.ram_gb + ' GB de RAM' : '', v.ctx_max ? 'contexto hasta ' + ctxLabel(v.ctx_max) : ''].filter(Boolean).join(' · ');
+  const mine = pulling && pulling.tag === v.tag;
+  const act = inst ? '<span class="tag mutd">Instalado</span>' + (active ? '<span class="tag">En uso</span>' : '<button class="btn sm" data-use="' + esc(inst) + '" type="button">Usar</button>')
+    : mine ? '<button class="btn sm" data-cstop type="button">Parar</button>'
+    : '<button class="btn sm pri" data-cpull="' + esc(v.tag) + '" data-mid="' + esc(m.id) + '" type="button"' + (pullId ? ' disabled' : '') + '>' + ic('download') + 'Bajar</button>';
+  const meta = [m.autor, m.espanol ? 'español ' + m.espanol : '', m.licencia].filter(Boolean).map(esc).join(' · ');
+  return '<div class="mrow"><div class="mtop"><b>' + esc(m.nombre) + '</b>' + (m.sin_censura ? '<span class="tag unc">' + ic('alert') + 'Sin censura</span>' : '') +
+    (m.recomendado_portatil ? '<span class="tag">Para portátil</span>' : '') + (m.tipos || []).map(t => '<span class="tag mutd">' + esc(TIPOS[t] || t) + '</span>').join('') + '</div>' +
+    (m.desc ? '<p class="mdesc">' + esc(m.desc) + '</p>' : '') + (meta ? '<p class="mmeta">' + meta + '</p>' : '') +
+    (m.sin_censura && m.nota_censura ? '<p class="mnote">' + esc(m.nota_censura) + '</p>' : '') +
+    '<div class="vrow" role="radiogroup" aria-label="Variantes de ' + esc(m.nombre) + '">' + chips + '</div>' +
+    '<div class="mact"><div class="minfo">' + esc(info) + (f ? ' <span class="fit ' + f + '" title="' + esc('Tu equipo: ' + CAT.ram.total + ' GB de RAM, unos ' + ramUtil().toFixed(1) + ' GB útiles para el modelo') + '"><i class="fdot ' + f + '"></i>' + FIT_T[f] + '</span>' : '') + '</div><div class="sc">' + act + '</div></div>' +
+    (mine ? '<div class="cprog" data-tag="' + esc(v.tag) + '"><div class="bar"><i style="width:' + pulling.pct + '%"></i></div><small>' + esc(pulling.text) + '</small></div>' : '') + '</div>';
+}
+function renderCatalog() {
+  if (!CAT) { $('#cat-list').innerHTML = '<div class="srow"><span class="mut">Cargando catálogo…</span></div>'; return; }
+  const tipos = Object.keys(TIPOS).filter(t => CAT.modelos.some(m => (m.tipos || []).includes(t)));
+  $('#cat-fil').innerHTML = [['', 'Todos']].concat(tipos.map(t => [t, TIPOS[t]])).map(([t, l]) => '<button class="chip" type="button" data-tipo="' + t + '" aria-pressed="' + (catF.tipo === t) + '"><span>' + l + '</span></button>').join('') +
+    (CAT.modelos.some(m => m.sin_censura) ? '<button class="chip unc" id="cat-unc" type="button" aria-pressed="' + catF.unc + '">' + ic('alert') + '<span>Sin censura</span></button>' : '');
+  $('#cat-meta').textContent = (CAT.ram ? 'Tu equipo: ' + CAT.ram.total + ' GB de RAM · ' : '') + 'catálogo' + (CAT.actualizado ? ' del ' + CAT.actualizado : '') + ' (' + (ORIGEN[CAT.origen] || CAT.origen) + ')';
+  const l = catFiltered();
+  $('#cat-list').innerHTML = l.length ? l.map(catCard).join('') : '<div class="srow"><span class="mut">Ningún modelo coincide con la búsqueda.</span></div>';
+}
 function renderModels() {
   const active = $('#model').value || CFG.modelo;
-  $('#inst-list').innerHTML = models.length ? models.map(m =>
-    '<div class="srow"><div class="sl"><b>' + esc(m.name) + (m.name === active ? '<span class="tag">En uso</span>' : '') + '</b><small>' + fmtGB(m.size) + '</small></div><div class="sc">' +
-    (m.name === active ? '' : '<button class="btn sm" data-use="' + esc(m.name) + '" type="button">Usar</button>') +
-    '<button class="btn sm ghost danger" data-del="' + esc(m.name) + '" type="button">Borrar</button></div></div>').join('')
-    : '<div class="srow"><span class="mut">Aún no hay modelos. Baja uno de los sugeridos.</span></div>';
-  $('#sugg-list').innerHTML = SUGG.map(([n, d]) =>
-    '<div class="srow"><div class="sl"><b>' + n + '</b><small>' + d + '</small></div><div class="sc">' +
-    (models.some(m => m.name === n) ? '<span class="tag mutd">Instalado</span>' : '<button class="btn sm" data-pull="' + n + '" type="button">Bajar</button>') + '</div></div>').join('');
+  $('#inst-list').innerHTML = models.length ? models.map(m => {
+    const c = catOf(m.name);
+    return '<div class="srow"><div class="sl"><b>' + esc(m.name) + (m.name === active ? '<span class="tag">En uso</span>' : '') + (c && c.sin_censura ? '<span class="tag unc">' + ic('alert') + 'Sin censura</span>' : '') + '</b><small>' + fmtGB(m.size) + '</small></div><div class="sc">' +
+      (m.name === active ? '' : '<button class="btn sm" data-use="' + esc(m.name) + '" type="button">Usar</button>') +
+      '<button class="btn sm ghost danger" data-del="' + esc(m.name) + '" type="button">Borrar</button></div></div>';
+  }).join('') : '<div class="srow"><span class="mut">Aún no hay modelos. Baja uno del catálogo.</span></div>';
+  renderCatalog();
 }
+function refocus(match) { const el = $$('#p-models button').find(match); if (el) el.focus(); }
 $('#p-models').onclick = async e => {
-  const d = e.target.closest('[data-del]'), p = e.target.closest('[data-pull]'), u = e.target.closest('[data-use]');
+  const t = e.target, d = t.closest('[data-del]'), u = t.closest('[data-use]'), vt = t.closest('[data-vt]'), cp = t.closest('[data-cpull]'), tp = t.closest('[data-tipo]');
   if (u) useModel(u.dataset.use);
   if (d && confirm('¿Borrar ' + d.dataset.del + '?')) {
     try { await call('ollama', '/api/delete', { model: d.dataset.del }, 'DELETE'); toast('Borrado'); } catch (er) { toast(er.message); }
     refreshModels();
   }
-  if (p) pull(p.dataset.pull);
+  if (vt) { catSel[vt.dataset.mid] = vt.dataset.vt; renderCatalog(); refocus(b => b.dataset.vt === vt.dataset.vt && b.dataset.mid === vt.dataset.mid); }
+  if (tp) { catF.tipo = tp.dataset.tipo; renderCatalog(); refocus(b => b.dataset.tipo === tp.dataset.tipo); }
+  if (t.closest('#cat-unc')) { catF.unc = !catF.unc; renderCatalog(); $('#cat-unc').focus(); }
+  if (t.closest('[data-cstop]') && pullId && pullId !== 'x') call('abort', pullId);
+  if (cp) {
+    const m = CAT && CAT.modelos.find(x => x.id === cp.dataset.mid);
+    if (m && m.sin_censura && !UI.uncAck) { saveUI({ uncAck: true }); toast('No rechaza peticiones: tú decides cómo usarlo.', 7000); }   // aviso informativo, solo la primera vez
+    pull(cp.dataset.cpull, true);
+  }
 };
-$('#reload-models').onclick = refreshModels;
+$('#cat-q').oninput = e => { catF.q = e.target.value; renderCatalog(); };
+$('#reload-models').onclick = () => { refreshModels(); loadCatalog(true); };
 let pullId = null;
-async function pull(name) {
+function paintPull() {                            // progreso en la tarjeta del catálogo
+  if (!pulling) return;
+  $$('.cprog').forEach(e => { if (e.dataset.tag === pulling.tag) { e.querySelector('i').style.width = pulling.pct + '%'; e.querySelector('small').textContent = pulling.text; } });
+}
+async function pull(name, viaCat) {
   name = (name || '').trim(); if (!name || pullId) return;
   const box = $('#pull-status'), bar = box.querySelector('i'), txt = box.querySelector('small');
-  box.hidden = false; bar.style.width = '0'; txt.textContent = 'Preparando ' + name + '…';
-  $('#pull-stop').hidden = false; $('#pull-go').disabled = true; pullId = 'x';
+  const upd = (pct, text) => { pulling.pct = pct; pulling.text = text; bar.style.width = pct + '%'; txt.textContent = text; paintPull(); };
+  const cm = catOf(name); if (cm && cm.variantes.some(v => v.tag === name)) catSel[cm.id] = name;
+  pulling = { tag: name, cat: !!viaCat, pct: 0, text: '' };
+  box.hidden = !!viaCat; $('#pull-stop').hidden = !!viaCat; $('#pull-go').disabled = true; pullId = 'x';
+  upd(0, 'Preparando ' + name + '…'); renderCatalog();
   pullId = await startStream('/api/pull', { model: name, stream: true }, d => {
     for (const it of d.items) {
-      if (it.total && it.completed != null) { bar.style.width = (it.completed / it.total * 100).toFixed(1) + '%'; txt.textContent = name + ' · ' + (it.completed / it.total * 100).toFixed(0) + '% · ' + fmtGB(it.completed) + ' de ' + fmtGB(it.total); }
-      else if (it.status) txt.textContent = name + ' · ' + it.status;
+      if (it.total && it.completed != null) { const p = +(it.completed / it.total * 100).toFixed(1); upd(p, name + ' · ' + p.toFixed(0) + '% · ' + fmtGB(it.completed) + ' de ' + fmtGB(it.total)); }
+      else if (it.status) upd(pulling.pct, name + ' · ' + it.status);
     }
     if (d.done) {
       pullId = null; $('#pull-stop').hidden = true; $('#pull-go').disabled = false;
-      if (d.error) txt.textContent = 'Error: ' + d.error; else if (d.aborted) txt.textContent = 'Parado'; else { toast(name + ' listo'); refreshModels(); }
+      const fin = pulling; pulling = null;
+      if (d.error) { txt.textContent = 'Error: ' + d.error; if (fin.cat) toast('No se pudo bajar: ' + d.error, 5000); box.hidden = !!fin.cat && !d.error; }
+      else if (d.aborted) txt.textContent = 'Parado';
+      else {
+        toast(name + ' listo');
+        refreshModels().then(() => { if (!models.some(m => m.name === CFG.modelo)) { const n = instName(name); if (n) useModel(n); } });
+      }
+      renderCatalog();
     }
   }) || null;
 }
@@ -279,18 +383,21 @@ function renderChat() {
   if (empty) {
     const none = !models.length && (engine.state === 'ready' || engine.state === 'remote');
     box.innerHTML = '<div class="hero"><img src="' + logoSrc() + '" data-logo width="46" height="46" alt="">' + (none
-      ? '<h1 class="greet">Aún no tienes ningún modelo</h1><p class="sub">Baja uno para empezar. Todo se queda en tu equipo.</p><button class="btn pri" id="first-model" type="button">Bajar llama3.2:3b</button>'
+      ? '<h1 class="greet">Aún no tienes ningún modelo</h1><p class="sub">Baja uno para empezar. Todo se queda en tu equipo.</p><button class="btn pri" id="first-model" type="button">Bajar ' + esc(initialModel()) + '</button>'
       : '<h1 class="greet">' + greet() + '</h1><p class="sub">' + (IS_MAC ? 'Tu IA. En tu Mac. Sin nube.' : 'Tu IA. En tu ordenador. Sin nube.') + '</p><div class="ideas">' +
         IDEAS.map(([l, t]) => '<button class="idea" type="button" data-p="' + esc(t) + '"><small>' + l + '</small><span>' + esc(t) + '</span></button>').join('') + '</div>') + '</div>';
     return;
   }
   cur.msgs.forEach((m, i) => { const el = msgEl(m); if (edit && edit.chat === cur && i >= edit.i) el.classList.add('dim'); box.appendChild(el); });
+  paintCompact();
   const sc2 = $('#msgs'); sc2.scrollTop = sc2.scrollHeight;
 }
 $('#msgs').onclick = e => {
   const idea = e.target.closest('.idea');
   if (idea) { const inp = $('#inp'); inp.value = idea.dataset.p; autosize(); send(); return; }
-  if (e.target.closest('#first-model')) { tab('models'); pull('llama3.2:3b'); return; }
+  if (e.target.closest('#first-model')) { tab('models'); pull(initialModel(), !!catOf(initialModel())); return; }
+  const cb = e.target.closest('.cmp-b');
+  if (cb) { const p = cb.nextElementSibling, o = p.hidden; p.hidden = !o; cb.setAttribute('aria-expanded', String(o)); return; }
   const m = e.target.closest('[data-cpm]');
   if (m) { call('copy', m.closest('.msg')._m.content); m.innerHTML = ic('check'); m.style.color = 'var(--acc)'; setTimeout(() => { m.innerHTML = ic('copy'); m.style.color = ''; }, 1200); return; }
   const b = e.target.closest('.cp'); if (!b) return;
@@ -318,15 +425,62 @@ function editLast() {
   return false;
 }
 $('#edit-x').onclick = () => { cancelEdit(); $('#inp').focus(); };
+// ---------- contexto largo: compactación automática ----------
+const COMPACT_KEEP = 6;                           // mensajes recientes que se conservan completos
+const estTok = n => Math.ceil(n / 3.5);           // tokens aproximados a partir de caracteres
+function stopStream() { if (!streaming) return; streaming.cancelled = true; call('abort', streaming.id); }
+// una respuesta corta y sin mostrar (para el resumen); mismas opciones de contexto que el chat para no recargar el modelo
+function chatOnce(model, messages, s) {
+  return new Promise(res => {
+    let t = '';
+    startStream('/api/chat', { model, messages, stream: true, keep_alive: eco ? '1m' : '5m', options: { ...opts(), temperature: 0.2 } }, d => {
+      for (const it of d.items) if (it.message && it.message.content) t += it.message.content;
+      if (d.done) res(d.error || d.aborted ? null : t.trim());
+    }).then(id => { if (id) { s.id = id; if (s.cancelled) call('abort', id); } });
+  });
+}
+const clipMsg = c => (c.length > 3000 ? c.slice(0, 2000) + ' […] ' + c.slice(-800) : c);
+async function compactIfNeeded(chat, model, s, body) {
+  const num = (PLAN && PLAN.num_ctx) || (eco ? 2048 : 4096), start = chat.sumUpTo || 0, hist = chat.msgs.slice(start, -1);
+  const chars = hist.reduce((n, m) => n + m.content.length, 0) + (chat.summary || '').length + (CFG.sistema || '').length;
+  if (estTok(chars) <= num * 0.75 || hist.length <= COMPACT_KEEP + 1) return null;
+  const older = hist.slice(0, hist.length - COMPACT_KEEP);
+  body.innerHTML = '<span class="mut">Compactando la conversación…</span>';
+  const lines = older.map(m => (m.role === 'user' ? 'Usuario: ' : 'Asistente: ') + clipMsg(m.content));
+  const budget = Math.floor(num * 0.5 * 3.5), chunks = []; let cur2 = [], n = 0;
+  for (const l of lines) { if (n + l.length > budget && cur2.length) { chunks.push(cur2); cur2 = []; n = 0; } cur2.push(l); n += l.length; }
+  if (cur2.length) chunks.push(cur2);
+  const SYS = 'Resumes conversaciones para que otra IA pueda continuarlas. Escribe en español un resumen fiel y compacto (máximo 200 palabras, en viñetas o frases cortas): datos y cifras concretos, decisiones, preferencias del usuario, nombres, código o comandos clave y lo que quedó pendiente. No saludes ni añadas nada que no esté en la conversación.';
+  let sum = chat.summary || '';
+  for (const ch of chunks.slice(0, 8)) {
+    if (s.cancelled) return null;
+    const r = await chatOnce(model, [{ role: 'system', content: SYS }, { role: 'user', content: (sum ? 'Resumen anterior:\n' + sum + '\n\n' : '') + 'Mensajes a incorporar:\n' + ch.join('\n\n') + '\n\nEscribe el resumen actualizado.' }], s);
+    if (s.cancelled) return null;
+    if (!r) return hist.slice(-10);               // no se pudo resumir: se envía solo lo reciente
+    sum = r;
+  }
+  chat.summary = sum; chat.sumUpTo = start + older.length; chat.compactadas = (chat.compactadas || 0) + 1;
+  paintCompact(); persist();
+  return null;
+}
+// marca discreta «conversación compactada» en el punto donde empieza lo que sigue vivo; al pulsarla se ve el resumen
+function paintCompact() {
+  $$('#thread .compact').forEach(e => e.remove());
+  if (!cur || !cur.summary || !cur.sumUpTo) return;
+  const d = document.createElement('div'); d.className = 'compact';
+  d.innerHTML = '<button class="cmp-b" type="button" aria-expanded="false">' + ic('layers') + '<span>conversación compactada</span></button><div class="cmp-s" hidden></div>';
+  d.querySelector('.cmp-s').textContent = 'Resumen de lo hablado: ' + cur.summary;
+  const ref = $$('#thread .msg')[cur.sumUpTo]; ref ? ref.before(d) : $('#thread').appendChild(d);
+}
 async function send() {
-  if (streaming) { call('abort', streaming.id); return; }
+  if (streaming) { stopStream(); return; }
   const inp = $('#inp'), text = inp.value.trim(), model = $('#model').value;
   if (!text) return;
   if (!model) { toast('Elige o baja un modelo primero.'); return; }
   if (engine.state !== 'ready' && engine.state !== 'remote') { toast('El motor aún no está listo.'); return; }
   if (!cur) newChat();
   const chat = cur;
-  if (edit && edit.chat === chat) chat.msgs.length = Math.min(edit.i, chat.msgs.length);
+  if (edit && edit.chat === chat) { chat.msgs.length = Math.min(edit.i, chat.msgs.length); if ((chat.sumUpTo || 0) > chat.msgs.length) { chat.summary = ''; chat.sumUpTo = 0; } }
   edit = null; $('#editbar').hidden = true;
   if (!chat.msgs.length) chat.title = text.slice(0, 40);
   chat.ts = Date.now();
@@ -336,14 +490,20 @@ async function send() {
   const el = msgEl(ai); el.classList.add('streaming'); $('#thread').appendChild(el);
   const body = el.querySelector('.body'), dots = '<span class="dots" aria-label="Pensando"><i></i><i></i><i></i></span>';
   body.innerHTML = dots; $('#msgs').scrollTop = $('#msgs').scrollHeight;
-  const hist = chat.msgs.slice(0, -1).slice(-(eco ? 10 : 20));
-  const messages = (CFG.sistema ? [{ role: 'system', content: CFG.sistema }] : []).concat(hist);
-  const s = streaming = { id: null, raf: false, chat };
+  const s = streaming = { id: 'pending', raf: false, chat, cancelled: false };
   setBusy(true); $('#tps').textContent = ''; let tps = '';
   const paint = () => {
     s.raf = false; const box = $('#msgs'), near = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     if (cur === chat) { body.innerHTML = md(ai.content) || dots; if (near) box.scrollTop = box.scrollHeight; }
   };
+  await refreshPlan();                            // num_ctx según la RAM libre y el modelo
+  let fallback = null;
+  if (!s.cancelled) { try { fallback = await compactIfNeeded(chat, model, s, body); } catch {} }
+  if (s.cancelled) { streaming = null; setBusy(false); const k = chat.msgs.indexOf(ai); if (k >= 0) chat.msgs.splice(k, 1); el.remove(); persist(); return; }
+  body.innerHTML = dots;
+  const start = chat.sumUpTo || 0, hist = fallback || chat.msgs.slice(start, -1);
+  const messages = (CFG.sistema ? [{ role: 'system', content: CFG.sistema }] : [])
+    .concat(chat.summary && start ? [{ role: 'system', content: 'Resumen de lo hablado: ' + chat.summary }] : [], hist);
   s.id = 'pending';
   const id = await startStream('/api/chat', { model, messages, stream: true, keep_alive: eco ? '1m' : '5m', options: opts() }, d => {
     for (const it of d.items) {
@@ -370,11 +530,13 @@ $('#inp').oninput = autosize;
 $('#model').onchange = e => { if (e.target.value) { saveCfg({ modelo: e.target.value }); syncModelChip(); } };
 $('#model-chip').onclick = () => palOpen('model');
 $('#eco-chip').onclick = toggleEco;
+$('#ctx-chip').onclick = () => tab('settings');
 async function toggleEco() { await saveCfg({ ahorro: !eco }); syncEco(); toast(eco ? 'Modo Ahorro activado' : 'Modo Ahorro desactivado'); }
 function syncEco() {
   const c = $('#eco-chip'); c.setAttribute('aria-pressed', String(eco)); c.querySelector('span').textContent = eco ? 'Ahorro' : 'Normal';
   c.title = eco ? 'Modo Ahorro activado: poca CPU, contexto corto y sin efectos. Pulsa para desactivar.' : 'Modo Ahorro desactivado. Pulsa para activarlo.';
   const s = $('#s-eco'); if (s) s.checked = eco;
+  refreshPlan();
 }
 
 // ---------- entrenar ----------
@@ -436,11 +598,16 @@ function toggleScheme() {
   const dark = document.documentElement.dataset.scheme === 'dark';
   saveUI({ scheme: dark ? 'light' : 'dark', al: false }); if (view === 'settings') renderSettings();
 }
+function memNote() {
+  const p = PLAN; if (!p) return 'Se aplica al reiniciar el motor; si lo arrancó ZenAI, se reinicia solo.';
+  return 'Ahora: contexto de ' + ctxLabel(p.num_ctx) + ' con ' + esc($('#model').value) + (p.kv !== (CFG.memoria || 'q8') ? ' · el motor actual usa ' + p.kv + (p.motorPropio ? ' (se reiniciará)' : ' (no lo arrancó ZenAI: reinícialo para aplicar el cambio)') : '') + '.';
+}
 function renderSettings() {
   const body = $('#set-body'), scr = $('#set-scroll'), top = scr.scrollTop, ae = document.activeElement; let fk = null;
   if (ae && body.contains(ae)) fk = ae.dataset.theme ? '[data-theme="' + ae.dataset.theme + '"]' : ae.dataset.logoId ? '[data-logo-id="' + ae.dataset.logoId + '"]' : ae.dataset.seg ? '[data-seg="' + ae.dataset.seg + '"][data-v="' + ae.dataset.v + '"]' : ae.id ? '#' + ae.id : null;
   const T = window.ZTheme.THEMES, u = { ...window.ZTheme.DEFAULT_UI, ...UI }, schemeNow = document.documentElement.dataset.scheme;
-  const seg = (k, label, o) => '<div class="seg" role="radiogroup" aria-label="' + label + '">' + o.map(([v, l]) => '<button type="button" role="radio" aria-checked="' + (String(u[k]) === v) + '" data-seg="' + k + '" data-v="' + v + '"' + (String(u[k]) === v ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</div>';
+  const cv = k => String(k === 'memoria' ? (CFG.memoria || 'q8') : u[k]);
+  const seg = (k, label, o, w) => '<div class="seg' + (w ? ' wide' : '') + '" role="radiogroup" aria-label="' + label + '">' + o.map(([v, l]) => '<button type="button" role="radio" aria-checked="' + (cv(k) === v) + '" data-seg="' + k + '" data-v="' + v + '"' + (cv(k) === v ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</div>';
   const rng = (k, min, max, unit, label) => '<input type="range" data-rng="' + k + '" min="' + min + '" max="' + max + '" value="' + u[k] + '" aria-label="' + label + '"><output class="mono">' + u[k] + unit + '</output>';
   const row = (l, d, c, cls) => '<div class="srow' + (cls || '') + '"><div class="sl"><b>' + l + '</b>' + (d ? '<small>' + d + '</small>' : '') + '</div><div class="sc' + (cls === ' wide' ? '' : '') + '">' + c + '</div></div>';
   const tgl = (id, on, label, extra) => '<label class="tgl"><input type="checkbox" role="switch" id="' + id + '" aria-label="' + label + '"' + (extra || '') + (on ? ' checked' : '') + '><i></i></label>';
@@ -461,13 +628,17 @@ function renderSettings() {
     row('Esquinas', null, seg('corners', 'Esquinas', [['round', 'Redondas'], ['pixel', 'Pixel']])) +
     row('Fuente pixel en títulos', 'Un toque retro, opcional', tgl('s-pixel', !!u.pixel, 'Fuente pixel en títulos')) + '</div>' +
     '<h3 class="gt">Modelo y consumo</h3><div class="group">' +
-    row('Modo Ahorro', 'Poca CPU, contexto corto y sin efectos', tgl('s-eco', !!CFG.ahorro, 'Modo Ahorro')) +
+    row('Modo Ahorro', 'Poca CPU, contexto de hasta 8k y sin efectos', tgl('s-eco', !!CFG.ahorro, 'Modo Ahorro')) +
+    '<div class="srow stack"><div class="sl"><b>Memoria</b><small>Cuánta RAM gasta el contexto de la conversación. Equilibrado la reduce a la mitad sin apenas perder calidad; Máximo contexto cabe cuatro veces más texto.</small></div>' +
+    seg('memoria', 'Memoria', [['q8', 'Equilibrado (q8)'], ['q4', 'Máximo contexto (q4)'], ['f16', 'Máxima calidad (f16)']], true) +
+    '<small class="mut" id="s-mem-o">' + memNote() + '</small></div>' +
+    row('Priorizar modelos sin censura', 'En Modelos salen primero los que no rechazan peticiones', tgl('s-unc', CFG.sinCensuraPrimero !== false, 'Priorizar modelos sin censura')) +
     '<div class="srow stack"><div class="sl"><b>Instrucciones fijas</b><small>Se envían al inicio de cada chat</small></div><textarea class="in" id="s-sys" rows="3" aria-label="Instrucciones fijas" placeholder="Responde siempre en español, claro y breve.">' + esc(CFG.sistema || '') + '</textarea></div>' +
     row('Temperatura', 'Baja: más preciso. Alta: más creativo', '<input type="range" id="s-temp" min="0" max="1.5" step="0.1" value="' + (CFG.temp ?? 0.7) + '" aria-label="Temperatura"><output class="mono" id="s-temp-o">' + (CFG.temp ?? 0.7) + '</output>') +
     row('Host de Ollama', 'Déjalo vacío para usar este equipo', '<input class="in" id="s-host" value="' + esc(CFG.host || '') + '" spellcheck="false" placeholder="http://127.0.0.1:11434" aria-label="Host de Ollama"><button class="btn sm" id="s-host-ok" type="button">Aplicar</button>', ' wide') + '</div>' +
     '<h3 class="gt">Terminal y versión</h3><div class="group">' +
     row('Comando <span class="mono">zenai</span>', '<span id="s-cli-o">Úsalo desde cualquier terminal</span>', '<button class="btn sm" id="s-cli" type="button">Instalar comando de terminal</button>') +
-    row('ZenAI <span id="s-ver" class="mono"></span>', '<span id="s-upd-o">Las actualizaciones nunca se instalan solas</span>', '<button class="btn sm" id="s-upd" type="button">Buscar actualizaciones</button>') + '</div>' +
+    row('ZenAI <span id="s-ver" class="mono"></span>', '<span id="s-upd-o">Se comprueban al abrir y cada 6 horas</span>', '<button class="btn sm" id="s-upd" type="button">Buscar actualizaciones</button>') + '</div>' +
     '<h3 class="gt">Atajos</h3><div class="group">' +
     key('Paleta de comandos', [sc('K')]) + key('Nuevo chat', [sc('N')]) + key('Ajustes', [sc(',')]) + key('Mostrar u ocultar barra lateral', [sc('\\')]) +
     key('Parar la respuesta', ['Esc']) + key('Editar tu último mensaje', ['↑']) + '</div>';
@@ -479,7 +650,7 @@ $('#set-body').onclick = async e => {
   const t = e.target, th = t.closest('.tcard'), sg = t.closest('[data-seg]'), lg = t.closest('[data-logo-id]');
   if (lg) { setLogo(lg.dataset.logoId); renderSettings(); }
   else if (th) { setTheme(th.dataset.theme); renderSettings(); }
-  else if (sg) { const k = sg.dataset.seg, v = sg.dataset.v; if (k === 'style') setStyle(v); else saveUI(k === 'scheme' ? { scheme: v, al: false } : { [k]: v }); renderSettings(); }
+  else if (sg) { const k = sg.dataset.seg, v = sg.dataset.v; if (k === 'memoria') { const own = PLAN && PLAN.motorPropio; await saveCfg({ memoria: v }); toast(own ? 'Memoria cambiada: reiniciando el motor…' : 'Memoria guardada. Reinicia Ollama para aplicarla: el motor actual no lo arrancó ZenAI.', 4500); } else if (k === 'style') setStyle(v); else saveUI(k === 'scheme' ? { scheme: v, al: false } : { [k]: v }); renderSettings(); }
   else if (t.id === 's-acc-r') { saveUI({ accent: '' }); renderSettings(); }
   else if (t.id === 's-host-ok') { await saveCfg({ host: $('#s-host').value.trim() || 'http://127.0.0.1:11434' }); call('engine:start'); toast('Host aplicado'); }
   else if (t.id === 's-cli') {
@@ -487,8 +658,8 @@ $('#set-body').onclick = async e => {
     $('#s-cli-o').textContent = r.error ? 'Error: ' + r.error : 'Instalado en ' + r.path + '. ' + (r.note || '');
   } else if (t.id === 's-upd') {
     $('#s-upd-o').textContent = 'Buscando…'; const r = await call('update:check');
-    $('#s-upd-o').textContent = r.error ? 'No se pudo comprobar (' + r.error + ')' : !r.latest ? 'Aún no hay versiones publicadas.' : r.nueva ? 'Hay una nueva: ' + r.latest : 'Estás al día (' + r.current + ')';
-    if (r.nueva) showUpdate(r);
+    $('#s-upd-o').textContent = updText(r);
+    if (r.nueva) showUpdate(r, true);
   }
 };
 $('#set-body').oninput = e => {
@@ -501,14 +672,68 @@ $('#set-body').onchange = e => {
   const t = e.target;
   if (t.id === 's-eco') { saveCfg({ ahorro: t.checked }).then(syncEco); }
   else if (t.id === 's-pixel') saveUI({ pixel: t.checked });
+  else if (t.id === 's-unc') saveCfg({ sinCensuraPrimero: t.checked }).then(renderCatalog);
   else if (t.id === 's-sys') saveCfg({ sistema: t.value });
   else if (t.id === 's-temp') saveCfg({ temp: +t.value });
 };
-function showUpdate(r) {
-  const b = $('#banner'); b.hidden = false;
-  b.innerHTML = '<span class="grow">Hay una versión nueva de ZenAI: <b>' + esc(r.latest) + '</b> (tienes ' + esc(r.current) + ').</span><button class="btn sm" id="ban-open" type="button">Ver descarga</button><button class="ibtn" id="ban-x" type="button" aria-label="Cerrar aviso">' + ic('x') + '</button>';
-  $('#ban-open').onclick = () => call('open', r.url); $('#ban-x').onclick = () => { b.hidden = true; };
+// Windows y Linux AppImage: se baja sola y se ofrece «Reiniciar y actualizar». Mac: se descarga el .dmg. Resto: aviso.
+let updShown = '', updQuiet = false;
+function updText(r) {
+  if (r.error) return 'No se pudo comprobar (' + r.error + ')';
+  if (!r.latest) return 'Aún no hay versiones publicadas.';
+  if (!r.nueva) return 'Estás al día (' + r.current + ')';
+  return r.listo ? 'Nueva versión lista: ' + r.latest + '. Reinicia para actualizar.' : r.modo === 'auto' ? 'Hay una nueva (' + r.latest + '): descargando en segundo plano…' : 'Hay una nueva: ' + r.latest;
 }
+function banner(msg, btn, onbtn, bar) {
+  const b = $('#banner'); b.hidden = false;
+  b.innerHTML = '<span class="grow" id="ban-t">' + msg + '</span>' + (bar != null ? '<div class="bar"><i style="width:' + bar + '%"></i></div>' : '') +
+    (btn ? '<button class="btn sm" id="ban-go" type="button">' + btn + '</button>' : '') + '<button class="ibtn" id="ban-x" type="button" aria-label="Cerrar aviso">' + ic('x') + '</button>';
+  if (btn) $('#ban-go').onclick = onbtn;
+  $('#ban-x').onclick = () => { b.hidden = true; updQuiet = true; };
+}
+function showUpdate(r, manual) {
+  const key = r.latest + (r.listo ? ':listo' : '');
+  if (!manual && updShown === key) return;       // no repetir el aviso en cada comprobación
+  updShown = key; updQuiet = false;
+  const v = '<b>' + esc(r.latest) + '</b>';
+  if (r.listo) banner('Nueva versión lista · ' + v, 'Reiniciar y actualizar', () => call('update:install'));
+  else if (r.modo === 'auto') banner('Nueva versión ' + v + ': descargando en segundo plano…', null, null, 0);
+  else if (r.modo === 'mac' && r.descargable) banner('Hay una versión nueva de ZenAI: ' + v + ' (tienes ' + esc(r.current) + ').', 'Descargar', () => { banner('Descargando ' + v + '…', null, null, 0); call('update:download'); });
+  else banner('Hay una versión nueva de ZenAI: ' + v + ' (tienes ' + esc(r.current) + ').', 'Ver descarga', () => call('open', r.url));
+}
+api.on('update', d => {
+  if (d.phase === 'progress') {
+    if (updQuiet) return;
+    const t = $('#ban-t'), i = $('#banner .bar i'), txt = 'Descargando ' + (d.latest ? '<b>' + esc(d.latest) + '</b>' : 'la actualización') + '… ' + d.percent + '%';
+    if (t && i && !$('#banner').hidden) { t.innerHTML = txt; i.style.width = d.percent + '%'; } else banner(txt, null, null, d.percent);
+    return;
+  }
+  updQuiet = false;
+  if (d.phase === 'ready') showUpdate({ latest: d.latest, current: '', listo: true, modo: 'auto' }, true);
+  else if (d.phase === 'dmg') banner('Descargado en Descargas y abierto: <b>arrastra ZenAI a Aplicaciones</b> para actualizar.');
+  else if (d.phase === 'error') banner('No se pudo actualizar: ' + esc(d.msg));
+});
+async function checkUpd() { const r = await call('update:check'); if (r && r.nueva) showUpdate(r); }
+
+// ---------- barra de título: controles propios en Linux, overlay de Windows, semáforos en mac ----------
+(() => {
+  const root = document.documentElement, mx = $('#wc-max');
+  const setMax = m => { root.classList.toggle('max', !!m); const t = m ? 'Restaurar' : 'Maximizar'; mx.title = t; mx.setAttribute('aria-label', t); mx.innerHTML = ic(m ? 'wres' : 'wmax'); };
+  $('#wc-min').onclick = () => call('win:min'); mx.onclick = () => call('win:max'); $('#wc-x').onclick = () => call('win:close');
+  api.on('winstate', st => { setMax(st.max); root.classList.toggle('full', !!st.full); });
+  call('win:isMax').then(setMax);
+  // doble clic en la franja: maximizar (en mac y Windows lo hace el sistema)
+  if (api.platform === 'linux') $('#topbar').addEventListener('dblclick', e => { if (!e.target.closest('button')) call('win:max'); });
+  if (api.platform === 'win32') {                // los controles nativos de Windows toman el color del tema
+    let last = '', tm = 0;
+    document.addEventListener('ztheme', e => {
+      const { s1, tx, ga } = e.detail, h = n => parseInt(s1.slice(n, n + 2), 16);
+      const o = { color: 'rgba(' + h(1) + ',' + h(3) + ',' + h(5) + ',' + (Math.min(100, Math.max(30, ga || 88)) / 100).toFixed(2) + ')', symbolColor: tx };
+      if (o.color + o.symbolColor === last) return; last = o.color + o.symbolColor;
+      clearTimeout(tm); tm = setTimeout(() => call('win:overlay', o), 120);
+    });
+  }
+})();
 
 // ---------- paleta de comandos ----------
 const pal = { el: $('#palette'), in: $('#pal-in'), list: $('#pal-list'), mode: 'root', items: [], sel: 0, prev: null };
@@ -605,7 +830,7 @@ document.addEventListener('keydown', e => {
   }
   if (k === 'Escape') {
     if (!pal.el.hidden) { e.preventDefault(); palClose(); }
-    else if (streaming) { e.preventDefault(); call('abort', streaming.id); }
+    else if (streaming) { e.preventDefault(); stopStream(); }
     else if (edit) { e.preventDefault(); cancelEdit(); }
     else if (view !== 'chat') { e.preventDefault(); tab('chat'); }
   }
@@ -624,5 +849,5 @@ document.addEventListener('keydown', e => {
   requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('boot')));
   if (!UI.onboarded) { obSelect(UI.style === 'pixel' ? 'pixel' : 'normal'); $('#onboard').hidden = false; $('.scard.on').focus(); }
   showEngine(await call('engine:status'));
-  setTimeout(async () => { const r = await call('update:check'); if (r && r.nueva) showUpdate(r); }, 5000);   // una sola vez al abrir
+  setTimeout(checkUpd, 5000); setInterval(checkUpd, 6 * 3600 * 1000);   // al abrir y cada 6 h
 })();

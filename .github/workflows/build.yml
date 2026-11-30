@@ -1,5 +1,7 @@
-# Al subir un tag vX.Y.Z se crean las apps (macOS x64/arm64 y Windows) y se publican en la release,
-# junto con ZenAI-Instalador-Mac.zip (install/) y zenai-cli.zip (cli/).
+# Al subir un tag vX.Y.Z se crean las apps (macOS x64+arm64, Windows y Linux AppImage/deb) y se publican en la release,
+# junto con los instaladores (ZenAI-Instalador-Mac/Windows/Linux.zip) y zenai-cli.zip (cli/).
+# También se suben latest.yml, latest-linux.yml, latest-mac.yml y los .blockmap: los necesita electron-updater.
+# macOS se construye en UN solo job con --x64 --arm64 para que latest-mac.yml no choque entre arquitecturas.
 # Los builds solo generan archivos; un único job final crea la release y sube todo (sin carreras).
 name: build
 on:
@@ -14,9 +16,6 @@ concurrency:
 jobs:
   macos:
     runs-on: macos-latest
-    strategy:
-      matrix:
-        arch: [x64, arm64]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,15 +24,18 @@ jobs:
       - name: Instalar dependencias
         working-directory: app
         run: npm install
-      - name: Crear (macOS ${{ matrix.arch }})
+      - name: Crear (macOS x64 + arm64)
         working-directory: app
-        run: npx electron-builder --mac dmg --${{ matrix.arch }} --publish never
+        run: npx electron-builder --mac dmg --x64 --arm64 --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-${{ matrix.arch }}
-          path: app/dist/*.dmg
+          name: mac
+          path: |
+            app/dist/*.dmg
+            app/dist/*.blockmap
+            app/dist/latest*.yml
 
   windows:
     runs-on: windows-latest
@@ -53,7 +55,32 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: win-x64
-          path: app/dist/*.exe
+          path: |
+            app/dist/*.exe
+            app/dist/*.blockmap
+            app/dist/latest*.yml
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Instalar dependencias
+        working-directory: app
+        run: npm install
+      - name: Crear (Linux x64 - AppImage y deb)
+        working-directory: app
+        run: npx electron-builder --linux AppImage deb --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: |
+            app/dist/*.AppImage
+            app/dist/*.deb
+            app/dist/*.blockmap
+            app/dist/latest*.yml
 
   extras:
     runs-on: ubuntu-latest
@@ -61,11 +88,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Comprimir instalador y CLI
         run: |
-          (cd install && zip -r ../ZenAI-Instalador-Mac.zip . -x "*.bat" -x "*.ps1")
+          (cd install && zip -r ../ZenAI-Instalador-Mac.zip . -x "*.bat" -x "*.ps1" -x "*.sh")
           mkdir win-inst
           cp install/*.bat install/install-windows.ps1 install/LEEME.txt win-inst/
           cp cli/zenai.js win-inst/zenai.js
           (cd win-inst && zip -r ../ZenAI-Instalador-Windows.zip .)
+          mkdir linux-inst
+          cp install/instalar-linux.sh install/apagar-linux.sh install/LEEME.txt linux-inst/
+          cp cli/zenai.js linux-inst/zenai.js
+          chmod +x linux-inst/*.sh
+          (cd linux-inst && zip -r ../ZenAI-Instalador-Linux.zip .)
           (cd cli && zip -r ../zenai-cli.zip .)
       - uses: actions/upload-artifact@v4
         with:
@@ -73,10 +105,11 @@ jobs:
           path: |
             ZenAI-Instalador-Mac.zip
             ZenAI-Instalador-Windows.zip
+            ZenAI-Instalador-Linux.zip
             zenai-cli.zip
 
   release:
-    needs: [macos, windows, extras]
+    needs: [macos, windows, linux, extras]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:

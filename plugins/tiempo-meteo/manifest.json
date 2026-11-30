@@ -1,0 +1,23 @@
+{
+  "id": "tiempo-meteo",
+  "nombre": "El tiempo",
+  "version": "1.0.0",
+  "autor": "luckicla",
+  "icono": "🌤️",
+  "desc": "Tiempo actual y previsión de 3 días de cualquier ciudad con Open-Meteo (sin clave).",
+  "permisos": ["red:api.open-meteo.com", "red:geocoding-api.open-meteo.com"],
+  "herramientas": [
+    {
+      "name": "tiempo_ciudad",
+      "description": "Consulta el tiempo actual y la previsión de los próximos días de una ciudad. Devuelve temperatura, sensación, viento, lluvia y descripción.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ciudad": { "type": "string", "description": "Nombre de la ciudad, por ejemplo Barcelona" },
+          "dias": { "type": "number", "description": "Días de previsión, de 1 a 7. Por defecto 3." }
+        },
+        "required": ["ciudad"]
+      }
+    }
+  ]
+}

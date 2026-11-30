@@ -1,0 +1,25 @@
+{
+  "id": "calculadora",
+  "nombre": "Calculadora",
+  "version": "1.0.0",
+  "autor": "luckicla",
+  "icono": "🧮",
+  "desc": "Cálculo exacto de expresiones matemáticas, para que el modelo no se equivoque con los números.",
+  "permisos": [],
+  "herramientas": [
+    {
+      "name": "calcular",
+      "description": "Evalúa una expresión matemática y devuelve el resultado exacto. Admite + - * / % ^, paréntesis, constantes (pi, e) y funciones (sqrt, abs, sin, cos, tan, ln, log, exp, round, floor, ceil, min, max). Úsala siempre que haya que hacer cuentas.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "expresion": {
+            "type": "string",
+            "description": "Expresión a calcular, por ejemplo: (12.5 * 3 + 4) / 2 o sqrt(144) + 2^3"
+          }
+        },
+        "required": ["expresion"]
+      }
+    }
+  ]
+}

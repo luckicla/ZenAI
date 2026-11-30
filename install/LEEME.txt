@@ -24,3 +24,22 @@ WINDOWS 10/11
 5. Para apagar el motor y no gastar batería: «Apagar ZenAI (Windows).bat».
 6. Todo se queda en tu PC. No usa la nube.
 7. Si algo falla: escribe «zenai ayuda» o abre un issue en github.com/luckicla/ZenAI.
+
+LINUX (Ubuntu, Debian, Fedora, Arch...)
+---------------------------------------
+Ideal para portátiles: gasta poco con el modo Ahorro. Necesita curl y sudo.
+1. Descomprime el zip, abre una terminal en esa carpeta y ejecuta:
+      bash instalar-linux.sh
+   (si no arranca: chmod +x instalar-linux.sh apagar-linux.sh)
+2. Pedirá tu contraseña para instalar el motor (Ollama, con su script oficial), baja el modelo
+   llama3.2:3b (~2 GB) e instala el comando «zenai» en ~/.local/bin.
+3. La app ZenAI se descarga aparte desde github.com/luckicla/ZenAI/releases:
+   - .deb:      sudo apt install ./ZenAI-*-linux-amd64.deb   (queda en el menú de aplicaciones)
+   - AppImage:  chmod +x ZenAI-*-linux-x86_64.AppImage y doble clic (se actualiza sola).
+   Si ya la tienes instalada, el instalador la abre.
+4. Abre una terminal nueva y escribe: zenai   (usa Node 18+ si lo tienes; si no, la app ZenAI).
+5. Para apagar el motor y no gastar batería: bash apagar-linux.sh
+   (o «zenai apagar»; si Ollama corre como servicio, pedirá sudo para pararlo).
+6. Todo se queda en tu equipo. No usa la nube.
+7. Si algo falla: mira «journalctl -u ollama» o ~/.zenai-motor.log, o escribe «zenai ayuda».
+   Si falla el instalador de Ollama: https://ollama.com/download/linux

@@ -10,6 +10,9 @@
     "dist": "electron-builder --publish never",
     "release": "electron-builder --publish always"
   },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
   "devDependencies": {
     "electron": "^31.0.0",
     "electron-builder": "^24.13.3"
@@ -27,6 +30,7 @@
       "index.html",
       "*.css",
       "theme.js",
+      "memoria.js",
       "app.js",
       "assets/**",
       "package.json"
@@ -35,6 +39,10 @@
       {
         "from": "../cli",
         "to": "cli"
+      },
+      {
+        "from": "../catalog",
+        "to": "catalog"
       }
     ],
     "mac": {
@@ -81,11 +89,46 @@
         "releaseType": "release"
       }
     ],
-    "afterPack": "build/afterPack.js"
+    "afterPack": "build/afterPack.js",
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icons",
+      "category": "Utility",
+      "executableName": "zenai",
+      "synopsis": "IA local y privada sobre Ollama",
+      "description": "ZenAI: chat de IA local y privada, pensado para portátiles. Sin nube.",
+      "maintainer": "Lluc Puga (luckicla) <luckicla@users.noreply.github.com>",
+      "desktop": {
+        "StartupWMClass": "ZenAI",
+        "Keywords": "IA;AI;chat;ollama;LLM;"
+      }
+    },
+    "appImage": {
+      "artifactName": "ZenAI-${version}-linux-x86_64.${ext}"
+    },
+    "deb": {
+      "artifactName": "ZenAI-${version}-linux-amd64.${ext}",
+      "packageCategory": "utils"
+    }
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/luckicla/ZenAI.git"
   },
-  "_icono": "electron-builder usa build/icon.png (1024x1024) y lo convierte solo a .icns/.ico. La firma de macOS es ad-hoc (build/afterPack.js), sin certificado de Apple."
+  "_icono": "electron-builder usa build/icon.png (1024x1024) y lo convierte solo a .icns/.ico. La firma de macOS es ad-hoc (build/afterPack.js), sin certificado de Apple.",
+  "homepage": "https://github.com/luckicla/ZenAI",
+  "desktopName": "zenai.desktop"
 }
