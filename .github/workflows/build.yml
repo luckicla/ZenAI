@@ -1,0 +1,91 @@
+# Al subir un tag vX.Y.Z se crean las apps (macOS x64/arm64 y Windows) y se publican en la release,
+# junto con ZenAI-Instalador-Mac.zip (install/) y zenai-cli.zip (cli/).
+# Los builds solo generan archivos; un único job final crea la release y sube todo (sin carreras).
+name: build
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  macos:
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Instalar dependencias
+        working-directory: app
+        run: npm install
+      - name: Crear (macOS ${{ matrix.arch }})
+        working-directory: app
+        run: npx electron-builder --mac dmg --${{ matrix.arch }} --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-${{ matrix.arch }}
+          path: app/dist/*.dmg
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Instalar dependencias
+        working-directory: app
+        run: npm install
+      - name: Crear (Windows x64)
+        working-directory: app
+        run: npx electron-builder --win nsis --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win-x64
+          path: app/dist/*.exe
+
+  extras:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comprimir instalador y CLI
+        run: |
+          (cd install && zip -r ../ZenAI-Instalador-Mac.zip . -x "*.bat" -x "*.ps1")
+          mkdir win-inst
+          cp install/*.bat install/install-windows.ps1 install/LEEME.txt win-inst/
+          cp cli/zenai.js win-inst/zenai.js
+          (cd win-inst && zip -r ../ZenAI-Instalador-Windows.zip .)
+          (cd cli && zip -r ../zenai-cli.zip .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extras
+          path: |
+            ZenAI-Instalador-Mac.zip
+            ZenAI-Instalador-Windows.zip
+            zenai-cli.zip
+
+  release:
+    needs: [macos, windows, extras]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: ZenAI ${{ github.ref_name }}
+          generate_release_notes: true
+          files: out/*

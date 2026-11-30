@@ -1,0 +1,11 @@
+{
+  "name": "zenai",
+  "version": "1.0.0",
+  "description": "ZenAI: IA local y privada en tu terminal, sobre Ollama.",
+  "bin": { "zenai": "zenai.js" },
+  "files": ["zenai.js", "README.md"],
+  "engines": { "node": ">=18" },
+  "license": "MIT",
+  "author": "Lluc Puga (luckicla)",
+  "repository": { "type": "git", "url": "https://github.com/luckicla/ZenAI.git" }
+}

@@ -1,0 +1,91 @@
+{
+  "name": "zenai",
+  "version": "1.0.0",
+  "description": "ZenAI: tu IA, en tu Mac, sin nube. Chat local sobre Ollama.",
+  "main": "main.js",
+  "author": "Lluc Puga (luckicla)",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never",
+    "release": "electron-builder --publish always"
+  },
+  "devDependencies": {
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.luckicla.zenai",
+    "productName": "ZenAI",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "*.css",
+      "theme.js",
+      "app.js",
+      "assets/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../cli",
+        "to": "cli"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "identity": null,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "ZenAI-${version}-mac-${arch}.${ext}"
+    },
+    "dmg": {
+      "sign": false
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "ZenAI-${version}-win-x64.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "luckicla",
+        "repo": "ZenAI",
+        "releaseType": "release"
+      }
+    ],
+    "afterPack": "build/afterPack.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/luckicla/ZenAI.git"
+  },
+  "_icono": "electron-builder usa build/icon.png (1024x1024) y lo convierte solo a .icns/.ico. La firma de macOS es ad-hoc (build/afterPack.js), sin certificado de Apple."
+}

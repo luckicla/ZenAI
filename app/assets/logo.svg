@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="g" x1="60" y1="450" x2="452" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8b5cff"/>
+      <stop offset="1" stop-color="#7cffc4"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#0a0a0d"/>
+  <!-- ensō: círculo de pincel abierto (hueco arriba a la derecha) -->
+  <path d="M 340 96 C 420 130 462 200 452 276 C 440 372 360 444 262 442 C 160 440 76 366 72 266 C 68 176 124 108 206 82"
+        fill="none" stroke="url(#g)" stroke-width="46" stroke-linecap="round"/>
+  <!-- chispa pixelada 3x3 -->
+  <g fill="#7cffc4" transform="translate(22 42)">
+    <rect x="232" y="196" width="16" height="16"/>
+    <rect x="216" y="212" width="16" height="16"/><rect x="232" y="212" width="16" height="16"/><rect x="248" y="212" width="16" height="16"/>
+    <rect x="232" y="228" width="16" height="16"/>
+  </g>
+</svg>

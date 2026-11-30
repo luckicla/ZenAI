@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="es" data-theme="zen" data-scheme="dark" data-corners="pixel" data-font="titles">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; script-src 'self'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ZenAI</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div class="drag head"><img src="assets/logo.svg" alt="" width="26" height="26"><b class="brand">ZenAI</b></div>
+    <button id="newchat" class="btn pri" type="button">+ Nuevo chat</button>
+    <div id="chatlist" class="chatlist"></div>
+    <nav id="nav">
+      <button class="nav on" data-tab="chat" type="button">Chat</button>
+      <button class="nav" data-tab="models" type="button">Modelos</button>
+      <button class="nav" data-tab="train" type="button">Entrenar</button>
+      <button class="nav" data-tab="settings" type="button">Ajustes</button>
+    </nav>
+    <div id="engine" class="engine"><i></i><span>Motor…</span></div>
+  </aside>
+
+  <main id="main">
+    <div class="drag topbar"></div>
+    <div id="banner" class="banner" hidden></div>
+
+    <section id="p-chat" class="page on">
+      <header class="ph">
+        <h1>Chat</h1>
+        <div class="grow"></div>
+        <span id="tps" class="mut mono"></span>
+        <select id="model" class="in" title="Modelo"></select>
+      </header>
+      <div id="msgs" class="msgs"></div>
+      <form id="composer" class="composer">
+        <textarea id="inp" class="in" rows="1" placeholder="Escribe un mensaje…  (Enter envía, Shift+Enter salto de línea)"></textarea>
+        <button id="send" class="btn pri" type="submit">Enviar</button>
+      </form>
+    </section>
+
+    <section id="p-models" class="page">
+      <header class="ph"><h1>Modelos</h1><div class="grow"></div><button id="reload-models" class="btn" type="button">Actualizar</button></header>
+      <div class="scroll">
+        <h3>Instalados</h3>
+        <div id="inst-list" class="panel list"></div>
+        <h3>Bajar un modelo</h3>
+        <div class="panel row">
+          <input id="pull-name" class="in grow" placeholder="nombre:etiqueta, p. ej. qwen2.5:3b" spellcheck="false">
+          <button id="pull-go" class="btn pri" type="button">Bajar</button>
+          <button id="pull-stop" class="btn" type="button" hidden>Parar</button>
+        </div>
+        <div id="pull-status" class="pull" hidden><div class="bar"><i></i></div><small></small></div>
+        <h3>Sugeridos</h3>
+        <div id="sugg-list" class="panel list"></div>
+      </div>
+    </section>
+
+    <section id="p-train" class="page">
+      <header class="ph"><h1>Entrenar</h1><div class="grow"></div><button id="colab" class="btn" type="button">Guía fine-tuning (Colab)</button></header>
+      <div class="scroll">
+        <p class="mut note">Aquí personalizas un modelo con instrucciones y ejemplos (no es fine-tuning real). Para entrenar de verdad usa la guía de Colab y luego importa el LoRA.</p>
+        <h3>Crear modelo personalizado</h3>
+        <div class="panel form">
+          <label>Nombre<input id="t-name" class="in" placeholder="zen-tienda" spellcheck="false"></label>
+          <label>Modelo base<select id="t-base" class="in"></select></label>
+          <label class="full">Instrucciones (cómo debe comportarse)<textarea id="t-sys" class="in" rows="3" placeholder="Eres el asistente de mi tienda. Responde corto y en español."></textarea></label>
+          <label>Temperatura <output id="t-temp-o">0.7</output><input id="t-temp" type="range" min="0" max="1.5" step="0.1" value="0.7"></label>
+          <div class="full">
+            <div class="row"><b>Ejemplos</b><div class="grow"></div>
+              <button id="t-import" class="btn" type="button">Importar JSONL</button>
+              <button id="t-add" class="btn" type="button">+ Ejemplo</button></div>
+            <small class="mut">Formato JSONL: una línea por ejemplo {"user":"pregunta","assistant":"respuesta"}</small>
+            <div id="t-ex" class="examples"></div>
+          </div>
+          <div class="full row"><button id="t-create" class="btn pri" type="button">Crear modelo</button><span id="t-status" class="mut grow"></span></div>
+        </div>
+        <h3>Importar LoRA (.gguf)</h3>
+        <div class="panel form">
+          <label>Nombre<input id="l-name" class="in" placeholder="zen-lora" spellcheck="false"></label>
+          <label>Modelo base (el mismo con el que entrenaste)<select id="l-base" class="in"></select></label>
+          <div class="full row"><button id="l-pick" class="btn" type="button">Elegir adaptador…</button><span id="l-file" class="mut grow">Ningún archivo</span>
+            <button id="l-create" class="btn pri" type="button">Importar</button></div>
+          <div id="l-status" class="mut full"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="p-settings" class="page">
+      <header class="ph"><h1>Ajustes</h1></header>
+      <div class="scroll" id="set-body"></div>
+    </section>
+  </main>
+</div>
+
+<div id="welcome" class="overlay" hidden>
+  <div class="sheet panel">
+    <img src="assets/logo.svg" alt="" width="72" height="72">
+    <h1>Bienvenido a ZenAI</h1>
+    <p class="mut">Tu IA, en tu ordenador, sin nube. Falta el motor (Ollama) y puedo instalarlo por ti.</p>
+    <div id="inst-bar" class="pull" hidden><div class="bar"><i></i></div><small></small></div>
+    <div class="row center"><button id="inst-go" class="btn pri" type="button">Instalar Ollama</button><button id="inst-retry" class="btn" type="button">Ya lo tengo, reintentar</button></div>
+    <small id="inst-msg" class="mut"></small>
+  </div>
+</div>
+<div id="toasts"></div>
+<script src="theme.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

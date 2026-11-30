@@ -1,0 +1,26 @@
+ZenAI — instalador de un clic
+=============================
+
+MAC
+---
+1. Clic derecho en «Instalar ZenAI.command» > Abrir > Abrir.
+   (Solo la primera vez: macOS pide confirmación porque no es de la App Store.)
+2. Espera: instala el motor (Ollama), baja el modelo llama3.2:3b (~2 GB) e instala el comando «zenai».
+3. Si ya tienes la app ZenAI en Aplicaciones, se abre sola.
+4. Abre una terminal nueva y escribe: zenai   (necesita Node 18+: nodejs.org)
+5. Para apagar el motor y no gastar batería: «Apagar ZenAI.command».
+6. Todo se queda en tu Mac. No usa la nube.
+7. Si algo falla: mira ~/.zenai-motor.log o escribe «zenai ayuda».
+
+WINDOWS 10/11
+-------------
+1. Descomprime el zip y haz doble clic en «Instalar ZenAI (Windows).bat».
+   Windows SmartScreen puede avisar de «Windows protegió su PC» porque el archivo no está firmado:
+   pulsa «Más información» y luego «Ejecutar de todas formas».
+2. Espera: instala el motor (Ollama), baja el modelo llama3.2:3b (~2 GB) e instala el comando «zenai».
+3. Si ya tienes la app ZenAI instalada, se abre sola.
+4. Abre una terminal nueva (CMD o PowerShell) y escribe: zenai
+   (usa Node 18+ si lo tienes; si no, la app ZenAI instalada).
+5. Para apagar el motor y no gastar batería: «Apagar ZenAI (Windows).bat».
+6. Todo se queda en tu PC. No usa la nube.
+7. Si algo falla: escribe «zenai ayuda» o abre un issue en github.com/luckicla/ZenAI.

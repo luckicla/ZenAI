@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ZenAI · tu IA, en tu Mac y en Windows, sin nube</title>
+<meta name="description" content="ZenAI es una IA local y privada para Mac y Windows, también para Macs Intel viejos. App con chat, comando de terminal y modelos que entrenas tú, sobre Ollama. Gratis y de código abierto.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ZenAI · Tu IA. En tu Mac y en Windows. Sin nube.">
+<meta property="og:description" content="IA privada que corre en tu Mac o PC con Windows, sin nube y sin cuentas. App, terminal y modelos entrenables. Gratis.">
+<meta property="og:image" content="https://luckicla.github.io/ZenAI/img/logo.svg">
+<meta property="og:locale" content="es_ES">
+<meta name="theme-color" content="#0a0a0d">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Plus+Jakarta+Sans:wght@400;500;700;800&family=Space+Mono:wght@400;700&display=swap">
+<link rel="stylesheet" href="css/site.css?v=1">
+<script>document.documentElement.classList.add("js")</script>
+<script src="js/site.js" defer></script>
+</head>
+<body>
+<div class="bgfx" aria-hidden="true"></div>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="nav" id="top">
+  <a class="brand" href="#inicio" aria-label="ZenAI, inicio"><img src="img/logo.svg" alt="" width="36" height="36"><b>Zen<em>AI</em></b></a>
+  <nav aria-label="Secciones">
+    <a href="#que-es">Qué es</a>
+    <a href="#app">App</a>
+    <a href="#terminal">Terminal</a>
+    <a href="#entrenar">Entrenar</a>
+    <a href="#temas">Temas</a>
+    <a href="#faq">FAQ</a>
+  </nav>
+  <a class="btn sm mint" href="#descargar">Descargar</a>
+  <button class="burger" type="button" aria-label="Menú" aria-expanded="false" aria-controls="menu"><span></span><span></span><span></span></button>
+</header>
+<div class="menu" id="menu" hidden>
+  <a href="#que-es">Qué es</a><a href="#app">La app</a><a href="#terminal">Terminal</a><a href="#entrenar">Entrenar</a><a href="#temas">Temas</a><a href="#descargar">Descargar</a><a href="#faq">Preguntas</a>
+</div>
+
+<!-- ============ PORTADA ============ -->
+<section class="hero" id="inicio">
+  <div class="hero-tx">
+    <p class="kicker"><span class="dot"></span> Local · privada · gratis</p>
+    <h1 class="title" aria-label="ZenAI">
+      <span class="ransom" aria-hidden="true"><i>Z</i><i>E</i><i>N</i></span><span class="aisq" aria-hidden="true">AI</span>
+    </h1>
+    <p class="slogan">Tu IA. En tu ordenador. <span class="hl">Sin nube.</span></p>
+    <p class="lead">Un asistente que corre <b>dentro de tu ordenador</b>, sin cuentas, sin suscripciones y sin que nada salga de casa. Pensado también para <b>Macs Intel viejos</b>, con un modo Ahorro que cuida la batería.</p>
+    <div class="hero-dl">
+      <a class="btn big mint" href="https://github.com/luckicla/ZenAI/releases" data-download><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg><span data-download-label>Descargar ZenAI</span></a>
+      <a class="btn big ghost" href="https://github.com/luckicla/ZenAI" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-git"/></svg><span>Ver en GitHub</span></a>
+    </div>
+    <p class="mono-note pix">Mac (macOS 11+) y Windows 10/11 · MIT</p>
+  </div>
+
+  <div class="stage">
+    <div class="win glassy" id="demo-chat">
+      <div class="win-bar"><span class="lights" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="g"></i></span><span class="win-title">ZenAI · llama3.2:3b</span><span class="badge pix">Ahorro</span></div>
+      <div class="mock-app t-zen">
+        <aside class="mock-side" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></aside>
+        <div class="mock-main">
+          <div class="mock-msgs" aria-live="polite"></div>
+          <div class="mock-input" aria-hidden="true"><span>Escribe aquí…</span><i></i></div>
+        </div>
+      </div>
+    </div>
+    <span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span>
+    <span class="sticker pix" aria-hidden="true">0 nube</span>
+    <span class="stamp" aria-hidden="true">Hecho por<br>luckicla</span>
+  </div>
+</section>
+
+<!-- cinta -->
+<div class="ticker" aria-hidden="true">
+  <div class="ticker-in">
+    <span>Privada</span><span>Sin nube</span><span>Gratis</span><span>Funciona en Macs viejos</span><span>Terminal</span><span>Entrena tus modelos</span><span>Modo Ahorro</span><span>Código abierto</span>
+    <span>Privada</span><span>Sin nube</span><span>Gratis</span><span>Funciona en Macs viejos</span><span>Terminal</span><span>Entrena tus modelos</span><span>Modo Ahorro</span><span>Código abierto</span>
+  </div>
+</div>
+
+<main>
+
+<!-- ============ QUÉ ES ============ -->
+<section id="que-es" class="sec">
+  <h2 class="label reveal">Qué es ZenAI</h2>
+  <p class="intro reveal">ZenAI pone una inteligencia artificial en tu Mac o tu PC con Windows usando <b>Ollama</b> como motor. Tú escribes, el modelo responde en tu propio procesador. No hay servidor de por medio.</p>
+  <div class="feat feat4">
+    <article class="fc reveal"><span class="ic pix">01</span><h3>Privada de verdad</h3><p>Tus chats no salen de tu equipo. No hay cuenta, ni registro, ni datos que alguien guarde por ti.</p></article>
+    <article class="fc reveal"><span class="ic pix">02</span><h3>Para Macs viejos</h3><p>Pensada para equipos como un MacBook Pro de 2017 con Intel. Empieza con un modelo pequeño (llama3.2:3b) que se mueve con soltura.</p></article>
+    <article class="fc reveal"><span class="ic pix">03</span><h3>Tres piezas</h3><p>App de escritorio con chat, comando <code>zenai</code> para la terminal, y herramientas para personalizar o entrenar tus modelos.</p></article>
+    <article class="fc reveal"><span class="ic pix">04</span><h3>Gasta poco</h3><p>El modo Ahorro, activado por defecto, usa menos hilos y menos contexto y descarga el modelo cuando no lo usas.</p></article>
+  </div>
+</section>
+
+<div class="hazard" aria-hidden="true"></div>
+
+<!-- ============ APP ============ -->
+<section id="app" class="sec">
+  <h2 class="label reveal">La app</h2>
+  <p class="intro reveal">Un chat limpio que se parece a tu escritorio y no a una web. Eliges modelo, conversas y cambias el aspecto a tu gusto.</p>
+  <div class="feat">
+    <article class="fc reveal"><span class="ic">▤</span><h3>Chat con streaming</h3><p>La respuesta aparece mientras se escribe. Historial de chats guardado solo en tu equipo.</p></article>
+    <article class="fc reveal"><span class="ic">⇩</span><h3>Modelos a un clic</h3><p>Descarga y borra modelos desde la app: Llama, Qwen, Dolphin, coder… Los instalados se ven al momento.</p></article>
+    <article class="fc reveal"><span class="ic">⚡</span><h3>Modo Ahorro</h3><p>Activado de serie: 2 hilos, contexto de 2048 y solo los últimos 10 mensajes. Lo apagas cuando quieras más potencia.</p></article>
+    <article class="fc reveal"><span class="ic">✎</span><h3>Tu personalidad</h3><p>Instrucciones de sistema y temperatura a tu gusto, compartidas con la terminal.</p></article>
+    <article class="fc reveal"><span class="ic">◐</span><h3>Cinco temas</h3><p>Zen, Sakura, Bosque, Noche y Papel, con transparencia y desenfoque ajustables.</p></article>
+    <article class="fc reveal"><span class="ic">⌂</span><h3>Aviso de versión nueva</h3><p>Te avisa cuando hay actualización. No se instala sola: decides tú.</p></article>
+  </div>
+</section>
+
+<div class="hazard rev" aria-hidden="true"></div>
+
+<!-- ============ TERMINAL ============ -->
+<section id="terminal" class="sec">
+  <h2 class="label reveal">Terminal</h2>
+  <p class="intro reveal">Si prefieres el teclado, el comando <code>zenai</code> hace lo mismo que la app y comparte su configuración (<code>~/.zenai/config.json</code>).</p>
+  <div class="term-grid">
+    <div class="term reveal" id="demo-term">
+      <div class="win-bar"><span class="lights" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="g"></i></span><span class="win-title">zenai — zsh</span></div>
+      <div class="term-body" aria-live="polite"></div>
+    </div>
+    <div class="tablewrap reveal">
+      <table class="cmd">
+        <caption class="sr">Comandos de zenai</caption>
+        <thead><tr><th scope="col">Comando</th><th scope="col">Qué hace</th><th scope="col"><span class="sr">Copiar</span></th></tr></thead>
+        <tbody>
+          <tr><td><code>zenai</code></td><td>Chat interactivo con streaming</td><td><button class="copy" type="button" data-copy="zenai" aria-label="Copiar: zenai">copiar</button></td></tr>
+          <tr><td><code>zenai "pregunta"</code></td><td>Respuesta rápida</td><td><button class="copy" type="button" data-copy="zenai &quot;pregunta&quot;" aria-label="Copiar: zenai pregunta">copiar</button></td></tr>
+          <tr><td><code>zenai -m qwen2.5:7b</code></td><td>Elegir modelo</td><td><button class="copy" type="button" data-copy="zenai -m qwen2.5:7b" aria-label="Copiar: zenai -m qwen2.5:7b">copiar</button></td></tr>
+          <tr><td><code>zenai modelos</code></td><td>Listar los instalados</td><td><button class="copy" type="button" data-copy="zenai modelos" aria-label="Copiar: zenai modelos">copiar</button></td></tr>
+          <tr><td><code>zenai bajar &lt;modelo&gt;</code></td><td>Descargar un modelo</td><td><button class="copy" type="button" data-copy="zenai bajar qwen2.5:3b" aria-label="Copiar: zenai bajar qwen2.5:3b">copiar</button></td></tr>
+          <tr><td><code>zenai borrar &lt;modelo&gt;</code></td><td>Borrar un modelo</td><td><button class="copy" type="button" data-copy="zenai borrar qwen2.5:3b" aria-label="Copiar: zenai borrar qwen2.5:3b">copiar</button></td></tr>
+          <tr><td><code>zenai entrenar</code></td><td>Asistente para crear un modelo zen-…</td><td><button class="copy" type="button" data-copy="zenai entrenar" aria-label="Copiar: zenai entrenar">copiar</button></td></tr>
+          <tr><td><code>zenai entrenar --datos ejemplos.jsonl --base llama3.2:3b --nombre zen-tienda</code></td><td>Crear modelo desde tus ejemplos</td><td><button class="copy" type="button" data-copy="zenai entrenar --datos ejemplos.jsonl --base llama3.2:3b --nombre zen-tienda" aria-label="Copiar comando entrenar con datos">copiar</button></td></tr>
+          <tr><td><code>zenai lora adaptador.gguf --base llama3.2:3b --nombre zen-lora</code></td><td>Importar un LoRA</td><td><button class="copy" type="button" data-copy="zenai lora adaptador.gguf --base llama3.2:3b --nombre zen-lora" aria-label="Copiar comando lora">copiar</button></td></tr>
+          <tr><td><code>zenai ahorro on|off</code></td><td>Modo ahorro</td><td><button class="copy" type="button" data-copy="zenai ahorro on" aria-label="Copiar: zenai ahorro on">copiar</button></td></tr>
+          <tr><td><code>zenai --host http://IP:11434</code></td><td>Conectar con otro equipo</td><td><button class="copy" type="button" data-copy="zenai --host http://IP:11434" aria-label="Copiar: zenai --host">copiar</button></td></tr>
+          <tr><td><code>zenai encender</code> · <code>zenai apagar</code></td><td>Encender o apagar el motor</td><td><button class="copy" type="button" data-copy="zenai encender" aria-label="Copiar: zenai encender">copiar</button></td></tr>
+        </tbody>
+      </table>
+      <p class="fine pad">Dentro del chat: <code>/modelo</code> <code>/nuevo</code> <code>/ahorro</code> <code>/sistema</code> <code>/salir</code></p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ENTRENAR ============ -->
+<section id="entrenar" class="sec">
+  <h2 class="label reveal">Entrena tus modelos</h2>
+  <p class="intro reveal">Seamos claros: un Mac Intel sin GPU <b>no puede hacer fine-tuning de verdad</b>. Por eso ZenAI te da tres caminos, del más fácil al más serio.</p>
+  <ol class="paths">
+    <li class="path reveal"><span class="num">1</span><h3>Personalizar</h3><p>Crea un modelo propio (prefijo <code>zen-</code>) a partir de uno base, con tus instrucciones, su temperatura y ejemplos de pregunta y respuesta. No reentrena nada, pero cambia mucho cómo responde. Funciona en cualquier Mac o PC.</p><span class="tagp pix">Instantáneo</span></li>
+    <li class="path reveal"><span class="num">2</span><h3>Importar un LoRA</h3><p>Si has entrenado un adaptador fuera, ZenAI lo importa (<code>.gguf</code>) y lo une a un modelo base, desde la app o con <code>zenai lora</code>.</p><span class="tagp pix">Un minuto</span></li>
+    <li class="path reveal"><span class="num">3</span><h3>Fine-tuning en Colab</h3><p>Un cuaderno de Google Colab gratuito (Unsloth, GPU T4) entrena tu LoRA con tus datos y lo exporta en GGUF. Necesita una cuenta de Google y tarda un rato; el entrenamiento ocurre en la nube de Google, no en tu equipo.</p><span class="tagp pix">Real, con paciencia</span></li>
+  </ol>
+  <p class="fine reveal">Tus ejemplos van en un archivo JSONL, una línea por ejemplo: <code>{"user":"pregunta","assistant":"respuesta"}</code></p>
+</section>
+
+<div class="hazard" aria-hidden="true"></div>
+
+<!-- ============ TEMAS ============ -->
+<section id="temas" class="sec">
+  <h2 class="label reveal">Temas y cristal</h2>
+  <p class="intro reveal">Cinco temas y una transparencia que se nota. Prueba aquí abajo: lo que ves es la misma ventana de la app.</p>
+  <div class="theme-demo reveal" id="theme-demo">
+    <div class="td-ctl">
+      <div class="td-themes" role="group" aria-label="Tema">
+        <button type="button" data-theme="zen" class="on" aria-pressed="true"><i style="--s:#7cffc4"></i>Zen</button>
+        <button type="button" data-theme="sakura" aria-pressed="false"><i style="--s:#ff8fc0"></i>Sakura</button>
+        <button type="button" data-theme="bosque" aria-pressed="false"><i style="--s:#6fdc7a"></i>Bosque</button>
+        <button type="button" data-theme="noche" aria-pressed="false"><i style="--s:#6fa8ff"></i>Noche</button>
+        <button type="button" data-theme="papel" aria-pressed="false"><i style="--s:#ece6d6"></i>Papel</button>
+      </div>
+      <label class="td-range" for="glass-range"><span class="pix">Cristal: <b data-glass-value>65%</b></span><input type="range" id="glass-range" min="0" max="100" value="65" aria-label="Opacidad del cristal"></label>
+    </div>
+    <div class="mock-app t-zen small" aria-label="Maqueta de la app que reacciona al tema">
+      <aside class="mock-side" aria-hidden="true"><i class="on"></i><i></i><i></i></aside>
+      <div class="mock-main">
+        <div class="mock-static">
+          <p class="m me">¿Qué tema me va mejor de noche?</p>
+          <p class="m ai">Noche o Zen: cansan menos la vista.</p>
+        </div>
+        <div class="mock-input" aria-hidden="true"><span>Escribe aquí…</span><i></i></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="hazard rev" aria-hidden="true"></div>
+
+<!-- ============ DESCARGAR ============ -->
+<section id="descargar" class="sec">
+  <h2 class="label reveal">Descargar</h2>
+  <p class="intro reveal">Gratis, sin registro y de código abierto. Para Mac y Windows. Si no sabes cuál es el tuyo, el botón grande lo detecta.</p>
+  <div class="dl-box reveal">
+    <div class="dl-main">
+      <a class="btn huge mint" href="https://github.com/luckicla/ZenAI/releases" data-download><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg><span data-download-label>Descargar ZenAI</span></a>
+      <a class="btn ghost sm" href="https://github.com/luckicla/ZenAI/releases" data-download-alt hidden>Otra versión de Mac</a>
+      <p class="mono dl-ver">Versión <b id="dl-version">…</b></p>
+      <ul class="req" aria-label="Requisitos">
+        <li><b>macOS 11</b> o más nuevo (Intel o Apple Silicon)</li>
+        <li><b>Windows 10/11</b> (x64)</li>
+        <li><b>8 GB</b> de RAM mínimo, <b>16 GB</b> recomendado</li>
+      </ul>
+    </div>
+    <div class="dl-all">
+      <h3>Todos los archivos</h3>
+      <ul id="dl-list" class="dl-list"><li class="fine">Cargando versión…</li></ul>
+    </div>
+  </div>
+  <ol class="steps reveal">
+    <li><b>Un clic con el instalador.</b> En Mac, baja <code>ZenAI-Instalador-Mac.zip</code> y ejecuta «Instalar ZenAI.command». En Windows, baja <code>ZenAI-Instalador-Windows.zip</code> y ejecuta «Instalar ZenAI (Windows).bat». Pone Ollama y el comando <code>zenai</code> y baja el modelo inicial.</li>
+    <li><b>Abre ZenAI.</b> En Mac, desde Aplicaciones: la primera vez, clic derecho en la app y <i>Abrir</i>. En Windows, si SmartScreen avisa, pulsa <i>Más información</i> y <i>Ejecutar de todas formas</i>. Ocurre porque la app no está firmada con certificado de pago.</li>
+    <li><b>Escribe <code>zenai</code></b> en la terminal si quieres el chat sin ventanas. También puedes copiar el comando: <button class="copy" type="button" data-copy="zenai" aria-label="Copiar: zenai">copiar</button></li>
+  </ol>
+</section>
+
+<!-- ============ FAQ ============ -->
+<section id="faq" class="sec">
+  <h2 class="label reveal">Preguntas</h2>
+  <div class="faq">
+    <details class="reveal"><summary>¿Es gratis?</summary><p>Sí. ZenAI es gratis y de código abierto con licencia MIT. Los modelos que usa los publican sus autores y también se descargan gratis.</p></details>
+    <details class="reveal"><summary>¿Mis datos salen de mi equipo?</summary><p>No. El modelo se ejecuta en tu equipo y las conversaciones se quedan en él. Solo hay tráfico de red al descargar modelos o al consultar si hay versión nueva. Si tú lo configuras para usar otro equipo con <code>--host</code>, ahí sí viajan por tu red.</p></details>
+    <details class="reveal"><summary>¿Funciona en Windows? ¿Y en mi Mac de 2017?</summary><p>Sí a las dos. Funciona en Windows 10/11 (x64) igual que en Mac, y los Macs viejos son el caso para el que está pensada. Con un Intel i7 y 16 GB va bien con modelos de 3B. Los de 7B u 8B funcionan, pero más despacio. Con 8 GB, quédate en los pequeños.</p></details>
+    <details class="reveal"><summary>¿Y la batería?</summary><p>El modo Ahorro viene activado: menos hilos, menos contexto y el modelo se descarga de la memoria al minuto. Aun así, una IA local usa el procesador mientras responde, así que en un portátil viejo notarás consumo si chateas mucho sin enchufe.</p></details>
+    <details class="reveal"><summary>¿Hay modelos sin filtros?</summary><p>Puedes bajar los que quieras de Ollama, incluidos algunos de la familia Dolphin con menos restricciones. Los elige y los usa quien los descarga, y tú eres responsable de lo que hagas con ellos.</p></details>
+    <details class="reveal"><summary>¿Se puede entrenar de verdad?</summary><p>Con matices. En tu equipo puedes personalizar un modelo (instrucciones y ejemplos) e importar adaptadores LoRA. El entrenamiento real se hace en Google Colab con el cuaderno incluido, y luego importas el resultado.</p></details>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="foot-brand"><img src="img/logo.svg" alt="" width="40" height="40"><b>Zen<em>AI</em></b><span class="pix">Tu IA. En tu ordenador.</span></div>
+  <nav aria-label="Enlaces">
+    <a href="https://github.com/luckicla/ZenAI" rel="noopener">GitHub</a>
+    <a href="https://github.com/luckicla/ZenAI/releases" rel="noopener">Releases</a>
+    <a href="https://github.com/luckicla/ZenAI/blob/main/LICENSE" rel="noopener">Licencia MIT</a>
+    <a href="https://github.com/luckicla/ZenAI/issues" rel="noopener">Avisar de un fallo</a>
+  </nav>
+  <small>© 2026 Lluc Puga · luckicla · MIT</small>
+</footer>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M11 3h2v10l3.5-3.5L18 11l-6 6-6-6 1.5-1.5L11 13zM4 19h16v2H4z" fill="currentColor"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><path d="M9 3h2v10.2A3 3 0 1 1 9 13.2zM13 8h2a4 4 0 0 1 4 4v1.200a3 3 0 1 1-2 0V12a2 2 0 0 0-2-2h-2z" fill="currentColor"/></symbol>
+</svg>
+</body>
+</html>

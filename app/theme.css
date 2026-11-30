@@ -1,0 +1,44 @@
+/* ZenAI: cristal, temas y esquinas. Va después de app.css. */
+@font-face{font-family:"ZenPixel";src:url("assets/fonts/CompassPixel.ttf") format("truetype");font-display:block}
+:root{--glass:color-mix(in srgb,var(--s1) var(--ga),transparent);
+  --glass2:color-mix(in srgb,var(--ink) var(--ga),transparent);
+  --edge:color-mix(in srgb,var(--tx) 14%,transparent);
+  --hi:rgb(255 255 255/.06);--lo:rgb(0 0 0/.25)}
+html[data-scheme=light]{--fgrgb:23 23 28;--hi:rgb(255 255 255/.6);--lo:rgb(0 0 0/.1)}
+html[data-scheme=dark]{--fgrgb:236 230 214}
+/* ventana translúcida (mac/win): el fondo deja ver el escritorio; en Linux es sólido */
+html,body{background:transparent}
+html.solid,html.solid body{background:var(--ink)}
+body{background:var(--glass2)}
+html.solid body{background:var(--ink)}
+#side{background:color-mix(in srgb,var(--ink) calc(var(--ga) - 15%),transparent);border-right:1px solid var(--edge)}
+.panel,.msg,.toast,.sheet,.tcard,.banner{background:var(--glass)}
+.in,.code,.seg{background:color-mix(in srgb,var(--ink) calc(var(--ga) + 15%),transparent)}
+.msg.user{background:color-mix(in srgb,var(--acc) 16%,var(--glass))}
+.banner{border:1px solid var(--acc)}
+.overlay{background:color-mix(in srgb,var(--ink) 55%,transparent)}
+.overlay,.toast,.sheet{backdrop-filter:blur(var(--gb))}
+html.eco .overlay,html.eco .toast,html.eco .sheet{backdrop-filter:none}
+.in{border:2px solid var(--edge)}.in:focus{border-color:var(--acc)}
+.btn{background:var(--s3);box-shadow:inset 0 -3px 0 var(--lo),inset 0 2px 0 var(--hi)}
+.btn:hover{background:var(--s4)}
+.btn.pri{background:var(--acc);color:var(--accInk)}
+.btn.pri:hover{filter:brightness(1.08)}
+.btn:active{transform:translateY(1px)}
+.nav.on,.chat.on{background:color-mix(in srgb,var(--acc) 16%,transparent)}
+.nav:hover,.chat:hover{background:rgb(var(--fgrgb)/.07)}
+.cp:hover{color:var(--acc)}
+.seg{border:2px solid var(--edge)}
+/* tipografía pixel opcional para títulos */
+[data-font=titles] h1,[data-font=titles] .brand,[data-font=titles] h3{font-family:"ZenPixel",system-ui,sans-serif;font-weight:400;letter-spacing:.5px}
+[data-font=titles] h1{font-size:26px}[data-font=titles] .brand{font-size:22px}
+/* esquinas */
+[data-corners=pixel] *{border-radius:0!important}
+[data-corners=pixel] .panel,[data-corners=pixel] .msg,[data-corners=pixel] .toast,[data-corners=pixel] .sheet,[data-corners=pixel] .tcard,[data-corners=pixel] .banner{
+  box-shadow:-2px 0 0 0 var(--edge),2px 0 0 0 var(--edge),0 -2px 0 0 var(--edge),0 2px 0 0 var(--edge),inset 0 2px 0 var(--hi)}
+[data-corners=round] .panel,[data-corners=round] .msg,[data-corners=round] .toast,[data-corners=round] .sheet,[data-corners=round] .tcard,[data-corners=round] .banner,[data-corners=round] .code{border-radius:var(--rad)}
+[data-corners=round] .btn,[data-corners=round] .in,[data-corners=round] .nav,[data-corners=round] .chat,[data-corners=round] .seg{border-radius:calc(var(--rad)*.7)}
+[data-corners=round] .bar,[data-corners=round] .bar i{border-radius:6px}
+/* ahorro: sin transiciones ni sombras extra */
+html.eco *{transition:none!important;animation:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
