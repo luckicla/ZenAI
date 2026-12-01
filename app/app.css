@@ -157,7 +157,18 @@ html.max[data-os=linux] body{box-shadow:none}
 .cbox:focus-within{border-color:color-mix(in srgb,var(--acc) 60%,transparent);box-shadow:var(--shadow),0 0 0 3px var(--accSoft)}
 .cbox textarea{display:block;width:100%;border:0;background:none;resize:none;outline:0;font-size:15px;line-height:1.55;min-height:26px;max-height:200px;padding:0 6px 0 0}
 .cbox textarea::placeholder{color:var(--mut)}
-.crow{display:flex;align-items:center;gap:6px;margin-top:8px}
+.crow{display:flex;align-items:center;gap:6px;margin-top:8px;min-width:0}
+/* la fila de botones nunca empuja fuera el de enviar: los chips con texto largo (modelo, skill) se recortan primero */
+.crow>.chip{flex:0 0 auto;min-width:0}
+.crow>#model-chip,.crow>#skill-chip{flex:0 3 auto}
+.crow>#ctx-chip{flex:0 1 auto}
+.crow>.chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crow>.chip>.i,.crow>.chip>.ring,.crow>.chip>.em,.crow>.chip>.sx,.crow>.chip>.warm{flex:none;overflow:visible}
+.crow>.grow{flex:1 1 0;min-width:0}
+.crow>.sendbtn,.crow>.plus{flex:none}
+.cbox{container-type:inline-size}
+@container (max-width:700px){#web-chip:not([aria-pressed=true]) span,#fs-chip:not([aria-pressed=true]) span,#claude-chip:not([aria-pressed=true]) span,#eco-chip span{display:none}#web-chip:not([aria-pressed=true]),#fs-chip:not([aria-pressed=true]),#claude-chip:not([aria-pressed=true]),#eco-chip{padding:0 9px}}
+@container (max-width:520px){.crow>.chip:not(#model-chip)>span:not(.em):not(.sx):not(.warm){display:none}.crow>.chip:not(#model-chip){padding:0 9px}}
 .chip{height:28px;padding:0 10px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--fg2);background:var(--hov);max-width:240px;transition:background .15s,color .15s}
 .chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip .i{width:14px;height:14px}
