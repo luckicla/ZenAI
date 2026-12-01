@@ -2704,15 +2704,9 @@ function prepararEntorno() {
   const gpu = gpuNvidia();
   if (!gpu) { const e = new Error('No encuentro una GPU NVIDIA (nvidia-smi). Para entrenar hace falta una; sin ella usa «Solo preparar los datos» y el cuaderno de Colab.'); e.code = 'sin_gpu'; throw e; }
   info('GPU: ' + gpu + '. Preparando el entorno de entrenamiento (solo la primera vez; descarga unos 5 GB)…');
-  fs.mkdirSync(BIN_DIR, { recursive: true });
-  let uv = uvBin();
-  if (!uv) {
-    info('Instalando uv (gestor de Python) en ' + BIN_DIR + '…');
-    if (process.platform === 'win32') correr('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://astral.sh/uv/install.ps1 | iex'], 'No se pudo instalar uv.');
-    else correr('sh', ['-c', 'curl -LsSf https://astral.sh/uv/install.sh | sh'], 'No se pudo instalar uv (hace falta curl).');
-    uv = uvBin();
-    if (!uv) throw new Error('No se pudo instalar uv en ' + BIN_DIR + '.');
-  }
+  prepararUv();
+  const uv = uvBin();
+  if (!uv) throw new Error('No se pudo instalar uv en ' + BIN_DIR + '.');
   if (!fs.existsSync(venvPy())) { info('Descargando Python 3.12 (aislado, no toca el del sistema)…'); correr(uv, ['venv', PY_DIR, '--python', '3.12', '--seed'], 'No se pudo crear el entorno de Python.'); }
   info('Instalando PyTorch con CUDA y Unsloth (lo más largo de esta parte)…');
   correr(uv, ['pip', 'install', '--python', venvPy(), 'unsloth', '--torch-backend=auto'], 'No se pudo instalar Unsloth. Revisa tu conexión y que los drivers de NVIDIA estén al día, y vuelve a intentarlo.');
@@ -2870,6 +2864,155 @@ async function cmdReceta(cfg, resto, f) {
   if (esCodigo) out(`  Código que compila: ${menta(nombre)} ${compila(nombre)}/${filas.length} · ${base} ${compila(base)}/${filas.length}`);
   out('\n' + menta('✓ ') + `Listo. Úsalo con:  ${menta('zenai -m ' + nombre)}` + dim('  (y en la app aparece en la lista de modelos)'));
 }
+
+// ---------- trabajos de Entrenar: tareas largas (afinar, quitar límites, datos, evaluar, fusionar…) en un proceso aparte ----------
+// Cada sección registra sus tipos con registrarTrabajo(tipo, def):
+//   def = { titulo, seccion, gpu?: bool, validar?(o) → o (lanza Error con un mensaje claro), async correr(o, t) }
+//   t = { id, dir, F(nombre), opciones, cfg, signal, paso(nombre), progreso(0..1, texto), resultado(obj), log(texto), script(archivo) → ruta,
+//         python(script, args, { paquetes, gpu }) → corre un .py del entorno de ZenAI; el .py puede escribir líneas «##zen {json}» con {progreso, fase, texto, resultado} }
+// Todo queda en ~/.zenai/trabajos/<id>/: opciones.json, estado.json, registro.log y lo que cree el trabajo.
+const TRABAJOS = {};
+function registrarTrabajo(tipo, def) { TRABAJOS[tipo] = def; return def; }
+const TRAB_DIR = path.join(CONFIG_DIR, 'trabajos'), TRAB_ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
+const trabDir = (id) => { if (!TRAB_ID.test(String(id))) throw new Error('Trabajo no válido.'); return path.join(TRAB_DIR, id); };
+const leerJSON = (f, def) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return def; } };
+function trabEstado(id, cambio) {
+  const f = path.join(trabDir(id), 'estado.json'), e = { ...leerJSON(f, {}), ...(cambio || {}) };
+  if (cambio) { const tmp = f + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(e)); fs.renameSync(tmp, f); }
+  return e;
+}
+function trabPid(id) {
+  const pid = Number(leerJSON(path.join(trabDir(id), 'estado.json'), {}).pid) || 0;
+  if (!pid) return 0;
+  try { process.kill(pid, 0); return pid; } catch (_) { return 0; }
+}
+function trabajoLanzar(tipo, o = {}) {
+  const def = TRABAJOS[tipo]; if (!def) throw new Error('Tipo de trabajo desconocido: ' + tipo + '. Hay: ' + Object.keys(TRABAJOS).join(', '));
+  const opciones = def.validar ? def.validar({ ...o }) : { ...o };
+  const id = tipo + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), dir = trabDir(id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'opciones.json'), JSON.stringify(opciones, null, 2));
+  const titulo = typeof def.titulo === 'function' ? def.titulo(opciones) : def.titulo;
+  trabEstado(id, { id, tipo, seccion: def.seccion || '', titulo, creado: new Date().toISOString(), fase: 'Arrancando', progreso: 0 });
+  const log = fs.openSync(path.join(dir, 'registro.log'), 'a');
+  const env = { ...process.env, NO_COLOR: '1', ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) };
+  const p = spawn(process.execPath, [__filename, 'trabajo', id, '--host', HOST], { detached: true, stdio: ['ignore', log, log], env, windowsHide: true });
+  trabEstado(id, { pid: p.pid }); p.unref(); fs.closeSync(log);
+  return { id, pid: p.pid };
+}
+// entorno de Python de ZenAI con paquetes extra (con GPU NVIDIA: Unsloth; sin ella, PyTorch para CPU si el trabajo lo permite)
+function pyListo({ paquetes = [], gpu = true } = {}) {
+  if (process.env.ZENAI_PY) return process.env.ZENAI_PY;   // tu propio Python (avanzado; también lo usan las pruebas)
+  let py;
+  if (gpu || gpuNvidia()) py = prepararEntorno();
+  else {
+    if (fs.existsSync(venvPy())) py = venvPy();
+    else {
+      const uv = uvBin() || (prepararUv(), uvBin());
+      info('Preparando Python (solo la primera vez)…');
+      correr(uv, ['venv', PY_DIR, '--python', '3.12', '--seed'], 'No se pudo crear el entorno de Python.');
+      py = venvPy();
+    }
+    paquetes = ['torch', 'transformers', 'accelerate', ...paquetes];
+  }
+  const falta = paquetes.filter((p) => spawnSync(py, ['-c', 'import ' + (p.split(/[=<>\[]/)[0].replace(/-/g, '_')) ], { windowsHide: true, timeout: 120000 }).status !== 0);
+  if (falta.length) {
+    info('Instalando ' + falta.join(', ') + '…');
+    correr(uvBin() || 'uv', ['pip', 'install', '--python', py, ...falta, ...(falta.includes('torch') ? ['--torch-backend=auto'] : [])], 'No se pudo instalar ' + falta.join(', ') + '.');
+  }
+  return py;
+}
+function prepararUv() {
+  fs.mkdirSync(BIN_DIR, { recursive: true });
+  if (uvBin()) return;
+  info('Instalando uv (gestor de Python) en ' + BIN_DIR + '…');
+  if (process.platform === 'win32') correr('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://astral.sh/uv/install.ps1 | iex'], 'No se pudo instalar uv.');
+  else correr('sh', ['-c', 'curl -LsSf https://astral.sh/uv/install.sh | sh'], 'No se pudo instalar uv (hace falta curl).');
+}
+// copia un script de training/ (junto a la app o, si no, de GitHub) a la carpeta del trabajo
+async function scriptEntreno(archivo, destDir) {
+  if (!/^[a-z0-9_]+\.py$/.test(archivo)) throw new Error('Script no válido.');
+  const dest = path.join(destDir, archivo), local = path.join(__dirname, '..', 'training', archivo);
+  let txt = fs.existsSync(local) ? fs.readFileSync(local, 'utf8') : null;
+  if (!txt) { const r = await fetch('https://raw.githubusercontent.com/luckicla/ZenAI/main/training/' + archivo, { signal: AbortSignal.timeout(30000) }).catch(() => null); if (r && r.ok) txt = await r.text(); }
+  if (!txt) throw new Error('No pude obtener ' + archivo + '. Revisa la conexión.');
+  fs.writeFileSync(dest, txt); return dest;
+}
+async function trabajoCorrer(cfg, id) {
+  const dir = trabDir(id), o = leerJSON(path.join(dir, 'opciones.json'), {}), e0 = trabEstado(id), def = TRABAJOS[e0.tipo];
+  if (!def) throw new Error('Tipo de trabajo desconocido: ' + e0.tipo);
+  const ctl = new AbortController(); let hijo = null;
+  const parar = () => { ctl.abort(); if (hijo) try { hijo.kill(process.platform === 'win32' ? undefined : 'SIGINT'); } catch (_) {} };
+  process.on('SIGINT', parar); process.on('SIGTERM', parar);
+  let ultimoP = 0;
+  const t = {
+    id, dir, opciones: o, cfg, signal: ctl.signal, F: (n) => path.join(dir, n),
+    paso(nombre) { out('\n▸ ' + nombre); trabEstado(id, { fase: nombre }); },
+    progreso(p, texto) { const ahora = Date.now(); if (ahora - ultimoP < 700 && p < 1) return; ultimoP = ahora; trabEstado(id, { progreso: Math.max(0, Math.min(1, Number(p) || 0)), ...(texto ? { detalle: String(texto).slice(0, 200) } : {}) }); },
+    resultado(r) { trabEstado(id, { resultado: r }); },
+    log(x) { out(String(x)); },
+    script: (archivo) => scriptEntreno(archivo, dir),
+    python(script, args, opc = {}) {
+      const py = pyListo({ paquetes: opc.paquetes || [], gpu: opc.gpu !== false });
+      const ob = binarioOllama() || '';
+      return new Promise((ok, ko) => {
+        hijo = spawn(py, ['-u', script, ...args.map(String)], { cwd: dir, windowsHide: true, env: { ...process.env, OLLAMA_HOST: HOST, ...(ob ? { OLLAMA_BIN: ob } : {}), PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' } });
+        let resto = '';
+        const linea = (l) => {
+          const m = /^##zen (.*)$/.exec(l);
+          if (!m) return out(l);
+          try { const j = JSON.parse(m[1]); if (j.fase) t.paso(j.fase); if (j.progreso != null) t.progreso(j.progreso, j.texto); else if (j.texto) out(j.texto); if (j.resultado) t.resultado(j.resultado); } catch (_) { out(l); }
+        };
+        hijo.stdout.on('data', (d) => { const ls = (resto + d.toString('utf8')).split(/\r?\n|\r/); resto = ls.pop(); ls.forEach(linea); });
+        hijo.stderr.on('data', (d) => process.stdout.write(d));
+        hijo.on('error', ko);
+        hijo.on('close', (c) => { if (resto) linea(resto); hijo = null; if (c === 0) ok(); else ko(new Error(ctl.signal.aborted ? 'Parado.' : 'El script terminó con un error (mira el registro).')); });
+      });
+    },
+  };
+  trabEstado(id, { pid: process.pid, inicio: new Date().toISOString(), fase: 'En marcha' });
+  out('===== ' + (e0.titulo || e0.tipo) + ' · ' + new Date().toLocaleString('es-ES') + ' =====');
+  try {
+    await def.correr(o, t);
+    trabEstado(id, { fin: new Date().toISOString(), ok: true, fase: 'Terminado', progreso: 1, pid: 0 });
+    out('\n✓ Terminado');
+  } catch (e) {
+    const parado = ctl.signal.aborted;
+    trabEstado(id, { fin: new Date().toISOString(), ok: false, parado, fase: parado ? 'Parado' : 'Error', error: parado ? '' : e.message, pid: 0 });
+    out('\n' + (parado ? 'Parado.' : '✗ ' + e.message)); process.exitCode = parado ? 0 : 1;
+  }
+}
+function trabajoInfo(id, lineas = 60) {
+  const dir = trabDir(id), e = trabEstado(id);
+  let log = ''; try { const st = fs.statSync(path.join(dir, 'registro.log')), fd = fs.openSync(path.join(dir, 'registro.log'), 'r'), n = Math.min(st.size, 64 * 1024), b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, st.size - n); fs.closeSync(fd); log = b.toString('utf8'); } catch (_) {}
+  return { ...e, en_marcha: !!trabPid(id), carpeta: dir, ultimas_lineas: log.replace(/\r/g, '\n').split('\n').filter((l) => l.trim()).slice(-lineas).join('\n') };
+}
+function trabajoLista(max = 50) {
+  let ds = []; try { ds = fs.readdirSync(TRAB_DIR).filter((d) => TRAB_ID.test(d)); } catch (_) {}
+  return ds.map((d) => ({ ...trabEstado(d), en_marcha: !!trabPid(d) })).filter((e) => e.tipo).sort((a, b) => String(b.creado).localeCompare(String(a.creado))).slice(0, max)
+    .map(({ id, tipo, seccion, titulo, creado, fin, fase, progreso, detalle, ok, error, en_marcha, resultado }) => ({ id, tipo, seccion, titulo, creado, fin, fase, progreso, detalle, ok, error, en_marcha, resultado }));
+}
+function trabajoParar(id) { const pid = trabPid(id); if (!pid) return false; try { process.kill(pid, process.platform === 'win32' ? undefined : 'SIGINT'); } catch (_) {} return true; }
+function trabajoBorrar(id) { if (trabPid(id)) throw new Error('Para el trabajo antes de borrarlo.'); fs.rmSync(trabDir(id), { recursive: true, force: true }); return true; }
+
+// ===== secciones de Entrenar (cada una registra sus trabajos aquí; no muevas estas marcas) =====
+// <<trabajos:afinar
+// trabajos:afinar>>
+
+// <<trabajos:limites
+// trabajos:limites>>
+
+// <<trabajos:datos
+// trabajos:datos>>
+
+// <<trabajos:evaluar
+// trabajos:evaluar>>
+
+// <<trabajos:fusionar
+// trabajos:fusionar>>
+
+// <<trabajos:planificar
+// trabajos:planificar>>
 
 // receta en segundo plano: proceso aparte que sigue aunque se cierre quien la lanzó; registro en <dir>/registro.log
 const recetaDir = (id) => path.join(CONFIG_DIR, 'recetas', id);
@@ -3143,6 +3286,13 @@ async function main() {
     case 'receta-crear': { let o; try { o = JSON.parse(resto[0] || '{}'); } catch (_) { throw new Error('receta-crear espera un JSON.'); } return out(JSON.stringify(recetaResumen(recetaGuardar(o)))); }
     case 'receta-lista': return out(JSON.stringify(Object.values(recetasTodas()).map(recetaResumen)));
     case 'receta-borrar': { const R = recetaDe(resto[0]); if (!R || R.ejemplo) throw new Error('No se puede borrar esa receta.'); if (!f.si) throw new Error('Añade --si para confirmar.'); fs.rmSync(path.join(CONFIG_DIR, 'recetas', R.nombre), { recursive: true, force: true }); return out('{"borrada":true}'); }
+    case 'trabajo': return trabajoCorrer(cfg, resto[0]);
+    case 'trabajo-fondo': { let o; try { o = JSON.parse(resto[1] || '{}'); } catch (_) { throw new Error('trabajo-fondo <tipo> <json>: el JSON no es válido.'); } return out(JSON.stringify(trabajoLanzar(resto[0], o))); }
+    case 'trabajo-estado': return out(JSON.stringify(trabajoInfo(resto[0], Number(f.max) || 60)));
+    case 'trabajo-lista': return out(JSON.stringify(trabajoLista(Number(f.max) || 50)));
+    case 'trabajo-parar': return out(JSON.stringify({ parado: trabajoParar(resto[0]) }));
+    case 'trabajo-borrar': return out(JSON.stringify({ borrado: trabajoBorrar(resto[0]) }));
+    case 'trabajo-tipos': return out(JSON.stringify(Object.entries(TRABAJOS).map(([tipo, d]) => ({ tipo, seccion: d.seccion || '', titulo: typeof d.titulo === 'string' ? d.titulo : tipo, gpu: !!d.gpu }))));
     case 'receta-fondo': return out(JSON.stringify({ pid: recetaLanzar(resto[0], { rapido: f.rapido, pensar: f.pensar, sin_entrenar: f['sin-entrenar'], fuentes: f.fuentes && path.resolve(f.fuentes), base: f.base, profesor: f.profesor }) }));
     case 'receta-estado': return out(JSON.stringify(recetaEstado(resto[0], Number(f.max) || 60)));
     case 'receta-parar': return out(JSON.stringify({ parando: recetaParar(resto[0]) }));
@@ -3172,5 +3322,5 @@ if (require.main === module) {
     process.exit(1);
   });
 } else {
-  module.exports = { precargar, numCtx, numCtxInfo, modoMotor, memDisponibleDe, validarSkill, skillParaModelo, buscar, leerWeb, esIpPrivada, htmlATexto, parsearDDG, traducir, parseArgs, textoContexto, opcionesModo, chatStream, _setUso: (u) => { ULTIMO_USO = u; }, _setHost: (h) => { HOST = h; }, recetaEstado, servidorMCP, instalarMCPClaude, configClaudeDesktop, dsLeer, dsValidar, yoBuscar, esLectura, sqlPeligroso, parsearCSV, bdImportarCSV, abrirBD, esquemaBD, herramientasMCP, CONSTITUCION_DEF, dsPrincipios, guiaEntrenamiento, recetaNueva, recetasTodas };   // para app/test/backend.test.js
+  module.exports = { precargar, numCtx, numCtxInfo, modoMotor, memDisponibleDe, validarSkill, skillParaModelo, buscar, leerWeb, esIpPrivada, htmlATexto, parsearDDG, traducir, parseArgs, textoContexto, opcionesModo, chatStream, _setUso: (u) => { ULTIMO_USO = u; }, _setHost: (h) => { HOST = h; }, recetaEstado, servidorMCP, instalarMCPClaude, configClaudeDesktop, dsLeer, dsValidar, yoBuscar, esLectura, sqlPeligroso, parsearCSV, bdImportarCSV, abrirBD, esquemaBD, herramientasMCP, CONSTITUCION_DEF, dsPrincipios, guiaEntrenamiento, recetaNueva, recetasTodas, registrarTrabajo, trabajoLanzar, trabajoInfo, trabajoLista, trabajoParar, trabajoBorrar, trabajoCorrer, TRABAJOS, _trabDir: () => TRAB_DIR };   // para app/test/backend.test.js
 }

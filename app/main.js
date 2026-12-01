@@ -896,6 +896,7 @@ function runCli(args, timeout = 60000) {
   });
 }
 const RECETA_OK = /^[a-z0-9-]{1,40}$/;
+const TRAB_TIPO = /^[a-z0-9-]{1,40}$/, TRAB_ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const recetaFlags = o => [...(o && o.rapido ? ['--rapido'] : []), ...(o && o.pensar ? ['--pensar'] : []), ...(o && o.sinEntrenar ? ['--sin-entrenar'] : [])];
 
 const H = {
@@ -930,7 +931,13 @@ const H = {
     notify('ZenAI', o.body.slice(0, 140), () => { if (showWin() && chat) win.webContents.send('focus-chat', { id: chat }); });
     return true;
   },
-  'pick': async (_e, kind) => {
+  'pick': async (_e, kind, filtros) => {
+    if (kind === 'dir') { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] }); return r.canceled || !r.filePaths[0] ? null : { dir: r.filePaths[0], name: path.basename(r.filePaths[0]) }; }
+    if (kind === 'ruta') {                         // cualquier archivo: solo devuelve la ruta (para datasets, modelos, listas de preguntas…)
+      const ext = Array.isArray(filtros) ? filtros.filter(x => /^[a-z0-9]{1,10}$/i.test(x)).slice(0, 20) : [];
+      const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: ext.length ? [{ name: ext.join(', '), extensions: ext }] : [] });
+      return r.canceled || !r.filePaths[0] ? null : { file: r.filePaths[0], name: path.basename(r.filePaths[0]), size: fs.statSync(r.filePaths[0]).size };
+    }
     const f = kind === 'gguf' ? { name: 'Adaptador LoRA', extensions: ['gguf'] } : { name: 'Ejemplos JSONL', extensions: ['jsonl', 'json', 'txt'] };
     const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [f] });
     if (r.canceled || !r.filePaths[0]) return null;
@@ -945,6 +952,22 @@ const H = {
   'receta:iniciar': async (_e, id, o) => { if (!RECETA_OK.test(String(id))) throw new Error('Receta no válida'); await ensureEngine(); return JSON.parse(await runCli(['receta-fondo', id, ...recetaFlags(o)])); },
   'receta:estado': async (_e, id) => { if (!RECETA_OK.test(String(id))) throw new Error('Receta no válida'); return JSON.parse(await runCli(['receta-estado', id, '--max', '80'])); },
   'receta:parar': async (_e, id) => { if (!RECETA_OK.test(String(id))) throw new Error('Receta no válida'); return JSON.parse(await runCli(['receta-parar', id])); },
+  // trabajos de Entrenar (los ejecuta el comando zenai en un proceso aparte que sigue aunque cierres la app)
+  'trabajo:tipos': async () => JSON.parse(await runCli(['trabajo-tipos'])),
+  'trabajo:lanzar': async (_e, tipo, o) => { if (!TRAB_TIPO.test(String(tipo))) throw new Error('Tipo no válido'); await ensureEngine(); return JSON.parse(await runCli(['trabajo-fondo', tipo, JSON.stringify(o || {})], 120000)); },
+  'trabajo:estado': async (_e, id) => { if (!TRAB_ID.test(String(id))) throw new Error('Trabajo no válido'); return JSON.parse(await runCli(['trabajo-estado', id, '--max', '120'])); },
+  'trabajo:lista': async () => JSON.parse(await runCli(['trabajo-lista'])),
+  'trabajo:parar': async (_e, id) => { if (!TRAB_ID.test(String(id))) throw new Error('Trabajo no válido'); return JSON.parse(await runCli(['trabajo-parar', id])); },
+  'trabajo:borrar': async (_e, id) => { if (!TRAB_ID.test(String(id))) throw new Error('Trabajo no válido'); return JSON.parse(await runCli(['trabajo-borrar', id])); },
+  'trabajo:archivo': (_e, id, nombre) => {           // lee un resultado pequeño (JSON, JSONL, texto) de la carpeta del trabajo
+    if (!TRAB_ID.test(String(id)) || !/^[\w.-]{1,80}$/.test(String(nombre)) || /^\.+$/.test(String(nombre))) throw new Error('Archivo no válido');
+    const f = path.join(os.homedir(), '.zenai', 'trabajos', id, nombre);
+    if (!fs.existsSync(f)) return null; if (fs.statSync(f).size > 4 * 1024 * 1024) throw new Error('El archivo es demasiado grande para mostrarlo.');
+    return fs.readFileSync(f, 'utf8');
+  },
+  'trabajo:abrir': (_e, id) => { if (!TRAB_ID.test(String(id))) throw new Error('Trabajo no válido'); const d = path.join(os.homedir(), '.zenai', 'trabajos', id); return fs.existsSync(d) ? shell.openPath(d) : ''; },
+  'receta:crear': async (_e, o) => JSON.parse(await runCli(['receta-crear', JSON.stringify(o || {})])),
+  'receta:lista': async () => JSON.parse(await runCli(['receta-lista'])),
   'modelo:exportar': (e, nombre) => modeloExportar(e.sender, String(nombre || '')),
   'modelo:elegir': () => elegirImportar(),
   'modelo:importar': (e, id, o) => { modeloImportar(e.sender, id, o || {}).catch(err => e.sender.send('stream', { id, items: [], done: true, error: err.message })); return true; },

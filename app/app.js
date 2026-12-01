@@ -1333,19 +1333,61 @@ function recetaPintar(e) {
   if (!p.hidden) p.innerHTML = datos.map(([k, v]) => '<span>' + esc(k) + ' <b>' + v + '</b></span>').join('') + (e.entrenado ? '<span><b>Entrenado</b></span>' : '');
   l.hidden = !(e && e.ultimas_lineas);
   if (!l.hidden) { const abajo = l.scrollTop + l.clientHeight >= l.scrollHeight - 8; l.textContent = e.ultimas_lineas; if (abajo) l.scrollTop = l.scrollHeight; }
-  $('#r-status').textContent = run ? 'En marcha…' : e && e.entrenado ? 'Listo: elige zen-py en el chat.' : '';
+  $('#r-status').textContent = run ? 'En marcha…' : e && e.entrenado ? 'Listo: elige ' + recetaId() + ' en el chat.' : '';
 }
+// recetas: la de ejemplo (zen-py) y las tuyas (~/.zenai/recetas/<id>/receta.json)
+let RECETAS_L = [];
+const recetaId = () => ($('#r-id') && $('#r-id').value) || 'zen-py';
+function recetaInfo() {
+  const r = RECETAS_L.find(x => x.id === recetaId()); if (!r) return;
+  $('#r-titulo').textContent = r.titulo;
+  $('#r-desc').innerHTML = r.ejemplo ? $('#r-desc').dataset.orig || $('#r-desc').innerHTML
+    : esc('Tema: ' + r.tema + '. Modelo base ' + r.base + ', profesor ' + r.profesor + '. Documentación: ' + [r.carpeta && 'tu carpeta', r.fuentes && r.fuentes + ' páginas'].filter(Boolean).join(' y ') + '. Igual que la de ejemplo: descarga, genera ejemplos, filtra, se autocorrige, entrena en tu GPU y se compara con el original. El resultado se llama ') + '<b>' + esc(r.id) + '</b>.';
+}
+async function recetasCargar(elegir) {
+  try { RECETAS_L = await call('receta:lista'); } catch { RECETAS_L = [{ id: 'zen-py', titulo: 'ZenPy: Python y scripts de ciberseguridad', ejemplo: true }]; }
+  const s = $('#r-id'), v = elegir || s.value || 'zen-py'; if (!$('#r-desc').dataset.orig) $('#r-desc').dataset.orig = $('#r-desc').innerHTML;
+  s.innerHTML = RECETAS_L.map(r => '<option value="' + esc(r.id) + '">' + esc(r.titulo) + (r.ejemplo ? ' (ejemplo)' : '') + '</option>').join('');
+  s.value = RECETAS_L.some(r => r.id === v) ? v : 'zen-py'; recetaInfo();
+}
+async function recetaNueva() {
+  const ms = await ZT.modelos();
+  const f = ZT.form([
+    { id: 'nombre', tipo: 'texto', etiqueta: 'Nombre del modelo', placeholder: 'zen-cocina' },
+    { id: 'tipo', tipo: 'lista', etiqueta: 'Qué tiene que saber hacer', opciones: [['qa', 'Responder preguntas y redactar'], ['codigo', 'Escribir código']], def: 'qa' },
+    { id: 'tema', tipo: 'texto', etiqueta: 'Tema, en una frase', full: true, placeholder: 'recetas de cocina española casera, con cantidades y tiempos' },
+    { id: 'base', tipo: 'modelo', etiqueta: 'Modelo base (el que aprende)', def: ms.find(m => /qwen2\.5:7b|llama3\.1:8b/.test(m)) || ms[0] },
+    { id: 'profesor', tipo: 'modelo', etiqueta: 'Profesor (escribe los ejemplos)', ayuda: 'Mejor uno más grande que el base, aunque vaya lento.', def: ms.find(m => /14b|32b|20b/.test(m)) || ms[0] },
+    { id: 'carpeta', tipo: 'carpeta', etiqueta: 'Tus documentos', ayuda: 'PDF, Word, texto, Markdown, código… de aquí saca los ejemplos.' },
+    { id: 'fuentes', tipo: 'area', etiqueta: 'Páginas web (una por línea, opcional)', lineas: true, filas: 3, placeholder: 'https://…' },
+    { id: 'sistema', tipo: 'area', etiqueta: 'Cómo debe comportarse (opcional)', filas: 3, avanzado: true, placeholder: 'Eres zen-cocina, un cocinero…' },
+    { id: 'n', tipo: 'numero', etiqueta: 'Ejemplos por trozo de documento', def: 4, min: 1, max: 10, avanzado: true },
+    { id: 'trozosPorFuente', tipo: 'numero', etiqueta: 'Trozos por documento', def: 8, min: 1, max: 50, avanzado: true },
+    { id: 'preguntasConstitucion', tipo: 'numero', etiqueta: 'Preguntas de autocrítica (0 = sin autocrítica)', def: 100, min: 0, max: 1000, avanzado: true },
+  ]);
+  ZUI.sheet({ title: 'Nueva receta', node: f.el, wide: true, actions: [{ t: 'Cancelar' }, { t: 'Crear receta', pri: true, run: async (close, b) => {
+    f.error(''); b.disabled = true;
+    try { const r = await call('receta:crear', f.valores()); close(); await recetasCargar(r.id); recetaRefrescar(); toast('Receta «' + r.id + '» creada. Dale a Empezar cuando quieras.'); }
+    catch (e) { f.error(String(e.message || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')); }
+    finally { b.disabled = false; }
+    return false;
+  } }] });
+}
+$('#r-id').onchange = () => { recetaInfo(); recetaRefrescar(); };
+$('#r-nueva').onclick = () => recetaNueva().catch(e => toast(e.message));
+
 async function recetaRefrescar() {
-  try { const e = await call('receta:estado', 'zen-py'); recetaPintar(e); clearTimeout(recetaTimer); if (e.en_marcha) recetaTimer = setTimeout(recetaRefrescar, 3000); }
+  if (!RECETAS_L.length) await recetasCargar();
+  try { const e = await call('receta:estado', recetaId()); recetaPintar(e); clearTimeout(recetaTimer); if (e.en_marcha) recetaTimer = setTimeout(recetaRefrescar, 3000); }
   catch (err) { $('#r-status').textContent = err.message; }
 }
 $('#r-start').onclick = async () => {
   $('#r-start').disabled = true; $('#r-status').textContent = 'Arrancando…';
-  try { await call('receta:iniciar', 'zen-py', { rapido: $('#r-rapido').checked, pensar: $('#r-pensar').checked, sinEntrenar: $('#r-sin').checked }); setTimeout(recetaRefrescar, 800); }
+  try { await call('receta:iniciar', recetaId(), { rapido: $('#r-rapido').checked, pensar: $('#r-pensar').checked, sinEntrenar: $('#r-sin').checked }); setTimeout(recetaRefrescar, 800); }
   catch (err) { $('#r-status').textContent = err.message; }
   finally { $('#r-start').disabled = false; }
 };
-$('#r-stop').onclick = async () => { try { await call('receta:parar', 'zen-py'); $('#r-status').textContent = 'Parando tras el paso actual…'; setTimeout(recetaRefrescar, 1500); } catch (err) { $('#r-status').textContent = err.message; } };
+$('#r-stop').onclick = async () => { try { await call('receta:parar', recetaId()); $('#r-status').textContent = 'Parando tras el paso actual…'; setTimeout(recetaRefrescar, 1500); } catch (err) { $('#r-status').textContent = err.message; } };
 $('#mcp-claude').onclick = async () => {
   const b = $('#mcp-claude'); b.disabled = true;
   try { await call('mcp:claude'); $('#mcp-status').textContent = 'Hecho. Cierra y vuelve a abrir Claude Desktop.'; }
