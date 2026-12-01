@@ -83,10 +83,11 @@ Categorías válidas: `escritura`, `codigo`, `estudio`, `trabajo`, `negocio`, `c
 
 Cada skill de la tienda lleva un icono propio en `skills/iconos/<id>.svg` (el mismo nombre que el `id`). Reglas:
 
-- **SVG de 64×64** (`viewBox="0 0 64 64"`), **máximo 8 KB**.
+- **SVG** de 64×64 px de tamaño, **máximo 8 KB**.
 - **Sin scripts ni referencias externas**: nada de `<script>`, `on*`, `style`, `<foreignObject>`, `<image>`, `href` a URLs ni fuentes. Solo formas (`path`, `circle`, `rect`, `line`, `polyline`, `polygon`, `ellipse`, `g`), `defs` y degradados. La app reconstruye el SVG con una lista blanca y descarta el resto.
-- Estilo del set: fondo en squircle con degradado suave del color de la categoría y un glifo de línea blanco centrado (trazo de 2,5 a 3 px, extremos redondeados) que represente esa skill. Tiene que leerse bien a 20 px.
-- Mantén `icono` (emoji) como respaldo y añade `"icono_svg": "iconos/<id>.svg"` en el json y en el índice.
+- Estilo del set: **solo el trazo**, sin fondo ni degradados. Un glifo de línea (trazo de 3 sobre una rejilla de 64, extremos redondeados) en `#8B5CFF`, con `id="zen-linea"` en la etiqueta `<svg>`: así la app y la web lo pintan con el color del tema (violeta, menta o verde en el modo Ciberseguridad). Tiene que leerse bien a 20 px.
+- Lo más fácil es usar un glifo de la galería: `node -e "process.stdout.write(require('./app/iconos.js').linea('code'))" > skills/iconos/<id>.svg` (la lista sale con `require('./app/iconos.js').glifos()`). Copia el mismo archivo a `docs/img/iconos/<id>.svg` para la web.
+- `icono` (emoji) es opcional: solo se ve si el SVG no carga. Añade `"icono_svg": "iconos/<id>.svg"` en el json y en el índice.
 
 Las skills **propias** (editor de la app) pueden elegir un glifo de la galería con un color, o subir un PNG/SVG de hasta 64 KB (se reduce a 128 px y se guarda dentro de la skill en `icono_img`). Ese campo no se usa en la tienda.
 

@@ -27,13 +27,21 @@ const ZSK = (() => {
     if (a && a.icono_url) return a.icono_url;
     const c = ICON.get(tipo + '|' + id); return typeof c === 'string' ? c : '';
   }
-  const imgTag = u => '<img class="zic" alt="" draggable="false" src="' + E(u) + '">';
+  // iconos de línea de la tienda (id «zen-linea»): máscara pintada con el color del tema; el resto (imágenes propias), tal cual
+  const MONO = new Map();
+  const esLinea = u => {
+    if (!/^data:image\/svg\+xml;base64,/.test(u)) return false;
+    if (!MONO.has(u)) { let r = false; try { r = atob(u.slice(u.indexOf(',') + 1)).includes('id="zen-linea"'); } catch {} MONO.set(u, r); }
+    return MONO.get(u);
+  };
+  const imgTag = u => esLinea(u) ? '<span class="zic zic-m" aria-hidden="true" style="--u:url(\'' + E(u) + '\')"></span>' : '<img class="zic" alt="" draggable="false" src="' + E(u) + '">';
   // <img> si hay icono; si no, el emoji (y si la tienda tiene SVG, se pide y se cambia al llegar)
   function icoHtml(x, tipo, em) {
     tipo = tipo || 'skills'; const u = iconUrl(x, tipo), id = x && (x.id || (x.manifest && x.manifest.id)), m = x && (x.manifest || x);
     if (u) return imgTag(u);
     const k = tipo + '|' + id;
     const a = tipo === 'skills' ? idxEntry(id) : plEntry(id);
+    const pend = id && (m.icono_svg || a.icono_svg) && (!ICON.has(k) || ICON.get(k) === true);
     if (id && (m.icono_svg || a.icono_svg) && !ICON.has(k)) {
       ICON.set(k, true);
       call('icono:get', tipo, id).then(r => {
@@ -41,7 +49,9 @@ const ZSK = (() => {
         if (r) document.querySelectorAll('[data-icof="' + k + '"]').forEach(el => { el.outerHTML = imgTag(r); });
       }).catch(() => ICON.set(k, ''));
     }
-    return '<span class="zem" data-icof="' + E(k) + '">' + E((m && m.icono) || em || '✨') + '</span>';
+    if (pend) return '<span class="zem" data-icof="' + E(k) + '">' + ico(tipo === 'plugins' ? 'puzzle' : 'sparkle') + '</span>';   // mientras llega el icono: un glifo, no un emoji
+    const emoji = (m && m.icono) || '';                                   // el emoji solo si lo eligió quien hizo la skill; si no, un glifo
+    return '<span class="zem" data-icof="' + E(k) + '">' + (emoji ? E(emoji) : ico(tipo === 'plugins' ? 'puzzle' : 'sparkle')) + '</span>';
   }
 
   // ---------- skill activa por chat ----------
@@ -296,7 +306,7 @@ const ZSK = (() => {
   async function detail(id) {
     const f = await fetchSkill(id) || (S.sk.idx && (S.sk.idx.skills || []).find(s => s.id === id)); if (!f) { ZUI.toast('No pude cargar la skill.', { kind: 'err', key: 'sk-det' }); return; }
     const ins = instSet().has(id);
-    ZUI.sheet({ title: (f.icono || '✨') + '  ' + f.nombre, wide: true, html:
+    ZUI.sheet({ title: f.nombre, wide: true, html:
       '<div class="sk-tags" style="margin:2px 0 12px">' + tagsOf({ ...f, propia: ins && inst.find(s => s.id === id).propia }) + '</div>' +
       '<p>' + E(f.desc || '') + '</p>' +
       (f.sistema ? '<div class="fl" style="margin-top:14px;font-size:12.5px;font-weight:600;color:var(--mut)">Instrucciones</div><div class="pre-box">' + E(f.sistema) + '</div>' : '<p class="mut" style="margin-top:12px">Las instrucciones se descargan al instalarla.</p>') +
@@ -310,13 +320,13 @@ const ZSK = (() => {
   // ---------- editor de skill propia ----------
   const PAR = [['temperature', 'Temperatura', 0, 2, 0.1], ['top_p', 'top_p', 0, 1, 0.05], ['top_k', 'top_k', 0, 200, 1], ['repeat_penalty', 'Penalización de repetición', 0, 3, 0.05], ['num_predict', 'Máx. de tokens (num_predict)', -2, 8192, 1]];
   async function editor(id) {
-    const f = id ? await fetchSkill(id) : null, o = f || { nombre: '', icono: '✨', desc: '', categoria: '', sistema: '', parametros: {}, ejemplos: [], por_modelo: {}, sugerencias: [], variables: [] };
+    const f = id ? await fetchSkill(id) : null, o = f || { nombre: '', icono: '', desc: '', categoria: '', sistema: '', parametros: {}, ejemplos: [], por_modelo: {}, sugerencias: [], variables: [] };
     const cats = Object.keys(CATS).filter(c => c !== 'sin-censura');
     const rowV = (v) => '<div class="ed-row var3" data-r="var"><input class="in" data-k="id" placeholder="idioma" value="' + E(v.id || '') + '" aria-label="Identificador" spellcheck="false"><input class="in" data-k="nombre" placeholder="Idioma destino" value="' + E(v.nombre || '') + '" aria-label="Nombre visible"><input class="in" data-k="defecto" placeholder="inglés" value="' + E(v.defecto || '') + '" aria-label="Valor por defecto"><button class="ibtn" type="button" data-del aria-label="Quitar">' + ico('x') + '</button></div>';
     const rowE = (e) => '<div class="ed-row" data-r="ej"><textarea class="in" data-k="user" rows="2" placeholder="Lo que escribe el usuario" aria-label="Usuario">' + E(e.user || '') + '</textarea><textarea class="in" data-k="assistant" rows="2" placeholder="Cómo debe responder" aria-label="Respuesta">' + E(e.assistant || '') + '</textarea><button class="ibtn" type="button" data-del aria-label="Quitar">' + ico('x') + '</button></div>';
     const rowM = (k, v) => '<div class="ed-row mod" data-r="mod"><input class="in" data-k="k" placeholder="llama3.2" value="' + E(k || '') + '" aria-label="Prefijo del modelo" spellcheck="false"><textarea class="in" data-k="extra" rows="2" placeholder="Instrucción extra para este modelo" aria-label="Instrucción extra">' + E((v && v.sistema_extra) || '') + '</textarea><input class="in" data-k="temp" type="number" step="0.05" min="0" max="2" placeholder="temp." value="' + E(v && v.parametros && v.parametros.temperature != null ? v.parametros.temperature : '') + '" aria-label="Temperatura"><button class="ibtn" type="button" data-del aria-label="Quitar">' + ico('x') + '</button></div>';
     const html = '<div class="ed-g"><div class="fld"><span>Icono</span><button class="ed-prev" id="ed-prev" type="button" aria-label="Elegir icono de la galería" aria-expanded="false"></button></div><label class="fld"><span>Nombre</span><input class="in" id="ed-n" maxlength="80" value="' + E(o.nombre) + '" placeholder="Mi revisor de contratos" spellcheck="false"></label></div>' +
-      '<div class="ed-icon"><div class="ed-ic-act"><button class="btn sm" type="button" id="ed-ig">' + ico('sparkle') + 'Galería</button><button class="btn sm" type="button" id="ed-iu">' + ico('download') + 'Subir imagen</button><button class="btn sm ghost" type="button" id="ed-ix" hidden>Quitar imagen</button><span class="grow"></span><label class="ed-em"><span>Emoji de respaldo</span><input class="in ed-ic" id="ed-ic" maxlength="4" value="' + E(o.icono || '✨') + '" aria-label="Emoji de respaldo"></label><input type="file" id="ed-if" accept="image/png,image/svg+xml,image/jpeg,image/webp" hidden></div>' +
+      '<div class="ed-icon"><div class="ed-ic-act"><button class="btn sm" type="button" id="ed-ig">' + ico('sparkle') + 'Galería</button><button class="btn sm" type="button" id="ed-iu">' + ico('download') + 'Subir imagen</button><button class="btn sm ghost" type="button" id="ed-ix" hidden>Quitar imagen</button><span class="grow"></span><label class="ed-em"><span>Emoji de respaldo</span><input class="in ed-ic" id="ed-ic" maxlength="4" value="' + E(o.icono || '') + '" placeholder="opcional" aria-label="Emoji de respaldo"></label><input type="file" id="ed-if" accept="image/png,image/svg+xml,image/jpeg,image/webp" hidden></div>' +
       '<div class="ed-gal" id="ed-gal" hidden><div class="ed-cols" id="ed-cols" role="radiogroup" aria-label="Color"></div><div class="ed-gl" id="ed-gl" role="listbox" aria-label="Glifos"></div><small class="mut">PNG o SVG de hasta 64 KB: se reduce a 128 px. El icono se guarda dentro de la skill.</small></div></div>' +
       '<label class="fld" style="margin-top:12px"><span>Descripción corta</span><input class="in" id="ed-d" maxlength="300" value="' + E(o.desc || '') + '" placeholder="Qué hace, en una frase"></label>' +
       '<div class="fgrid" style="margin-top:12px"><label class="fld"><span>Categoría</span><select class="in" id="ed-c"><option value="">Sin categoría</option>' + cats.map(c => '<option value="' + c + '"' + (o.categoria === c ? ' selected' : '') + '>' + E(catName(c)) + '</option>').join('') + '</select></label>' +
@@ -340,7 +350,7 @@ const ZSK = (() => {
     const g = s => R.querySelector(s), st = R._ico = { img: o.icono_img || '', glifo: '', color: '', tocado: false };
     const catColor = () => (window.ZICO && ZICO.COLORES[g('#ed-c').value] ? g('#ed-c').value : 'utilidades');
     const prev = () => {
-      g('#ed-prev').innerHTML = st.img ? imgTag(st.img) : '<span class="zem">' + E(g('#ed-ic').value.trim() || '✨') + '</span>';
+      g('#ed-prev').innerHTML = st.img ? imgTag(st.img) : '<span class="zem">' + (g('#ed-ic').value.trim() ? E(g('#ed-ic').value.trim()) : ico('sparkle')) + '</span>';
       g('#ed-ix').hidden = !st.img;
     };
     const cols = () => { const c = st.color || catColor(); g('#ed-cols').innerHTML = ZICO.colores().map(k => '<button type="button" class="ed-col' + (k === c ? ' on' : '') + '" role="radio" aria-checked="' + (k === c) + '" data-col="' + k + '" title="' + E(catName(k)) + '" aria-label="' + E(catName(k)) + '" style="--a:' + ZICO.COLORES[k][0] + ';--b:' + ZICO.COLORES[k][1] + '"></button>').join(''); };
@@ -394,7 +404,7 @@ const ZSK = (() => {
     R.querySelectorAll('.bad').forEach(x => x.classList.remove('bad')); err.hidden = true;
     const nombre = g('#ed-n').value.trim(), sistema = g('#ed-s').value.trim();
     if (!nombre) return bad(g('#ed-n'), 'Ponle un nombre a la skill.'); if (!sistema) return bad(g('#ed-s'), 'Escribe las instrucciones: es lo que hace especial a la skill.');
-    const obj = { ...(id ? { id } : {}), nombre, version: o.version || '1.0.0', autor: o.autor || '', icono: g('#ed-ic').value.trim() || '✨', desc: g('#ed-d').value.trim(), categoria: g('#ed-c').value, sistema, sin_censura: g('#ed-u').checked };
+    const obj = { ...(id ? { id } : {}), nombre, version: o.version || '1.0.0', autor: o.autor || '', icono: g('#ed-ic').value.trim(), desc: g('#ed-d').value.trim(), categoria: g('#ed-c').value, sistema, sin_censura: g('#ed-u').checked };
     if (!obj.autor) delete obj.autor; if (!obj.categoria) delete obj.categoria; if (!obj.desc) delete obj.desc; if (!obj.sin_censura) delete obj.sin_censura;
     const ic2 = R._ico && R._ico.img; if (ic2) obj.icono_img = ic2;
     const par = {}; for (const [k] of PAR) { const el = g('[data-p="' + k + '"]'), v = el.value.trim(); if (v !== '') { const n = Number(v); if (!Number.isFinite(n) || n < +el.min || n > +el.max) return bad(el, '«' + k + '» debe estar entre ' + el.min + ' y ' + el.max + '.'); par[k] = n; } }
@@ -435,7 +445,7 @@ const ZSK = (() => {
     const m = x.manifest || x, id = m.id, pl = plugins.find(p => p.manifest.id === id), ins = !!pl, tools = (m.herramientas || []).map(t => typeof t === 'string' ? t : t.name);
     const act = store ? (ins ? '<span class="tag mutd">Instalado</span>' : '<button class="btn sm pri" type="button" data-plx="install" data-pid="' + E(id) + '">' + ico('download') + 'Instalar</button>')
       : '<label class="sk-sw"><span class="tgl"><input type="checkbox" role="switch" data-plx="toggle" data-pid="' + E(id) + '" aria-label="Activar ' + E(m.nombre) + '"' + (pl && pl.activo ? ' checked' : '') + '><i></i></span><span>' + (pl && pl.activo ? 'Activo' : 'Desactivado') + '</span></label>';
-    return '<div class="sk-card' + (!store && pl && pl.activo ? ' on' : '') + '" role="group" tabindex="0" data-pid="' + E(id) + '" aria-label="' + E(m.nombre) + '"><div class="sk-top"><span class="sk-ic" aria-hidden="true">' + icoHtml({ ...m, id, icono_url: x.icono_url, icono: m.icono || '🔌' }, 'plugins', '🔌') + '</span><div class="sk-name"><b>' + E(m.nombre) + '</b><small>' + E([m.autor, m.version ? 'v' + m.version : ''].filter(Boolean).join(' · ')) + '</small></div></div>' +
+    return '<div class="sk-card' + (!store && pl && pl.activo ? ' on' : '') + '" role="group" tabindex="0" data-pid="' + E(id) + '" aria-label="' + E(m.nombre) + '"><div class="sk-top"><span class="sk-ic" aria-hidden="true">' + icoHtml({ ...m, id, icono_url: x.icono_url }, 'plugins') + '</span><div class="sk-name"><b>' + E(m.nombre) + '</b><small>' + E([m.autor, m.version ? 'v' + m.version : ''].filter(Boolean).join(' · ')) + '</small></div></div>' +
       '<p class="sk-desc">' + E(m.desc || '') + '</p>' + (tools.length ? '<div class="sk-tools">' + ico('tool') + tools.map(t => '<code>' + E(t) + '</code>').join('') + '</div>' : '') + permChips(m.permisos) +
       '<div class="sk-act">' + act + '<span class="grow"></span><button class="ibtn more" type="button" data-plx="more" data-pid="' + E(id) + '" aria-label="Más acciones" aria-haspopup="menu">' + ico('dots') + '</button></div></div>';
   }
@@ -527,6 +537,6 @@ const ZSK = (() => {
     pl.addEventListener('change', e => { const b = e.target.closest('input[data-plx]'); if (b) plAction(b.dataset.plx, b.dataset.pid, b); });
     $('#skill-chip').addEventListener('click', e => { if (e.target.closest('[data-skx]')) { e.stopPropagation(); clearSkill(); return; } chipMenu(); });
   }
-  return { init, show, installedSync, iconUrl, icoHtml, cached, fetch: fetchSkill, use, resolve, syncChip, pluginTools, runTool, disableAllPlugins, menuSkill, menuPlugin, chipMenu, clearSkill, tryDrop, editor, detail, varsSheet };
+  return { init, show, installedSync, iconUrl, icoHtml, imgTag, cached, fetch: fetchSkill, use, resolve, syncChip, pluginTools, runTool, disableAllPlugins, menuSkill, menuPlugin, chipMenu, clearSkill, tryDrop, editor, detail, varsSheet };
 })();
 window.ZSK = ZSK;

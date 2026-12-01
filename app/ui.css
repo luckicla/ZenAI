@@ -489,11 +489,16 @@ html[data-style=cyber] .sh-h h2{font-family:var(--zf,var(--mono));font-size:15px
 .zic{display:block;width:100%;height:100%;object-fit:contain;border-radius:22%;pointer-events:none;-webkit-user-drag:none;user-select:none}
 .zem{line-height:1}
 .sk-ic:has(>.zic){width:44px;height:44px;background:none;border:0;padding:0;border-radius:0;filter:drop-shadow(0 3px 7px color-mix(in srgb,#000 22%,transparent))}
+.zic-m{border-radius:0;background:var(--acct);-webkit-mask:var(--u) center/contain no-repeat;mask:var(--u) center/contain no-repeat}
+.sk-ic:has(>.zic-m){width:40px;height:40px;padding:9px;background:var(--hov);border:1px solid var(--line);border-radius:12px;filter:none}
+html[data-style=cyber] .sk-ic:has(>.zic-m){border-radius:3px}
+.ed-prev:has(>.zic-m){padding:10px}
 #skill-chip .em{display:inline-grid;place-items:center;width:18px;height:18px;font-size:13px}
 .skchip b{display:inline-grid;place-items:center;width:20px;height:20px;font-size:14px}
 .skchip{padding-left:6px}
 .pi .pem{display:inline-grid;place-items:center;height:20px}
 .pi .pem:has(>.zic){width:22px}
+.pi .pem>.zic-m{width:18px;height:18px}
 .idea small .zic,.idea small .zem{width:16px;height:16px;display:inline-block;vertical-align:-3px}
 .ctxm .mic.img{width:22px;height:22px}
 .ctxm .mic.img .zic{width:22px;height:22px}

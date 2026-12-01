@@ -25,8 +25,8 @@
 <link rel="apple-touch-icon" href="img/logo.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap">
-<link rel="stylesheet" href="css/site.css?v=2">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,500..800,0..100&family=Hanken+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap">
+<link rel="stylesheet" href="css/site.css?v=3">
 <script>
 document.documentElement.classList.add('js');
 try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo=ciber/.test(location.search)) document.documentElement.dataset.mode = 'cyber'; }catch(e){}
@@ -118,7 +118,7 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
   <div class="flies" id="flies" aria-hidden="true"></div>
   <div class="wrap hero-in">
     <div class="hero-tx">
-      <p class="eyebrow" data-cy="root@zenai:~# modo ciberseguridad"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>App nativa · Mac · Windows · Linux</span></p>
+      <p class="eyebrow" data-cy="root@zenai:~# modo ciberseguridad"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>App nativa para Mac, Windows y Linux</span></p>
       <h1 class="h1">
         <span class="h1a">IA sin límites.</span>
         <span class="h1b">En tu ordenador. <em>Sin nube.</em></span>
@@ -133,9 +133,9 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
         <li><svg class="i" aria-hidden="true"><use href="#i-cloudoff"/></svg>Sin nube</li>
         <li><svg class="i" aria-hidden="true"><use href="#i-userx"/></svg>Sin cuentas</li>
         <li><svg class="i" aria-hidden="true"><use href="#i-unlock"/></svg>Sin filtros</li>
-        <li><svg class="i" aria-hidden="true"><use href="#i-git"/></svg>Código abierto · MIT</li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-git"/></svg>Código abierto (MIT)</li>
       </ul>
-      <p class="fine">Versión <b class="dl-version">…</b> · actualizaciones verificadas con sha256</p>
+      <p class="fine">Versión <b class="dl-version">…</b>. Cada actualización se comprueba con sha256 antes de instalarse.</p>
     </div>
 
     <div class="hero-art" aria-hidden="false">
@@ -177,9 +177,6 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
         </g>
         <path class="star" d="M200 70l5 15 15 5-15 5-5 15-5-15-15-5 15-5z"/>
       </svg>
-      <span class="orb o1 glass" aria-hidden="true"><svg class="i"><use href="#i-lock"/></svg>100 % local</span>
-      <span class="orb o2 glass" aria-hidden="true"><svg class="i"><use href="#i-unlock"/></svg>Sin censura</span>
-      <span class="orb o3 glass" aria-hidden="true"><svg class="i"><use href="#i-laptop"/></svg>Hecha para portátiles</span>
     </div>
   </div>
   <a class="scroll" href="#que-es" aria-label="Bajar"><span></span></a>
@@ -201,8 +198,7 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
   <div class="wrap">
     <div class="split">
       <div class="reveal">
-        <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Qué es</span></p>
-        <h2 class="h2">Una IA que es tuya. <span class="grad">De verdad.</span></h2>
+        <h2 class="h2">Una IA que es tuya. De verdad.</h2>
         <p class="p">ZenAI es una <b>app nativa</b> que ejecuta modelos de IA en tu propio ordenador. Escribes, el modelo responde con tu procesador y tu memoria. No hay servidor en medio, ni cuenta, ni nadie al otro lado.</p>
         <p class="p">Trae el chat, un <b>comando de terminal</b> (<code>zenai</code>), un catálogo con <b>119 modelos</b> (52 sin censura), <b>skills</b> y <b>plugins</b>, y herramientas para <b>personalizar y entrenar</b> tus propios modelos. Los modelos sin censura van primero.</p>
         <ul class="ticks">
@@ -212,9 +208,7 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
         </ul>
       </div>
       <figure class="shot reveal">
-        <span class="tp t1" aria-hidden="true"></span>
         <img src="img/capturas/inicio.webp" width="1180" height="760" alt="Pantalla de inicio de ZenAI con sugerencias, skills y el medidor de contexto" loading="lazy" decoding="async">
-        <span class="tp t2" aria-hidden="true"></span>
       </figure>
     </div>
   </div>
@@ -224,11 +218,10 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
 <section class="sec alt" id="sin-limites">
   <div class="wrap">
     <header class="sec-h reveal">
-      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>El mensaje</span></p>
-      <h2 class="h2">«Sin límites» significa <span class="grad">cuatro cosas</span></h2>
+      <h2 class="h2">«Sin límites» significa cuatro cosas</h2>
       <p class="p c">Sin letra pequeña. Esto es lo que quitamos y lo que no.</p>
     </header>
-    <div class="grid g4">
+    <div class="grid g4 lista">
       <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-unlock"/></svg></span><h3>Sin censura</h3><p>Priorizamos modelos a los que se les quitó el rechazo. Responden a casi todo, sin sermones ni «no puedo ayudarte con eso».</p></article>
       <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-inf"/></svg></span><h3>Sin cuotas</h3><p>Ni suscripción, ni límite de mensajes, ni «vuelve en 3 horas». Usas el modelo tanto como aguante tu equipo.</p></article>
       <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-userx"/></svg></span><h3>Sin cuentas</h3><p>No te registras, no inicias sesión, no das correo. Descargas, abres y escribes.</p></article>
@@ -248,12 +241,11 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
 <section class="sec" id="local">
   <div class="wrap">
     <header class="sec-h reveal">
-      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Por qué local</span></p>
-      <h2 class="h2">Tu IA, <span class="grad">en tu casa</span></h2>
+      <h2 class="h2">Tu IA, en tu casa</h2>
       <p class="p c">Un modelo local no depende de nadie: ni de su servidor, ni de sus normas, ni de su factura.</p>
     </header>
 
-    <div class="grid g3 reveal">
+    <div class="grid g3 lista">
       <article class="card"><h3>Tus datos no salen</h3><p>Contraseñas, facturas, código, ideas a medias. Lo que escribes se queda en tu máquina, también si no tienes internet.</p></article>
       <article class="card"><h3>Tú pones las reglas</h3><p>Eliges modelo, instrucciones, skills y plugins. Nadie cambia el comportamiento de tu IA de un día para otro.</p></article>
       <article class="card"><h3>Coste marginal cero</h3><p>Pagas la electricidad que ya pagas. Preguntar mil veces cuesta lo mismo que preguntar una.</p></article>
@@ -277,7 +269,7 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
     <header class="sec-h reveal sub">
       <h3 class="h3">¿Para quién es?</h3>
     </header>
-    <div class="grid g5">
+    <div class="grid g5 lista">
       <article class="card sm reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg></span><h3>Portátiles</h3><p>RAM justa, batería y equipos viejos. Modo Ahorro incluido.</p></article>
       <article class="card sm reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></span><h3>Curiosos</h3><p>Prueba modelos, compara respuestas y mira cómo piensan.</p></article>
       <article class="card sm reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></span><h3>Ciberseguridad</h3><p>12 skills de seguridad, modelos sin filtros y un estilo propio.</p></article>
@@ -291,8 +283,7 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
 <section class="sec alt" id="capturas">
   <div class="wrap">
     <header class="sec-h reveal">
-      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>La app</span></p>
-      <h2 class="h2">Así se ve <span class="grad">por dentro</span></h2>
+      <h2 class="h2">Así se ve por dentro</h2>
       <p class="p c">Capturas reales de la app, sin retocar.</p>
     </header>
     <div class="car reveal" id="car" role="region" aria-roledescription="carrusel" aria-label="Capturas de ZenAI">
@@ -330,8 +321,7 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
 <section class="sec" id="modelos">
   <div class="wrap">
     <header class="sec-h reveal">
-      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Catálogo</span></p>
-      <h2 class="h2">Modelos <span class="grad">sin censura</span>, primero</h2>
+      <h2 class="h2">Modelos sin censura, primero</h2>
       <p class="p c">El catálogo que usa la app, con el filtro «sin censura» activado de serie. Dime cuánta RAM tienes y te digo qué te cabe.</p>
     </header>
 
@@ -370,15 +360,12 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
   <div class="wrap">
     <div class="split rev">
       <div class="reveal">
-        <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span>Ciberseguridad</span></p>
-        <h2 class="h2">Una IA que no te pone <span class="grad">un cartel de «no»</span></h2>
+        <h2 class="h2">Una IA que no te pone un cartel de «no»</h2>
         <p class="p">Preguntar por un CVE, leer un log sospechoso o montar un laboratorio de CTF no debería chocar con un filtro pensado para otra cosa. ZenAI trae <b>12 skills de seguridad</b>, modelos sin filtros y un estilo Ciberseguridad con aspecto de terminal.</p>
         <button class="btn glass-mint" type="button" id="mode-demo"><svg class="i" aria-hidden="true"><use href="#i-term"/></svg><span id="mode-demo-t">Probar el estilo en esta web</span></button>
       </div>
       <figure class="shot reveal">
-        <span class="tp t1" aria-hidden="true"></span>
         <img src="img/capturas/cyber-skills.webp" width="1180" height="760" alt="Tienda de skills filtrada por ciberseguridad, en estilo Ciberseguridad" loading="lazy" decoding="async">
-        <span class="tp t2" aria-hidden="true"></span>
       </figure>
     </div>
 
@@ -399,8 +386,7 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
 <section class="sec" id="skills">
   <div class="wrap">
     <header class="sec-h reveal">
-      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Tienda</span></p>
-      <h2 class="h2">Skills y plugins, <span class="grad">tuyos o de la comunidad</span></h2>
+      <h2 class="h2">Skills y plugins, tuyos o de la comunidad</h2>
       <p class="p c">Una <b>skill</b> es solo datos: instrucciones y ejemplos para que el modelo sea un especialista. Un <b>plugin</b> da herramientas al modelo, con permisos que ves antes de instalar. Esto sale del mismo catálogo que usa la app.</p>
     </header>
 
@@ -434,10 +420,9 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
 <section class="sec alt" id="funciones">
   <div class="wrap">
     <header class="sec-h reveal">
-      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Funciones</span></p>
-      <h2 class="h2">Todo lo que trae, <span class="grad">sin pagar extras</span></h2>
+      <h2 class="h2">Todo lo que trae, sin pagar extras</h2>
     </header>
-    <div class="grid g4 fx">
+    <div class="grid g4 fx lista">
       <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-brain"/></svg></span><h3>Mi info <span class="soon">nuevo</span></h3><p>Tus documentos y datos en una base privada. La IA te conoce sin que nada salga de tu equipo.</p></article>
       <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-shield-ok"/></svg></span><h3>Modo crítico <span class="soon">nuevo</span></h3><p>Borrador, autocrítica y respuesta corregida, contrastada con tus datos o internet.</p></article>
       <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></span><h3>Bases de datos <span class="soon">nuevo</span></h3><p>Descríbela en español y la diseña. Pregúntale «¿qué vendí más?» y responde.</p></article>
@@ -455,7 +440,7 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
       <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-drop"/></svg></span><h3>Cristal líquido</h3><p>Refracción y desenfoque ajustables. Si tu equipo va justo, se apaga.</p></article>
       <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-type"/></svg></span><h3>Tipografías</h3><p>Cinco para elegir, tamaño de letra y fuente pixel en títulos.</p></article>
       <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-term"/></svg></span><h3>Comando <code>zenai</code></h3><p>El mismo chat desde la terminal, con la misma configuración.</p></article>
-      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></span><h3>Entrenar y personalizar</h3><p>Crea modelos <code>zen-…</code>, importa LoRA o haz fine-tuning en Colab.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></span><h3>Entrenar y personalizar</h3><p>Crea modelos <code>zen-…</code> al instante o entrénalos de verdad en tu GPU o en Colab, con constitución y autocrítica.</p></article>
       <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-shield-ok"/></svg></span><h3>Actualizaciones verificadas</h3><p>Automáticas, y cada archivo se comprueba con su suma sha256.</p></article>
       <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg></span><h3>App nativa</h3><p>Mac, Windows y Linux. No es una web empaquetada para un servidor.</p></article>
     </div>
@@ -467,8 +452,7 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
   <div class="wrap">
     <div class="split">
       <div class="reveal">
-        <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Memoria y portátiles</span></p>
-        <h2 class="h2">Hecha para <span class="grad">RAM justa</span></h2>
+        <h2 class="h2">Hecha para RAM justa</h2>
         <p class="p">La memoria de un modelo es limitada: cuanto más texto «recuerda», más RAM gasta. ZenAI ajusta el <b>contexto según la RAM de tu equipo</b>, te enseña cuánto llevas gastado y te deja <b>compactar</b> la conversación antes de que se llene.</p>
         <ul class="ticks">
           <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Medidor de tokens y porcentaje en cada chat</li>
@@ -497,8 +481,7 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
 <section class="sec alt" id="terminal">
   <div class="wrap">
     <header class="sec-h reveal">
-      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-term"/></svg><span>Terminal</span></p>
-      <h2 class="h2">El comando <span class="grad mono">zenai</span></h2>
+      <h2 class="h2">El comando <span class="mono">zenai</span></h2>
       <p class="p c">Lo mismo que la app, desde el teclado, con la misma configuración. Sirve también para automatizar.</p>
     </header>
     <div class="term-grid">
@@ -540,8 +523,7 @@ try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo
 <section class="sec" id="entrenar">
   <div class="wrap">
     <header class="sec-h reveal">
-      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg><span>Entrenar</span></p>
-      <h2 class="h2">Entrena modelos <span class="grad">que piensan</span></h2>
+      <h2 class="h2">Entrena modelos que piensan</h2>
       <p class="p c">De tus documentos a un modelo propio, con autocrítica y listo en Ollama. Todo con modelos locales.</p>
     </header>
     <div class="grid g3 steps">
@@ -563,7 +545,7 @@ $ python entrenar_local.py --datos datos.train.jsonl --base qwen2.5:3b \
     --nombre zen-tienda --sistema "Eres el asistente de mi tienda."
 $ zenai datos evaluar datos.val.jsonl -m zen-tienda --contra qwen2.5:3b --juez qwen2.5:14b</code></pre>
       </div>
-      <p class="fine">Sin humo: para que sepa cosas tuyas (horarios, precios, notas) no hace falta entrenar, usa Mi info. Entrenar sirve para el estilo y el comportamiento. Un Mac Intel no puede hacer fine-tuning real: personaliza en tu equipo y entrena en Colab o en un PC con NVIDIA. Para cambios en la app sigue habiendo <b>Personalizar</b> (instrucciones y ejemplos, al instante) e importar un LoRA.</p>
+      <p class="fine">Para que sepa cosas tuyas (horarios, precios, notas) no hace falta entrenar, usa Mi info. Entrenar sirve para el estilo y el comportamiento. Un Mac Intel no puede hacer fine-tuning real: personaliza en tu equipo y entrena en Colab o en un PC con NVIDIA. Para cambios en la app sigue habiendo <b>Personalizar</b> (instrucciones y ejemplos, al instante) e importar un LoRA.</p>
     </div>
   </div>
 </section>
@@ -571,11 +553,10 @@ $ zenai datos evaluar datos.val.jsonl -m zen-tienda --contra qwen2.5:3b --juez q
 <section class="sec alt" id="tu-ia">
   <div class="wrap">
     <header class="sec-h reveal">
-      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-brain"/></svg><span>Tu IA</span></p>
-      <h2 class="h2">Te conoce, <span class="grad">sin salir de tu equipo</span></h2>
+      <h2 class="h2">Te conoce, sin salir de tu equipo</h2>
       <p class="p c">Tu información, tus bases de datos y tus agentes, conectados a tus modelos locales.</p>
     </header>
-    <div class="grid g4 fx">
+    <div class="grid g4 fx lista">
       <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-brain"/></svg></span><h3>Mi info</h3><p>Indexa tus notas, documentos y código. En cada respuesta busca lo relevante por significado y lo cita como [M1], [M2].</p></article>
       <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-shield-ok"/></svg></span><h3>Modo crítico</h3><p>Antes de responder escribe un borrador, lo revisa (cálculos, supuestos, datos inventados) y te da la versión corregida.</p></article>
       <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></span><h3>Bases de datos</h3><p>Crea una SQLite describiéndola en español, importa tus CSV y pregúntale. Al preguntar, solo puede leer: nunca borra nada.</p></article>
@@ -600,8 +581,7 @@ $ claude mcp add zenai --scope user -- zenai mcp</code></pre>
 <section class="sec" id="descargar">
   <div class="wrap">
     <header class="sec-h reveal">
-      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Descargar</span></p>
-      <h2 class="h2">Llévatela a <span class="grad">tu ordenador</span></h2>
+      <h2 class="h2">Llévatela a tu ordenador</h2>
       <p class="p c">Versión <b class="dl-version">…</b>. Gratis, sin registro. Hemos detectado tu sistema; cambia de pestaña si buscas otro.</p>
     </header>
 
@@ -667,8 +647,7 @@ $ claude mcp add zenai --scope user -- zenai mcp</code></pre>
 <section class="sec alt" id="faq">
   <div class="wrap narrow">
     <header class="sec-h reveal">
-      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Preguntas</span></p>
-      <h2 class="h2">Lo que <span class="grad">suelen preguntar</span></h2>
+      <h2 class="h2">Lo que suelen preguntar</h2>
     </header>
     <div class="faq reveal">
       <details><summary>¿Es gratis de verdad?</summary><p>Sí. Es de código abierto con licencia MIT. No hay planes de pago ni cuotas. Pones tu equipo y tu electricidad.</p></details>
