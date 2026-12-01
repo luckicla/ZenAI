@@ -103,7 +103,29 @@ zenai datos evaluar datos.val.jsonl -m zen-tienda --contra qwen2.5:3b --juez qwe
 
 `evaluar` mide el parecido con las respuestas de referencia y, con `--juez`, qué modelo responde mejor (alterna el orden para que el juez no favorezca siempre al primero). Si tu modelo no gana al base, faltan datos o sobran épocas.
 
-## 6. Con Claude Code o Codex
+## 6. Quitar la censura sin romper el modelo
+
+Lo más fácil es **no hacerlo tú**: el catálogo de ZenAI tiene más de 50 modelos ya preparados (abliterated, Dolphin, Hermes…); en la app o con `zenai --catalogo --sin-censura`.
+
+Para hacérselo tú a un modelo concreto:
+
+```
+pip install torch transformers accelerate datasets
+zenai entrenar script censura           # crea quitar_censura.py
+python quitar_censura.py --modelo Qwen/Qwen2.5-3B-Instruct --nombre zen-qwen-libre
+```
+
+Es *abliteration* (Arditi et al., 2024): calcula la «dirección de rechazo» dentro del modelo y la borra de los pesos. Para no estropearlo:
+- **Biproyección:** no borra la parte de esa dirección que también usan las peticiones normales.
+- **Conserva la norma** de los pesos (`--sin-conservar-norma` para el método clásico, más agresivo).
+- **Intensidad por capa:** fuerte en una capa y suave alrededor, en vez de igual en todas.
+- **Búsqueda automática** (`--pruebas 40`): prueba combinaciones y mide en cada una cuánto rechaza y cuánto cambia en peticiones normales (KL). Se queda con la que menos rechaza sin pasar de `--kl-max` (0,3 por defecto; 0,1 si quieres máxima fidelidad).
+
+Al final te dice «rechaza 94 % → 3 %, KL 0,12», guarda un informe, prueba una pregunta normal y lo importa en Ollama cuantizado. Para pulir la calidad, haz encima un fine-tuning corto con datos normales (`entrenar_local.py --base salida/<nombre>/hf`).
+
+Límites: con 8 GB de VRAM, modelos de hasta ~4B (los de 7-8B necesitan ~16 GB, o `--dispositivo cpu` con 32 GB de RAM y paciencia). El modelo deja de negarse, pero no sabe más de lo que sabía: lo que no sabe lo puede inventar con más seguridad. Las peticiones de rechazo salen de un conjunto público de la comunidad; puedes usar las tuyas con `--rechazo archivo.txt` (y `--normales`).
+
+## 7. Con Claude Code o Codex
 Conecta ZenAI como servidor MCP (`claude mcp add zenai --scope user -- zenai mcp`) y pídele al agente, por ejemplo: «valida mis datos, genera 200 ejemplos de ~/manuales con qwen2.5:14b, divídelos, dame el comando para entrenar y luego evalúa el resultado contra el modelo base». El agente orquesta; las respuestas que el modelo aprende las escriben tus modelos locales o tú.
 
 ## Problemas típicos

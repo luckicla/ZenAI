@@ -2551,15 +2551,20 @@ async function cmdBd(cfg, resto, f) {
 }
 
 // ---------- entrenamiento local: script de Python para tu GPU NVIDIA ----------
-const SCRIPT_URL = 'https://raw.githubusercontent.com/luckicla/ZenAI/main/training/entrenar_local.py';
-async function cmdScript(f) {
-  const dest = path.resolve(f.salida || 'entrenar_local.py'), copia = path.join(__dirname, '..', 'training', 'entrenar_local.py');
+const SCRIPTS = {
+  entrenar: { archivo: 'entrenar_local.py', ayuda: 'Necesitas una GPU NVIDIA y:  pip install unsloth\n  Luego:  python entrenar_local.py --datos datos.jsonl --base qwen2.5:3b --nombre zen-mio' },
+  censura: { archivo: 'quitar_censura.py', ayuda: 'Necesitas una GPU NVIDIA (8 GB: modelos de hasta ~4B) y:  pip install torch transformers accelerate datasets\n  Luego:  python quitar_censura.py --modelo Qwen/Qwen2.5-3B-Instruct --nombre zen-libre' },
+};
+async function cmdScript(f, cual) {
+  const sc = SCRIPTS[cual === 'censura' || cual === 'sin-censura' ? 'censura' : 'entrenar'];
+  const dest = path.resolve(f.salida || sc.archivo), copia = path.join(__dirname, '..', 'training', sc.archivo);
+  const url = 'https://raw.githubusercontent.com/luckicla/ZenAI/main/training/' + sc.archivo;
   let txt = null;
   if (fs.existsSync(copia)) txt = fs.readFileSync(copia, 'utf8');
-  else { const r = await fetch(SCRIPT_URL, { signal: AbortSignal.timeout(20000) }).catch(() => null); if (r && r.ok) txt = await r.text(); }
-  if (!txt) throw new Error('No pude obtener el script. Descárgalo de ' + SCRIPT_URL);
+  else { const r = await fetch(url, { signal: AbortSignal.timeout(20000) }).catch(() => null); if (r && r.ok) txt = await r.text(); }
+  if (!txt) throw new Error('No pude obtener el script. Descárgalo de ' + url);
   fs.writeFileSync(dest, txt);
-  out(menta('✓ ') + dest + dim('\n  Necesitas una GPU NVIDIA y:  pip install unsloth\n  Luego:  python ' + path.basename(dest) + ' --datos datos.jsonl --base qwen2.5:3b --nombre zen-mio'));
+  out(menta('✓ ') + dest + dim('\n  ' + sc.ayuda));
 }
 
 // ---------- servidor MCP (Claude Code, Codex, Cursor…): zenai mcp ----------
@@ -2673,6 +2678,7 @@ function ayuda() {
     ['zenai entrenar --datos x.jsonl --base M --nombre N', 'crear desde un JSONL {"user","assistant"}'],
     ['zenai lora x.gguf --base M --nombre N --sistema S', 'importar un LoRA (con su prompt de sistema)'],
     ['zenai entrenar script', 'baja entrenar_local.py para entrenar en tu GPU NVIDIA'],
+    ['zenai entrenar script censura', 'baja quitar_censura.py (abliteration que no rompe el modelo)'],
     ['zenai datos <validar|generar|evaluar|…>', 'preparar, generar y medir datos (zenai datos)'],
     ['zenai yo añadir|recuerda|buscar|lista|borrar', '«Mi info»: tus documentos y datos, en local'],
     ['zenai --yo "pregunta"', 'responde usando Mi info'],
@@ -2723,7 +2729,7 @@ async function main() {
     case 'skill': return cmdSkill(resto);
     case 'bajar': return cmdBajar(resto[0]);
     case 'borrar': return cmdBorrar(resto[0]);
-    case 'entrenar': return resto[0] === 'script' ? cmdScript(f) : cmdEntrenar(cfg, f);
+    case 'entrenar': return resto[0] === 'script' ? cmdScript(f, resto[1]) : cmdEntrenar(cfg, f);
     case 'yo': case 'miinfo': return cmdYo(cfg, resto, f);
     case 'datos': return cmdDatos(cfg, resto, f);
     case 'bd': return cmdBd(cfg, resto, f);
