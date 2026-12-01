@@ -407,14 +407,25 @@ function fit(ramGb) {                             // Cabe / Justo / No cabe seg�
   if (!CAT || !CAT.ram || !(ramGb > 0)) return null;
   const u = ramUtil(); return ramGb <= u * 0.75 ? 'cabe' : ramGb <= u ? 'justo' : 'nocabe';
 }
+// con el equipo detectado: velocidad estimada (v.est, del proceso principal); si no, solo «cabe» por RAM
+const NIVEL_FIT = { rapido: 'cabe', fluido: 'cabe', lento: 'justo', nocabe: 'nocabe' };
+const fitV = v => (v && v.est ? NIVEL_FIT[v.est.nivel] : fit(v && v.ram_gb));
+const tpsTxt = n => (n >= 10 ? Math.round(n) : String(n).replace('.', ','));
+function velHtml(v) {
+  const e = v && v.est; if (!e) return '';
+  if (!e.cabe) return ' <span class="fit nocabe" title="No cabe entre la memoria de tu gráfica y tu RAM"><i class="fdot nocabe"></i>No cabe</span>';
+  const t = { rapido: 'Rápido', fluido: 'Fluido', lento: 'Lento' }[e.nivel], tip = 'En tu equipo: ' + (e.gpu_pct >= 100 ? 'todo en la gráfica' : e.gpu_pct > 0 ? 'un ' + e.gpu_pct + ' % en la gráfica y el resto en la RAM' : 'en la CPU') + '. Unas ' + tpsTxt(e.tps) + ' palabras por segundo (estimación).';
+  return ' <span class="fit vel ' + e.nivel + '" title="' + esc(tip) + '"><i class="fdot ' + NIVEL_FIT[e.nivel] + '"></i>' + t + ' · ~' + tpsTxt(e.tps) + ' tok/s</span>';
+}
 function selVar(m) {
   const vs = vsorted(m), v = vs.find(x => x.tag === catSel[m.id]); if (v) return v;
-  const ok = vs.filter(x => fit(x.ram_gb) === 'cabe'); return ok.length ? ok[ok.length - 1] : vs[0];
+  const r = CAT && CAT.recomendados && CAT.recomendados.find(x => x.id === m.id), rv = r && vs.find(x => x.tag === r.tag); if (rv) return rv;
+  const ok = vs.filter(x => (x.est ? x.est.cabe && x.est.tps >= 10 : fit(x.ram_gb) === 'cabe')); return ok.length ? ok[ok.length - 1] : vs[0];
 }
 function catSorted(list) {                        // «prioridad» (mayor primero) o, si no hay: sin censura y luego portátil; el ajuste lo desactiva
   const first = CFG.sinCensuraPrimero !== false, rec = m => (m.recomendado_portatil ? 1 : 0);
   const pri = m => (typeof m.prioridad === 'number' ? m.prioridad : (m.sin_censura ? 2 : 0) + rec(m));
-  const fr = m => { const f = fit(vsorted(m)[0].ram_gb); return f ? FIT_R[f] : 1; };
+  const fr = m => { const f = fitV(vsorted(m)[0]); return f ? FIT_R[f] : 1; };
   return list.slice().sort((a, b) => (first ? pri(b) - pri(a) : rec(b) - rec(a)) || fr(a) - fr(b) || a.nombre.localeCompare(b.nombre));
 }
 function catFiltered() {
@@ -423,8 +434,8 @@ function catFiltered() {
     toks.every(t => norm([m.nombre, m.id, m.autor, m.desc, (m.tipos || []).join(' '), m.sin_censura ? 'sin censura' : '', m.variantes.map(v => v.tag).join(' ')].join(' ')).includes(t))));
 }
 function catCard(m, rec) {
-  const vs = vsorted(m), v = selVar(m), f = fit(v.ram_gb), sl = slowInfo(v), inst = instName(v.tag), active = inst && inst === ($('#model').value || CFG.modelo);
-  const chips = vs.map(x => { const fx = fit(x.ram_gb), on = x.tag === v.tag; return '<button class="vchip' + (on ? ' on' : '') + '" type="button" role="radio" aria-checked="' + on + '" data-mid="' + esc(m.id) + '" data-vt="' + esc(x.tag) + '" title="' + esc(x.tag + (fx ? ' · ' + FIT_T[fx] : '')) + '">' + (fx ? '<i class="fdot ' + fx + '"></i>' : '') + esc(x.params || x.tag) + (instName(x.tag) ? ic('check', 'ok') : '') + '</button>'; }).join('');
+  const vs = vsorted(m), v = selVar(m), f = v.est ? null : fit(v.ram_gb), sl = v.est ? null : slowInfo(v), inst = instName(v.tag), active = inst && inst === ($('#model').value || CFG.modelo);
+  const chips = vs.map(x => { const fx = fitV(x), on = x.tag === v.tag; return '<button class="vchip' + (on ? ' on' : '') + '" type="button" role="radio" aria-checked="' + on + '" data-mid="' + esc(m.id) + '" data-vt="' + esc(x.tag) + '" title="' + esc(x.tag + (x.est ? ' · ~' + tpsTxt(x.est.tps) + ' tok/s en tu equipo' : fx ? ' · ' + FIT_T[fx] : '')) + '">' + (fx ? '<i class="fdot ' + fx + '"></i>' : '') + esc(x.params || x.tag) + (instName(x.tag) ? ic('check', 'ok') : '') + '</button>'; }).join('');
   const info = [v.disco_gb ? v.disco_gb + ' GB en disco' : '', v.ram_gb ? '~' + v.ram_gb + ' GB de RAM' : '', v.ctx_max ? 'contexto hasta ' + ctxLabel(v.ctx_max) : ''].filter(Boolean).join(' · ');
   const mine = pullOf(v.tag);
   const act = inst ? '<span class="tag mutd">Instalado</span>' + (active ? '<span class="tag">En uso</span>' : '<button class="btn sm" data-use="' + esc(inst) + '" type="button">Usar</button>')
@@ -436,7 +447,7 @@ function catCard(m, rec) {
     (m.desc ? '<p class="mdesc">' + esc(m.desc) + '</p>' : '') + (meta ? '<p class="mmeta">' + meta + '</p>' : '') +
     (m.sin_censura && m.nota_censura ? '<p class="mnote">' + esc(m.nota_censura) + '</p>' : '') +
     '<div class="vrow" role="radiogroup" aria-label="Variantes de ' + esc(m.nombre) + '">' + chips + '</div>' +
-    '<div class="mact"><div class="minfo">' + esc(info) + (f ? ' <span class="fit ' + f + '" title="' + esc('Tu equipo: ' + CAT.ram.total + ' GB de RAM, unos ' + ramUtil().toFixed(1) + ' GB útiles para el modelo') + '"><i class="fdot ' + f + '"></i>' + FIT_T[f] + '</span>' : '') + (sl ? ' <span class="fit lento" title="' + esc(slowTip) + '">' + ic('alert') + slowTxt(sl) + '</span>' : '') + '</div><div class="sc">' + act + '</div></div>' +
+    '<div class="mact"><div class="minfo">' + esc(info) + (f ? ' <span class="fit ' + f + '" title="' + esc('Tu equipo: ' + CAT.ram.total + ' GB de RAM, unos ' + ramUtil().toFixed(1) + ' GB útiles para el modelo') + '"><i class="fdot ' + f + '"></i>' + FIT_T[f] + '</span>' : '') + (sl ? ' <span class="fit lento" title="' + esc(slowTip) + '">' + ic('alert') + slowTxt(sl) + '</span>' : '') + velHtml(v) + '</div><div class="sc">' + act + '</div></div>' +
     (mine ? '<div class="cprog" data-tag="' + esc(v.tag) + '"><div class="bar"><i style="--p:' + (mine.pct / 100) + '"></i></div><small>' + esc(pullText(mine)) + '</small></div>' : '') + '</div>';
 }
 function renderCatalog() {
@@ -444,9 +455,11 @@ function renderCatalog() {
   const tipos = Object.keys(TIPOS).filter(t => CAT.modelos.some(m => (m.tipos || []).includes(t)));
   $('#cat-fil').innerHTML = [['', 'Todos']].concat(tipos.map(t => [t, TIPOS[t]])).map(([t, l]) => '<button class="chip" type="button" data-tipo="' + t + '" aria-pressed="' + (catF.tipo === t) + '"><span>' + l + '</span></button>').join('') +
     (CAT.modelos.some(m => m.sin_censura) ? '<button class="chip unc" id="cat-unc" type="button" aria-pressed="' + catF.unc + '">' + ic('alert') + '<span>Sin censura</span></button>' : '');
-  $('#cat-meta').textContent = (CAT.ram ? 'Tu equipo: ' + CAT.ram.total + ' GB de RAM · ' : '') + 'catálogo' + (CAT.actualizado ? ' del ' + CAT.actualizado : '') + ' (' + (ORIGEN[CAT.origen] || CAT.origen) + ')';
+  $('#cat-meta').textContent = 'Catálogo' + (CAT.actualizado ? ' del ' + CAT.actualizado : '') + ' (' + (ORIGEN[CAT.origen] || CAT.origen) + ')';
+  const eq = $('#cat-hw'); if (eq) { eq.hidden = !CAT.hwTexto; eq.innerHTML = CAT.hwTexto ? '<b>Tu equipo</b><span>' + esc(CAT.hwTexto) + '</span>' + (CAT.hwConsejos || []).map(c => '<small>' + ic('info') + esc(c) + '</small>').join('') : ''; }
   const l = catFiltered(), plain = !catF.q && !catF.tipo && !catF.unc;
-  const recs = plain && CAT.ram ? l.filter(m => m.recomendado_portatil && vsorted(m).some(v => fit(v.ram_gb) === 'cabe' && !slowInfo(v))).slice(0, 3) : [];
+  const recs = !plain ? [] : CAT.recomendados && CAT.recomendados.length ? CAT.recomendados.map(r => l.find(m => m.id === r.id)).filter(Boolean)
+    : CAT.ram ? l.filter(m => m.recomendado_portatil && vsorted(m).some(v => fit(v.ram_gb) === 'cabe' && !slowInfo(v))).slice(0, 3) : [];
   $('#cat-list').innerHTML = l.length ? (recs.length ? '<div class="rechead">' + ic('sparkle') + 'Recomendado para tu equipo</div>' + recs.map(m => catCard(m, true)).join('') + '<div class="rechead mut">Más modelos</div>' : '') + l.filter(m => !recs.includes(m)).map(m => catCard(m)).join('')
     : '<div class="empty"><span class="eic">' + ic('search') + '</span><b>Ningún modelo coincide</b><span>Prueba con otra palabra o quita los filtros.</span><button class="btn sm" id="cat-reset" type="button">Quitar filtros</button></div>';
 }
@@ -459,6 +472,9 @@ function renderModels() {
       '<button class="btn sm ghost" data-exp="' + esc(m.name) + '" type="button" title="Guardar el modelo en una carpeta para copiarlo a otro equipo">Exportar</button>' +
       '<button class="btn sm ghost danger" data-del="' + esc(m.name) + '" type="button">Borrar</button></div></div>';
   }).join('') : '<div class="srow"><span class="mut">Aún no hay modelos. Baja uno del catálogo.</span></div>';
+  if (models.length) call('equipo:estimar', models.map(m => ({ tag: m.name, disco_gb: m.size / 1e9, params: (variantOf(m.name) || {}).params || (m.details && m.details.parameter_size) || '' }))).then(est => {
+    (est || []).forEach((e, i) => { const row = $$('#inst-list .srow').find(r => r.dataset.model === models[i].name), sm = row && row.querySelector('small'); if (sm && e && !sm.querySelector('.vel')) sm.insertAdjacentHTML('beforeend', velHtml({ est: e }).replace(/^ /, ' · ')); });
+  }).catch(() => {});
   renderCatalog();
 }
 function refocus(match) { const el = $$('#p-models button').find(match); if (el) el.focus(); }

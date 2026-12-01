@@ -683,6 +683,10 @@ function catLimpio(j) {                          // solo variantes con etiqueta 
   j.modelos = j.modelos.filter(m => m && typeof m.id === 'string').map(m => ({ ...m, variantes: (m.variantes || []).filter(v => v && TAG_OK.test(String(v.tag || ''))) })).filter(m => m.variantes.length);
   return j;
 }
+// ---------- equipo (gráfica, VRAM, RAM y su velocidad): se detecta una vez y se usa para estimar la velocidad de cada modelo ----------
+const EQUIPO = require('./equipo.js');
+let hwProm = null;
+const equipo = () => (hwProm = hwProm || EQUIPO.detectar().catch(() => null));
 async function getCatalog(force) {
   if (!force && catMem && Date.now() - catMem.t < 600000) return catMem.j;
   const cacheF = path.join(app.getPath('userData'), 'modelos.json');
@@ -698,7 +702,14 @@ async function getCatalog(force) {
     if (c[0]) [j, origen] = c[0];
   }
   const ram = { total: +(os.totalmem() / MEM.GB).toFixed(2), disp: memAvailable() ? +(memAvailable() / MEM.GB).toFixed(2) : 0 };
-  const res = j ? { ...catLimpio(j), origen, ram } : { modelos: [], origen: 'ninguno', ram };
+  const hw = isLocalHost() ? await equipo() : null;   // equipo remoto: su hardware no es este
+  const extra = hw ? { hw, hwTexto: EQUIPO.resumen(hw), hwConsejos: EQUIPO.consejos(hw) } : {};
+  const base = j ? catLimpio(j) : { modelos: [] };
+  if (hw) {                                       // velocidad estimada de cada variante y los mejores para este equipo
+    base.modelos = base.modelos.map(x => ({ ...x, variantes: x.variantes.map(v => ({ ...v, est: EQUIPO.estimar(v, hw) })) }));
+    extra.recomendados = EQUIPO.recomendar(base.modelos, hw);
+  }
+  const res = j ? { ...base, origen, ram, ...extra } : { modelos: [], origen: 'ninguno', ram, ...extra };
   if (j) catMem = { t: Date.now(), j: res };
   return res;
 }
@@ -939,6 +950,8 @@ const H = {
   'modelo:importar': (e, id, o) => { modeloImportar(e.sender, id, o || {}).catch(err => e.sender.send('stream', { id, items: [], done: true, error: err.message })); return true; },
   'claude:detectar': async () => !!(await claudeDetectar()),
   'claude:stream': (e, id, o) => { if (typeof id !== 'string') throw new Error('id no válido'); claudeStream(e.sender, id, o || {}); return true; },
+  'equipo:estimar': async (_e, lista) => { const hw = await equipo(); return (Array.isArray(lista) ? lista : []).slice(0, 200).map(v => (hw && v && typeof v === 'object' ? EQUIPO.estimar({ tag: String(v.tag || ''), disco_gb: +v.disco_gb || 0, params: String(v.params || '') }, hw) : null)); },
+  'equipo:get': async () => { const hw = await equipo(); return hw ? { hw, texto: EQUIPO.resumen(hw), consejos: EQUIPO.consejos(hw) } : null; },
   'dir:add': () => carpetaAnadir(),
   'dir:remove': (_e, nombre) => CARP.carpetaQuitar(String(nombre || '')),
   'fs:op': (_e, op, a) => CARP.fsOp(String(op || ''), a && typeof a === 'object' ? a : {}),

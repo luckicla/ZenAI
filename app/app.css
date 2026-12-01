@@ -627,3 +627,12 @@ html.gen.glass-live :is(.cbox,.pbox)::after{display:none}
 .zq-r{display:flex;gap:8px;align-items:center;margin:8px 0 0 28px;color:var(--mut)}
 .zq-r .i{color:var(--acct)}
 html[data-style=cyber] .zq,html[data-style=cyber] .zq-o{border-radius:3px}
+
+/* equipo y velocidad estimada */
+.cathw{display:grid;gap:4px;margin:18px 0 4px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--rad);font-size:13px}
+.cathw b{font-weight:600}
+.cathw span{color:var(--fg2)}
+.cathw small{display:flex;gap:6px;align-items:flex-start;color:var(--amber);margin-top:4px}
+.cathw small .i{flex:none;width:14px;height:14px;margin-top:2px}
+.fit.vel.rapido,.fit.vel.fluido{color:color-mix(in srgb,var(--acc) 70%,var(--tx))}
+.fit.vel.lento{color:var(--amber)}

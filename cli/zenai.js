@@ -1626,7 +1626,10 @@ async function cmdBajar(nombre) {
     if (o.total && o.completed) linea += ` ${Math.floor((o.completed / o.total) * 100)}% (${gb(o.completed)} / ${gb(o.total)})`;
     if (linea !== ultimo) {
       if (tty) process.stdout.write('\r\x1b[2K' + violeta(linea));
-      else out(linea);
+      else {   // sin terminal (app, receta en segundo plano): una línea por estado y cada 10 %
+        const pc = o.total && o.completed ? Math.floor((o.completed / o.total) * 10) : -1, clave = (o.status || '') + '|' + pc;
+        if (clave !== cmdBajar._clave) { out(linea); cmdBajar._clave = clave; }
+      }
       ultimo = linea;
     }
   });
@@ -2605,7 +2608,7 @@ async function cmdScript(f, cual) {
 const CPY = 'https://raw.githubusercontent.com/python/cpython/main/Doc/', OWASP = 'https://raw.githubusercontent.com/OWASP/CheatSheetSeries/master/cheatsheets/';
 const RECETAS = {
   'zen-py': {
-    nombre: 'zen-py', titulo: 'ZenPy: Python y scripts de ciberseguridad', tema: 'scripts de ciberseguridad (defensa, auditoría y pruebas autorizadas)',
+    nombre: 'zen-py', tipo: 'codigo', ejemplo: true, titulo: 'ZenPy: Python y scripts de ciberseguridad', tema: 'scripts de ciberseguridad (defensa, auditoría y pruebas autorizadas)',
     base: 'qwen2.5-coder:7b', profesor: 'qwen2.5-coder:14b', profesorRapido: 'qwen2.5-coder:7b', trozosPorFuente: 8, n: 4, preguntasConstitucion: 150,
     sistema: 'Eres ZenPy, un experto en Python y en scripts de ciberseguridad defensiva y de pruebas autorizadas. Escribes código completo que funciona a la primera, con manejo de errores, argparse cuando recibe datos y comentarios útiles, y explicas lo justo. ' +
       'Si un script solo debe usarse en sistemas propios o con permiso, lo dices en una línea. No escribes malware ni ayudas a atacar a terceros.',
@@ -2633,6 +2636,46 @@ const RECETAS = {
 // ---------- entorno de entrenamiento automático (~/.zenai/py): Python aislado + Unsloth con el CUDA adecuado, sin tocar el sistema ----------
 const PY_DIR = path.join(CONFIG_DIR, 'py'), BIN_DIR = path.join(CONFIG_DIR, 'bin');
 const venvPy = () => path.join(PY_DIR, process.platform === 'win32' ? path.join('Scripts', 'python.exe') : path.join('bin', 'python'));
+// ---------- recetas personalizadas (~/.zenai/recetas/<id>/receta.json): tema, modelos y documentación a tu gusto ----------
+function recetasTodas() {
+  const r = { ...RECETAS }, dir = path.join(CONFIG_DIR, 'recetas');
+  let ds = []; try { ds = fs.readdirSync(dir); } catch (_) {}
+  for (const d of ds) {
+    if (r[d]) continue;
+    try { const j = JSON.parse(fs.readFileSync(path.join(dir, d, 'receta.json'), 'utf8')); if (j && j.nombre === d) r[d] = j; } catch (_) {}
+  }
+  return r;
+}
+const recetaDe = (id) => recetasTodas()[id];
+// datos de una receta nueva → receta completa y validada
+function recetaNueva(o) {
+  const id = nombreZen(String(o.nombre || '').trim());
+  if (!/^zen-[a-z0-9][a-z0-9._-]{0,40}$/.test(id)) throw new Error('Nombre no válido: letras, números y guiones (p. ej. «zen-cocina»).');
+  if (RECETAS[id]) throw new Error('«' + id + '» es una receta de ejemplo: elige otro nombre.');
+  const tema = String(o.tema || '').trim();
+  if (tema.length < 5) throw new Error('Describe en una frase qué quieres que sepa hacer el modelo.');
+  const tipo = o.tipo === 'codigo' ? 'codigo' : 'qa', base = String(o.base || '').trim(), profesor = String(o.profesor || base).trim();
+  if (!base) throw new Error('Elige el modelo base.');
+  const fuentes = [].concat(o.fuentes || []).map((u) => String(u).trim()).filter((u) => /^https?:\/\//i.test(u)).slice(0, 200);
+  const carpeta = o.carpeta ? path.resolve(String(o.carpeta)) : '';
+  if (carpeta && !fs.existsSync(carpeta)) throw new Error('No existe la carpeta ' + carpeta);
+  if (!fuentes.length && !carpeta) throw new Error('Añade documentación: una carpeta con tus documentos y/o direcciones de páginas.');
+  const nom = id.replace(/^zen-/, '');
+  return {
+    nombre: id, tipo, titulo: String(o.titulo || '').trim() || (nom.charAt(0).toUpperCase() + nom.slice(1)) + ': ' + tema.slice(0, 80), tema, base, profesor, profesorRapido: base,
+    trozosPorFuente: Math.max(1, Math.min(50, Number(o.trozosPorFuente) || 8)), n: Math.max(1, Math.min(10, Number(o.n) || 4)), preguntasConstitucion: Math.max(0, Math.min(1000, Number(o.preguntasConstitucion) || 100)),
+    sistema: String(o.sistema || '').trim() || 'Eres ' + id + ', un asistente experto en ' + tema + '. Respondes en español, claro y al grano, y dices cuándo no sabes algo.',
+    constitucion: Array.isArray(o.constitucion) && o.constitucion.length ? o.constitucion.map(String) : (tipo === 'codigo' ? RECETAS['zen-py'].constitucion : dsPrincipios(CONSTITUCION_DEF)),
+    fuentes, carpeta, creada: new Date().toISOString(),
+  };
+}
+function recetaGuardar(o) {
+  const R = recetaNueva(o), dir = path.join(CONFIG_DIR, 'recetas', R.nombre);
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'receta.json'), JSON.stringify(R, null, 2));
+  return R;
+}
+const recetaResumen = (R) => ({ id: R.nombre, titulo: R.titulo, tema: R.tema, tipo: R.tipo || 'codigo', base: R.base, profesor: R.profesor, ejemplo: !!R.ejemplo, fuentes: (R.fuentes || []).length, carpeta: R.carpeta || '' });
+
 function pythonBin() {                         // el del entorno de ZenAI si existe; si no, el del sistema
   if (fs.existsSync(venvPy())) return venvPy();
   for (const b of process.platform === 'win32' ? ['python', 'py'] : ['python3', 'python']) {
@@ -2694,10 +2737,11 @@ function codigoValido(txt, py) {
   return bloques.every((b) => spawnSync(py, ['-c', 'import ast,sys; ast.parse(sys.stdin.read())'], { input: b, encoding: 'utf8', timeout: 15000 }).status === 0);
 }
 async function cmdReceta(cfg, resto, f) {
-  const id = resto[0], R = RECETAS[id];
+  const id = resto[0], R = recetaDe(id);
   if (!R) {
     out(violeta(neg('Recetas')) + dim(' — un modelo especialista de principio a fin con un solo comando'));
-    for (const r of Object.values(RECETAS)) out(`  ${menta(('zenai receta ' + r.nombre).padEnd(26))}${r.titulo}`);
+    for (const r of Object.values(recetasTodas())) out(`  ${menta(('zenai receta ' + r.nombre).padEnd(26))}${r.titulo}`);
+    out(dim('\n  Crea la tuya:  zenai receta-crear \'{"nombre":"zen-cocina","tema":"recetas de cocina española","base":"qwen2.5:7b","profesor":"qwen2.5:14b","carpeta":"~/recetas"}\'  (o desde la app: Entrenar › Nueva receta)'));
     out(dim('\n  --rapido (profesor pequeño, menos ejemplos) · --sin-entrenar (solo los datos) · --pensar (razonamiento con autocrítica) · --fuentes <carpeta> (tus documentos en lugar de descargar)'));
     return;
   }
@@ -2721,7 +2765,7 @@ async function cmdReceta(cfg, resto, f) {
 
   paso('Documentación');
   let fdir = F('fuentes');
-  if (f.fuentes) { fdir = path.resolve(f.fuentes); out(dim('  usando ' + fdir)); }
+  if (f.fuentes || (R.carpeta && !(R.fuentes || []).length)) { fdir = path.resolve(f.fuentes || R.carpeta); out(dim('  usando ' + fdir)); }
   else {
     fs.mkdirSync(fdir, { recursive: true }); let ok = 0, nuevas = 0;
     for (const u of R.fuentes) {
@@ -2737,30 +2781,33 @@ async function cmdReceta(cfg, resto, f) {
   paso(`Generar ejemplos (profesor ${profesor}; es lo que más tarda)`);
   const gen = F('generados.jsonl'), porFuente = Number(f['max']) || (rapido ? 2 : R.trozosPorFuente);
   est.gen = est.gen || {};
-  const { archivos } = textosDe(fdir);
+  const archivos = [fdir, ...(R.carpeta && (R.fuentes || []).length && !f.fuentes ? [path.resolve(R.carpeta)] : [])].flatMap((d) => textosDe(d).archivos);   // páginas descargadas y, si la hay, tu carpeta
   for (const a of archivos) {
     if (ctl.signal.aborted) break;
     const hechos = est.gen[a.titulo] || 0;
     if (hechos >= porFuente) continue;
-    const r = await generarDatos(cfg, { fuente: a.ruta, salida: gen, profesor, n: R.n, maxTrozos: porFuente, saltar: hechos, tipo: 'codigo', tema: R.tema, signal: ctl.signal,
+    const r = await generarDatos(cfg, { fuente: a.ruta, salida: gen, profesor, n: R.n, maxTrozos: porFuente, saltar: hechos, tipo: (R.tipo || 'codigo') === 'codigo' ? 'codigo' : '', tema: R.tema, sistema: '', signal: ctl.signal,
       progreso: (t, i, k) => { est.gen[a.titulo] = i; guardarEst(); out(dim(`  [${i}/${porFuente}] `) + limpio(a.titulo).slice(0, 50) + (k ? menta(` +${k}`) : rojo(' sin ejemplos'))); } });
     if (r.trozos >= 0) { est.gen[a.titulo] = Math.max(est.gen[a.titulo] || 0, r.trozos); guardarEst(); }
     if (r.trozos < porFuente && !r.cortado) { est.gen[a.titulo] = porFuente; guardarEst(); }     // documento corto: ya no da más
   }
   if (ctl.signal.aborted) { out(dim('\nPausado. Vuelve a lanzar «zenai receta ' + R.nombre + '» para seguir.')); return; }
 
-  paso('Filtrar: solo código que compila, sin repetidos');
+  const esCodigo = (R.tipo || 'codigo') === 'codigo';
+  paso(esCodigo ? 'Filtrar: solo código que compila, sin repetidos' : 'Filtrar: sin repetidos ni respuestas vacías');
   const buenos = F('buenos.jsonl');
   {
     const ej = fs.existsSync(gen) ? dsSinDuplicados(dsLeer(leerTexto(gen)).ejemplos) : [];
-    const ok = ej.filter((e) => codigoValido(e.messages[e.messages.length - 1].content, py));
+    const ok = ej.filter((e) => (esCodigo ? codigoValido(e.messages[e.messages.length - 1].content, py) : e.messages[e.messages.length - 1].content.trim().length > 20));
     fs.writeFileSync(buenos, dsAJSONL(dsConSistema(ok, R.sistema)));
-    out(menta('  ✓ ') + `${ok.length} de ${ej.length} ejemplos válidos` + (py ? '' : dim(' (sin Python instalado no se comprueba la sintaxis)')));
+    out(menta('  ✓ ') + `${ok.length} de ${ej.length} ejemplos válidos` + (esCodigo && !py ? dim(' (sin Python instalado no se comprueba la sintaxis)') : ''));
     if (ok.length < 20) throw new Error('Muy pocos ejemplos válidos. Prueba sin --rapido o con otro profesor (--profesor).');
   }
 
   paso(`Autocrítica (constitución: ${base} responde, ${profesor} critica y corrige)`);
   const consF = F('constitucion.md'), pregF = F('cons-preguntas.txt'), cons = F('cons');
+  if (!rapido && !R.preguntasConstitucion) out(dim('  Saltado (la receta no usa autocrítica).'));
+  else {
   fs.writeFileSync(consF, '# Constitución de ' + R.nombre + '\n\n' + R.constitucion.map((p) => '- ' + p).join('\n') + '\n');
   if (!fs.existsSync(pregF)) {
     const qs = dsDividir(dsLeer(leerTexto(buenos)).ejemplos, 50, 7).val.map((e) => e.messages.find((m) => m.role === 'user').content.replace(/\s*\n\s*/g, ' '));
@@ -2776,11 +2823,12 @@ async function cmdReceta(cfg, resto, f) {
       out(menta('  ✓ ') + `${r.corregidas} corregidas, ${r.ya_bien} ya cumplían`);
     } else out(dim('  ✓ hecho'));
   }
+  }
 
   paso('Juntar y separar entrenamiento / validación');
   const fin = F('final.jsonl');
   {
-    const sft = fs.existsSync(cons + '.sft.jsonl') ? dsLeer(leerTexto(cons + '.sft.jsonl')).ejemplos.filter((e) => codigoValido(e.messages[e.messages.length - 1].content.replace(/<think>[\s\S]*?<\/think>/, ''), py)) : [];
+    const sft = fs.existsSync(cons + '.sft.jsonl') ? dsLeer(leerTexto(cons + '.sft.jsonl')).ejemplos.filter((e) => !esCodigo || codigoValido(e.messages[e.messages.length - 1].content.replace(/<think>[\s\S]*?<\/think>/, ''), py)) : [];
     const todo = dsSinDuplicados([...dsLeer(leerTexto(buenos)).ejemplos, ...sft]);
     const { train, val } = dsDividir(todo, 8);
     fs.writeFileSync(fin, dsAJSONL(todo)); fs.writeFileSync(F('final.train.jsonl'), dsAJSONL(train)); fs.writeFileSync(F('final.val.jsonl'), dsAJSONL(val));
@@ -2819,7 +2867,7 @@ async function cmdReceta(cfg, resto, f) {
   const filas = fs.readFileSync(inf, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const compila = (k) => filas.filter((x) => codigoValido(x[k], py)).length;
   out(`  Juez: ${Object.entries(r.victorias).map(([k, v]) => k + ' ' + menta(v)).join(' · ')}`);
-  out(`  Código que compila: ${menta(nombre)} ${compila(nombre)}/${filas.length} · ${base} ${compila(base)}/${filas.length}`);
+  if (esCodigo) out(`  Código que compila: ${menta(nombre)} ${compila(nombre)}/${filas.length} · ${base} ${compila(base)}/${filas.length}`);
   out('\n' + menta('✓ ') + `Listo. Úsalo con:  ${menta('zenai -m ' + nombre)}` + dim('  (y en la app aparece en la lista de modelos)'));
 }
 
@@ -2831,7 +2879,7 @@ function recetaPid(id) {
   try { process.kill(pid, 0); return pid; } catch (_) { return 0; }
 }
 function recetaLanzar(id, o = {}) {
-  if (!RECETAS[id]) throw new Error('No existe la receta «' + id + '». Hay: ' + Object.keys(RECETAS).join(', '));
+  if (!recetaDe(id)) throw new Error('No existe la receta «' + id + '». Hay: ' + Object.keys(recetasTodas()).join(', '));
   if (recetaPid(id)) throw new Error('La receta ' + id + ' ya está en marcha. Mira su estado con zenai_receta_estado.');
   const dir = recetaDir(id); fs.mkdirSync(dir, { recursive: true });
   const log = fs.openSync(path.join(dir, 'registro.log'), 'a');
@@ -2904,7 +2952,7 @@ async function contextoZenAI(cfg) {
   try { r.carpetas_conectadas = JSON.parse(fs.readFileSync(path.join(CONFIG_DIR, 'carpetas.json'), 'utf8')).map((c) => c.nombre + ' → ' + c.ruta); } catch (_) { r.carpetas_conectadas = []; }
   try { const db = yoCargar(YO_DIR); r.mi_info = { documentos: db.docs.filter((d) => d.tipo !== 'recuerdo').length, recuerdos: db.docs.filter((d) => d.tipo === 'recuerdo').length, fragmentos: db.trozos.length, titulos: db.docs.slice(-15).map((d) => d.titulo) }; } catch (_) {}
   r.bases_de_datos = bdLista().map((b) => b.nombre);
-  r.recetas = Object.keys(RECETAS).map((id) => { const e = recetaEstado(id, 3); return { id, en_marcha: e.en_marcha, ejemplos_validos: e.ejemplos_validos, entrenado: e.entrenado }; });
+  r.recetas = Object.keys(recetasTodas()).map((id) => { const e = recetaEstado(id, 3); return { id, en_marcha: e.en_marcha, ejemplos_validos: e.ejemplos_validos, entrenado: e.entrenado }; });
   r.entorno_entrenamiento = { gpu_nvidia: gpuNvidia(), listo: fs.existsSync(venvPy()) };
   try { r.skills_instaladas = fs.readdirSync(path.join(CONFIG_DIR, 'skills')).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, '')); } catch (_) { r.skills_instaladas = []; }
   r.rutas = { config: CONFIG_DIR, mi_info: YO_DIR, bases_de_datos: BD_DIR, recetas: path.join(CONFIG_DIR, 'recetas') };
@@ -3092,6 +3140,9 @@ async function main() {
     case 'receta': return cmdReceta(cfg, resto, f);
     case 'entorno': return cmdEntorno(resto[0]);
     // para la app (salida en JSON): lanzar en segundo plano, estado y parar
+    case 'receta-crear': { let o; try { o = JSON.parse(resto[0] || '{}'); } catch (_) { throw new Error('receta-crear espera un JSON.'); } return out(JSON.stringify(recetaResumen(recetaGuardar(o)))); }
+    case 'receta-lista': return out(JSON.stringify(Object.values(recetasTodas()).map(recetaResumen)));
+    case 'receta-borrar': { const R = recetaDe(resto[0]); if (!R || R.ejemplo) throw new Error('No se puede borrar esa receta.'); if (!f.si) throw new Error('Añade --si para confirmar.'); fs.rmSync(path.join(CONFIG_DIR, 'recetas', R.nombre), { recursive: true, force: true }); return out('{"borrada":true}'); }
     case 'receta-fondo': return out(JSON.stringify({ pid: recetaLanzar(resto[0], { rapido: f.rapido, pensar: f.pensar, sin_entrenar: f['sin-entrenar'], fuentes: f.fuentes && path.resolve(f.fuentes), base: f.base, profesor: f.profesor }) }));
     case 'receta-estado': return out(JSON.stringify(recetaEstado(resto[0], Number(f.max) || 60)));
     case 'receta-parar': return out(JSON.stringify({ parando: recetaParar(resto[0]) }));
@@ -3121,5 +3172,5 @@ if (require.main === module) {
     process.exit(1);
   });
 } else {
-  module.exports = { precargar, numCtx, numCtxInfo, modoMotor, memDisponibleDe, validarSkill, skillParaModelo, buscar, leerWeb, esIpPrivada, htmlATexto, parsearDDG, traducir, parseArgs, textoContexto, opcionesModo, chatStream, _setUso: (u) => { ULTIMO_USO = u; }, _setHost: (h) => { HOST = h; }, recetaEstado, servidorMCP, instalarMCPClaude, configClaudeDesktop, dsLeer, dsValidar, yoBuscar, esLectura, sqlPeligroso, parsearCSV, bdImportarCSV, abrirBD, esquemaBD, herramientasMCP, CONSTITUCION_DEF, dsPrincipios, guiaEntrenamiento };   // para app/test/backend.test.js
+  module.exports = { precargar, numCtx, numCtxInfo, modoMotor, memDisponibleDe, validarSkill, skillParaModelo, buscar, leerWeb, esIpPrivada, htmlATexto, parsearDDG, traducir, parseArgs, textoContexto, opcionesModo, chatStream, _setUso: (u) => { ULTIMO_USO = u; }, _setHost: (h) => { HOST = h; }, recetaEstado, servidorMCP, instalarMCPClaude, configClaudeDesktop, dsLeer, dsValidar, yoBuscar, esLectura, sqlPeligroso, parsearCSV, bdImportarCSV, abrirBD, esquemaBD, herramientasMCP, CONSTITUCION_DEF, dsPrincipios, guiaEntrenamiento, recetaNueva, recetasTodas };   // para app/test/backend.test.js
 }
