@@ -1,6 +1,16 @@
 /* ZenAI: color, cristal, esquinas, tipografía opcional y modo Ahorro. Va después de app.css.
    theme.js escribe --ink --s1..s4 --tx --mut --acc --acc2 --accInk --ga --gb en <html>. */
 @font-face{font-family:"ZenPixel";src:url("assets/fonts/CompassPixel.ttf") format("truetype");font-display:block}
+/* tipografías incluidas (licencia OFL, en assets/fonts/<familia>/OFL.txt): sin descargar nada */
+@font-face{font-family:"Inter";src:url("assets/fonts/inter/Inter.ttf") format("truetype");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Nunito";src:url("assets/fonts/nunito/Nunito.ttf") format("truetype");font-weight:200 1000;font-display:swap}
+@font-face{font-family:"Lora";src:url("assets/fonts/lora/Lora.ttf") format("truetype");font-weight:400 700;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url("assets/fonts/jetbrainsmono/JetBrainsMono.ttf") format("truetype");font-weight:100 800;font-display:swap}
+@font-face{font-family:"Space Grotesk";src:url("assets/fonts/spacegrotesk/SpaceGrotesk.ttf") format("truetype");font-weight:300 700;font-display:swap}
+@font-face{font-family:"Lexend";src:url("assets/fonts/lexend/Lexend.ttf") format("truetype");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Fraunces";src:url("assets/fonts/fraunces/Fraunces.ttf") format("truetype");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Atkinson Hyperlegible";src:url("assets/fonts/atkinsonhyperlegible/AtkinsonHyperlegible-Regular.ttf") format("truetype");font-weight:400;font-display:swap}
+@font-face{font-family:"Atkinson Hyperlegible";src:url("assets/fonts/atkinsonhyperlegible/AtkinsonHyperlegible-Bold.ttf") format("truetype");font-weight:700;font-display:swap}
 
 /* Superficies limpias (barra lateral, chat, hojas, ajustes): sólidas o translúcidas simples, con --ga como siempre.
    El cristal líquido va solo en detalles, como en MixUp 2.5: el compositor flotante de abajo, la búsqueda y la franja

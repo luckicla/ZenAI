@@ -325,7 +325,7 @@ html[data-anim=none] .bar.indet i{animation:none;width:100%!important;opacity:.5
 .hint.gone{display:none}
 
 /* ---------- compositor: chips nuevos ---------- */
-.chip.web[aria-pressed=true],#web-chip[aria-pressed=true]{background:var(--accSoft);color:var(--acct)}
+.chip.web[aria-pressed=true],#web-chip[aria-pressed=true],#fs-chip[aria-pressed=true]{background:var(--accSoft);color:var(--acct)}
 #skill-chip[aria-pressed=true]{background:var(--accSoft);color:var(--acct);max-width:200px}
 #skill-chip .em{font-size:13px;line-height:1}
 #skill-chip .sx{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;margin-right:-4px;flex:none}
@@ -336,7 +336,7 @@ html[data-anim=none] .bar.indet i{animation:none;width:100%!important;opacity:.5
 #eco-chip[aria-pressed=true] span{display:inline}
 #eco-chip[aria-pressed=true]{padding:0 11px 0 9px}
 .crow .chip.nolab span{display:none}
-@media (max-width:1100px){#web-chip:not([aria-pressed=true]) span,#skill-chip:not([aria-pressed=true]) span{display:none}#web-chip:not([aria-pressed=true]),#skill-chip:not([aria-pressed=true]){padding:0 9px}}
+@media (max-width:1100px){#web-chip:not([aria-pressed=true]) span,#fs-chip:not([aria-pressed=true]) span,#skill-chip:not([aria-pressed=true]) span{display:none}#web-chip:not([aria-pressed=true]),#fs-chip:not([aria-pressed=true]),#skill-chip:not([aria-pressed=true]){padding:0 9px}}
 .cbox.pulse{animation:ui-pulsebox 650ms var(--ease-out)}
 html[data-anim=none] .cbox.pulse{animation:none;border-color:var(--acc)}
 .idea{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start}

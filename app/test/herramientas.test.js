@@ -163,6 +163,47 @@ t('código: bloques PETICIÓN/RESPUESTA y bloques ```python', () => {
   assert.deepStrictEqual(DS.dsBloquesCodigo('```js\nx\n```'), []);
 });
 
+// ---------- carpetas conectadas ----------
+t('carpetas: solo dentro de la carpeta conectada (.., rutas absolutas y enlaces), y operaciones con copia y papelera', async () => {
+  const base = tmp(), proy = path.join(base, 'Mi Proyecto'), fuera = path.join(base, 'secreto');
+  fs.mkdirSync(path.join(proy, 'src'), { recursive: true }); fs.mkdirSync(fuera);
+  fs.writeFileSync(path.join(proy, 'src', 'app.py'), 'print("hola")\nx = 1\nx = 1\n'); fs.writeFileSync(path.join(fuera, 'clave.txt'), 'NO');
+  fs.mkdirSync(path.join(proy, 'node_modules', 'z'), { recursive: true });
+  try { fs.symlinkSync(fuera, path.join(proy, 'atajo')); } catch {}
+  const papel = []; const C = require(path.join(APP, 'carpetas.js'))({ ZDIR: path.join(base, '.zenai'), papelera: async p => { papel.push(p); fs.rmSync(p, { recursive: true }); } });
+  await assert.rejects(C.fsOp('listar', {}), /No hay carpetas/);
+  assert.throws(() => C.carpetaAnadir('/'), /no todo el disco/);
+  const l = C.carpetaAnadir(proy); assert.deepStrictEqual(l.map(c => c.nombre), ['mi-proyecto']);
+  for (const r of ['mi-proyecto/../secreto/clave.txt', '../secreto/clave.txt', path.join(fuera, 'clave.txt'), 'mi-proyecto/atajo/clave.txt'])
+    await assert.rejects(C.fsOp('leer', { ruta: r }), /fuera de la carpeta|ninguna carpeta conectada/, r);
+  const ls = await C.fsOp('listar', { ruta: 'mi-proyecto' }); assert(/src\//.test(ls) && /app\.py/.test(ls) && /node_modules\/  \(omitida\)/.test(ls), ls);
+  assert(/   2  x = 1/.test(await C.fsOp('leer', { ruta: 'src/app.py' })), 'con una sola carpeta, el nombre es opcional');
+  assert(/mi-proyecto\/src\/app\.py:1: print/.test(await C.fsOp('buscar', { texto: 'PRINT' })));
+  await assert.rejects(C.fsOp('editar', { ruta: 'mi-proyecto/src/app.py', buscar: 'x = 1', reemplazar: 'x = 2' }), /aparece 2 veces/);
+  assert(/Editado .*Copia del anterior/.test(await C.fsOp('editar', { ruta: 'mi-proyecto/src/app.py', buscar: 'print("hola")', reemplazar: 'print("adiós")' })));
+  assert(/adiós/.test(fs.readFileSync(path.join(proy, 'src', 'app.py'), 'utf8')));
+  assert(fs.readdirSync(path.join(base, '.zenai', 'copias')).length === 1, 'guarda copia antes de editar');
+  assert(/Creado mi-proyecto\/docs\/LEEME\.md/.test(await C.fsOp('escribir', { ruta: 'mi-proyecto/docs/LEEME.md', contenido: '# Hola' })));
+  assert(/Movido/.test(await C.fsOp('mover', { origen: 'mi-proyecto/docs/LEEME.md', destino: 'mi-proyecto/README.md' })));
+  await assert.rejects(C.fsOp('borrar', { ruta: 'mi-proyecto' }), /carpeta conectada entera/);
+  assert(/papelera/.test(await C.fsOp('borrar', { ruta: 'mi-proyecto/README.md' }))); assert.strictEqual(papel.length, 1);
+  fs.writeFileSync(path.join(proy, 'bin.dat'), Buffer.from([1, 0, 2])); await assert.rejects(C.fsOp('leer', { ruta: 'bin.dat' }), /binario/);
+  assert.deepStrictEqual(C.carpetaQuitar('mi-proyecto'), []);
+});
+t('Modelfile: FROM, ADAPTER, TEMPLATE/SYSTEM/LICENSE multilínea, PARAMETER (stop repetido) y MESSAGE', () => {
+  const { parseModelfile } = require(path.join(APP, 'modelfile.js'));
+  const q = '"""';
+  const o = parseModelfile('# c\nFROM ./m.gguf\nADAPTER ./a.gguf\nTEMPLATE ' + q + '{{ .Prompt }}\n' + q + '\nSYSTEM "Eres útil"\nPARAMETER temperature 0.7\nPARAMETER stop "<|im_end|>"\nPARAMETER stop <|x|>\nMESSAGE user ' + q + 'hola\nadiós' + q + '\n');
+  assert.deepStrictEqual(o, { from: './m.gguf', adapters: ['./a.gguf'], template: '{{ .Prompt }}\n', system: 'Eres útil', license: [], parameters: { temperature: 0.7, stop: ['<|im_end|>', '<|x|>'] }, messages: [{ role: 'user', content: 'hola\nadiós' }] });
+});
+t('app: todo lo que carga index.html o requiere main.js va en el paquete (package.json → build.files)', () => {
+  const files = JSON.parse(fs.readFileSync(path.join(APP, 'package.json'), 'utf8')).build.files;
+  const html = fs.readFileSync(path.join(APP, 'index.html'), 'utf8'), main = fs.readFileSync(path.join(APP, 'main.js'), 'utf8');
+  const usados = [...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]).concat([...main.matchAll(/require\('\.\/([^']+)'\)/g)].map(m => m[1]));
+  assert(usados.includes('zcarpetas.js') && usados.includes('carpetas.js'));
+  for (const f of usados) assert(files.includes(f), f + ' no está en package.json → build.files');
+});
+
 // ---------- SQL seguro ----------
 t('bd: solo lectura de verdad (una sentencia SELECT/WITH) y aviso en sentencias destructivas', () => {
   for (const s of ['SELECT 1', 'select * from t;', 'WITH x AS (SELECT 1) SELECT * FROM x', "SELECT 'drop table x' AS t", 'PRAGMA table_info(t)']) assert(CLI.esLectura(s), s);
@@ -261,6 +302,13 @@ t('app/MCP · receta en segundo plano (receta-fondo / receta-estado) y conexión
   fs.writeFileSync(cf, JSON.stringify({ mcpServers: { otro: { command: 'x' } }, preferencias: 1 }));
   await zenai(['mcp', 'instalar']);
   const c2 = JSON.parse(fs.readFileSync(cf, 'utf8')); assert(c2.mcpServers.otro && c2.mcpServers.zenai && c2.preferencias === 1, 'no pisa lo que ya había');
+});
+
+t('CLI · sin GPU NVIDIA la receta no se rompe: deja los datos listos y lo explica; zenai entorno informa', async () => {
+  let r = await zenai(['receta', 'zen-py', '--rapido', '--base', 'prueba:3b', '--profesor', 'prueba:3b', '--fuentes', path.join(HOME, 'fuentes')]);
+  assert.strictEqual(r.code, 0, r.all);
+  assert(/No encuentro una GPU NVIDIA/.test(r.out) && /final\.train\.jsonl/.test(r.out), r.all);
+  r = await zenai(['entorno']); assert.strictEqual(r.code, 0, r.all); assert(/GPU NVIDIA: no encontrada/.test(r.out) && /se instala solo al entrenar/.test(r.out), r.out);
 });
 
 // ---------- MCP ----------

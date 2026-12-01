@@ -82,6 +82,7 @@ const ZWeb = (() => {
   function label(t) {
     if (t.name === 'buscar_web') return [t.status === 'run' ? 'Buscando:' : t.status === 'err' ? 'No se pudo buscar:' : 'Búsqueda:', t.args.q || ''];
     if (t.name === 'leer_web') return [t.status === 'run' ? 'Leyendo:' : t.status === 'err' ? 'No se pudo leer:' : 'Leída:', (t.results[0] && t.results[0].titulo) || host(t.args.url)];
+    if (window.ZCarpetas && ZCarpetas.NOMBRES.has(t.name)) return [t.status === 'run' ? 'Archivos:' : t.status === 'err' ? 'No se pudo:' : 'Hecho:', t.label || t.name];
     return [t.status === 'run' ? 'Ejecutando:' : t.status === 'err' ? 'Falló:' : 'Plugin:', t.label || t.name];
   }
   function status(t) {
@@ -98,9 +99,10 @@ const ZWeb = (() => {
     return (t.args && Object.keys(t.args).length ? '<div class="wr"><b>Entrada</b></div><pre>' + E(clip(JSON.stringify(t.args, null, 1), 600)) + '</pre>' : '') + (t.out ? '<div class="wr"><b>Resultado</b></div><pre>' + E(clip(t.out, 900)) + '</pre>' : '');
   }
   function cardHtml(t, open) {
+    if (window.ZPreguntas && t.name === ZPreguntas.NOMBRE) return ZPreguntas.cardHtml(t);
     const l = label(t), id = 'wt-' + t.id;
     return '<div class="wt ' + (t.status === 'run' ? 'run' : t.status === 'err' ? 'err' : 'ok') + '" data-id="' + t.id + '"><button type="button" class="wt-b" aria-expanded="' + !!open + '" aria-controls="' + id + '">' +
-      '<span class="wi">' + ico(t.name === 'buscar_web' ? 'search' : t.name === 'leer_web' ? 'globe' : 'puzzle') + '</span><span class="wl"><b>' + E(l[0]) + '</b> ' + E(l[1]) + '</span><span class="ws">' + E(status(t)) + '</span>' + ico('chev', 'wc2') + '</button>' +
+      '<span class="wi">' + ico(t.name === 'buscar_web' ? 'search' : t.name === 'leer_web' ? 'globe' : window.ZCarpetas && ZCarpetas.NOMBRES.has(t.name) ? 'folder' : 'puzzle') + '</span><span class="wl"><b>' + E(l[0]) + '</b> ' + E(l[1]) + '</span><span class="ws">' + E(status(t)) + '</span>' + ico('chev', 'wc2') + '</button>' +
       '<div class="wt-r" id="' + id + '"' + (open ? '' : ' hidden') + '>' + detail(t) + '</div></div>';
   }
   function fill(box, ai) {

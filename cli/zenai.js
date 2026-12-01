@@ -712,6 +712,10 @@ async function buscarDDG(q, n, d) {
   const base = d.ddgUrl || 'https://html.duckduckgo.com/html/';
   return parsearDDG(await pedirTexto(base + (base.includes('?') ? '&' : '?') + qs({ q, kl: 'es-es' }), d), n);
 }
+async function buscarDDGLite(q, n, d) {           // versión ligera: a veces responde cuando la normal pide verificación
+  const base = d.ddgLiteUrl || d.ddgUrl || 'https://lite.duckduckgo.com/lite/';   // en las pruebas, el mismo servidor simulado
+  return parsearDDG(await pedirTexto(base + (base.includes('?') ? '&' : '?') + qs({ q, kl: 'es-es' }), d), n);
+}
 async function buscarWikipedia(q, n, d) {
   for (const lang of ['es', 'en']) {
     const base = d.wikiUrl ? d.wikiUrl(lang) : 'https://' + lang + '.wikipedia.org/w/api.php';
@@ -734,13 +738,13 @@ async function buscarBrave(q, n, cfg, d) {
   const j = JSON.parse(await pedirTexto((d.braveUrl || 'https://api.search.brave.com/res/v1/web/search') + '?' + qs({ q, count: n, search_lang: 'es' }), d, { headers: { Accept: 'application/json', 'X-Subscription-Token': String(cfg.braveKey) } }));
   return ((j && j.web && j.web.results) || []).map(x => ({ titulo: lineaLimpia(x.title), url: urlWeb(x.url), snippet: lineaLimpia(x.description).slice(0, 400) })).filter(x => x.url).slice(0, n);
 }
-// motor elegido → DuckDuckGo → Wikipedia (es, luego en). Solo falla si no hay forma de buscar; sin resultados devuelve []
+// motor elegido → DuckDuckGo → DuckDuckGo lite → Wikipedia (es, luego en). Solo falla si no hay forma de buscar; sin resultados devuelve []
 async function buscar(q, n = 5, cfg = {}, d = {}) {
   q = String(q == null ? '' : q).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 300);
   if (!q) throw errWeb('Falta qué buscar.', 'vacio');
   n = Math.min(10, Math.max(1, Math.floor(+n) || 5));
   const elegido = cfg.buscador === 'searxng' ? 'searx' : cfg.buscador === 'brave' ? 'brave' : 'ddg';
-  const orden = [...new Set([elegido, 'ddg', 'wiki'])], fns = { searx: () => buscarSearx(q, n, cfg, d), brave: () => buscarBrave(q, n, cfg, d), ddg: () => buscarDDG(q, n, d), wiki: () => buscarWikipedia(q, n, d) };
+  const orden = [...new Set([elegido, 'ddg', 'ddglite', 'wiki'])], fns = { searx: () => buscarSearx(q, n, cfg, d), brave: () => buscarBrave(q, n, cfg, d), ddg: () => buscarDDG(q, n, d), ddglite: () => buscarDDGLite(q, n, d), wiki: () => buscarWikipedia(q, n, d) };
   let ultimo = null, algunoVacio = false;
   for (const k of orden) {
     try { const r = await fns[k](); if (r.length) return r; algunoVacio = true; } catch (e) { ultimo = e; }
@@ -2626,13 +2630,62 @@ const RECETAS = {
     ],
   },
 };
-function pythonBin() {
+// ---------- entorno de entrenamiento automático (~/.zenai/py): Python aislado + Unsloth con el CUDA adecuado, sin tocar el sistema ----------
+const PY_DIR = path.join(CONFIG_DIR, 'py'), BIN_DIR = path.join(CONFIG_DIR, 'bin');
+const venvPy = () => path.join(PY_DIR, process.platform === 'win32' ? path.join('Scripts', 'python.exe') : path.join('bin', 'python'));
+function pythonBin() {                         // el del entorno de ZenAI si existe; si no, el del sistema
+  if (fs.existsSync(venvPy())) return venvPy();
   for (const b of process.platform === 'win32' ? ['python', 'py'] : ['python3', 'python']) {
     const r = spawnSync(b, ['--version'], { encoding: 'utf8' });
-    if (r.status === 0) return b;
+    if (r.status === 0 && /Python 3/.test(r.stdout + r.stderr)) return b;
   }
   return null;
 }
+function gpuNvidia() {
+  const r = spawnSync('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader'], { encoding: 'utf8', windowsHide: true });
+  return r.status === 0 && r.stdout.trim() ? r.stdout.trim().split(/\r?\n/)[0].replace(/,\s*/, ' · ') : null;
+}
+function uvBin() {
+  const exe = process.platform === 'win32' ? 'uv.exe' : 'uv';
+  for (const f of [path.join(BIN_DIR, exe), path.join(BIN_DIR, 'bin', exe)]) if (fs.existsSync(f)) return f;
+  return spawnSync('uv', ['--version'], { encoding: 'utf8', windowsHide: true }).status === 0 ? 'uv' : null;
+}
+function correr(cmd, args, msg) {
+  const r = spawnSync(cmd, args, { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true, env: { ...process.env, UV_INSTALL_DIR: BIN_DIR, UV_NO_MODIFY_PATH: '1', UV_PYTHON_INSTALL_DIR: path.join(CONFIG_DIR, 'python') } });
+  if (r.status !== 0) throw new Error(msg + (r.error ? ' (' + r.error.message + ')' : ''));
+}
+const entornoListo = () => fs.existsSync(venvPy()) && spawnSync(venvPy(), ['-c', 'import torch, unsloth; assert torch.cuda.is_available()'], { encoding: 'utf8', windowsHide: true, timeout: 300000 }).status === 0;
+// → ruta del Python con Unsloth listo. La primera vez descarga ~5 GB (Python, PyTorch con CUDA y Unsloth).
+function prepararEntorno() {
+  if (entornoListo()) return venvPy();
+  const gpu = gpuNvidia();
+  if (!gpu) { const e = new Error('No encuentro una GPU NVIDIA (nvidia-smi). Para entrenar hace falta una; sin ella usa «Solo preparar los datos» y el cuaderno de Colab.'); e.code = 'sin_gpu'; throw e; }
+  info('GPU: ' + gpu + '. Preparando el entorno de entrenamiento (solo la primera vez; descarga unos 5 GB)…');
+  fs.mkdirSync(BIN_DIR, { recursive: true });
+  let uv = uvBin();
+  if (!uv) {
+    info('Instalando uv (gestor de Python) en ' + BIN_DIR + '…');
+    if (process.platform === 'win32') correr('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://astral.sh/uv/install.ps1 | iex'], 'No se pudo instalar uv.');
+    else correr('sh', ['-c', 'curl -LsSf https://astral.sh/uv/install.sh | sh'], 'No se pudo instalar uv (hace falta curl).');
+    uv = uvBin();
+    if (!uv) throw new Error('No se pudo instalar uv en ' + BIN_DIR + '.');
+  }
+  if (!fs.existsSync(venvPy())) { info('Descargando Python 3.12 (aislado, no toca el del sistema)…'); correr(uv, ['venv', PY_DIR, '--python', '3.12', '--seed'], 'No se pudo crear el entorno de Python.'); }
+  info('Instalando PyTorch con CUDA y Unsloth (lo más largo de esta parte)…');
+  correr(uv, ['pip', 'install', '--python', venvPy(), 'unsloth', '--torch-backend=auto'], 'No se pudo instalar Unsloth. Revisa tu conexión y que los drivers de NVIDIA estén al día, y vuelve a intentarlo.');
+  if (!entornoListo()) throw new Error('Unsloth se instaló, pero PyTorch no ve la GPU. Actualiza los drivers de NVIDIA y vuelve a intentarlo.');
+  out(menta('✓ ') + 'Entorno de entrenamiento listo en ' + PY_DIR);
+  return venvPy();
+}
+async function cmdEntorno(sub) {
+  if (sub === 'borrar') { fs.rmSync(PY_DIR, { recursive: true, force: true }); out(menta('✓ ') + 'Entorno borrado. Se volverá a crear al entrenar.'); return; }
+  if (sub === 'instalar') { prepararEntorno(); return; }
+  const gpu = gpuNvidia();
+  out(violeta(neg('Entorno de entrenamiento')) + dim('  ' + PY_DIR));
+  out('  GPU NVIDIA: ' + (gpu ? menta(gpu) : rojo('no encontrada')));
+  out('  Python + Unsloth: ' + (entornoListo() ? menta('listo') : fs.existsSync(venvPy()) ? rojo('incompleto') + dim(' (zenai entorno instalar)') : dim('sin instalar (se instala solo al entrenar, o: zenai entorno instalar)')));
+}
+
 // ¿la respuesta trae código Python que al menos se puede analizar (sin ejecutarlo)? sin Python instalado, basta con que haya código
 function codigoValido(txt, py) {
   const bloques = dsBloquesCodigo(txt);
@@ -2739,15 +2792,21 @@ async function cmdReceta(cfg, resto, f) {
   const siguiente = `zenai receta ${R.nombre}` + (rapido ? ' --rapido' : '');
   if (f['sin-entrenar']) { out(dim(`  Saltado (--sin-entrenar). Datos listos en ${F('final.train.jsonl')}.\n  Para entrenar en otro equipo: zenai entrenar script y\n  python entrenar_local.py --datos final.train.jsonl --val final.val.jsonl --base ${base} --nombre ${nombre} --sistema "<el de estado.json>"`)); return; }
   if (!est.entrenado) {
-    if (!py) throw new Error('Para entrenar hace falta Python 3 (https://python.org) con una GPU NVIDIA y:  pip install unsloth\n  Luego vuelve a lanzar:  ' + siguiente);
-    if (spawnSync(py, ['-c', 'import unsloth'], { encoding: 'utf8' }).status !== 0) throw new Error('Falta Unsloth. Instálalo con:  ' + py + ' -m pip install unsloth\n  (necesita una GPU NVIDIA; sin ella usa el cuaderno de Colab con ' + F('final.train.jsonl') + ')\n  Luego vuelve a lanzar:  ' + siguiente);
+    let pyE;
+    const envPy = () => { const ob = binarioOllama() || ''; return { ...process.env, OLLAMA_HOST: HOST, ...(ob ? { OLLAMA_BIN: ob } : {}), PYTHONIOENCODING: 'utf-8' }; };
+    try { pyE = prepararEntorno(); }
+    catch (e) {
+      if (e.code !== 'sin_gpu') throw new Error(e.message + '\n  Cuando lo arregles, vuelve a lanzar:  ' + siguiente);
+      out(rojo('  ' + e.message) + dim('\n  Los datos están listos en ' + F('final.train.jsonl') + ' (súbelos al cuaderno de Colab).'));
+      return;
+    }
     await cmdScript({ salida: script }, 'entrenar');
     est.sistema = R.sistema; guardarEst();
-    const sft = spawnSync(py, [script, '--datos', F('final.train.jsonl'), '--val', F('final.val.jsonl'), '--base', base, '--nombre', nombre, '--sistema', R.sistema, '--salida', F('salida'), ...(fs.existsSync(cons + '.dpo.jsonl') ? ['--sin-ollama'] : [])], { stdio: 'inherit' });
+    const sft = spawnSync(pyE, [script, '--datos', F('final.train.jsonl'), '--val', F('final.val.jsonl'), '--base', base, '--nombre', nombre, '--sistema', R.sistema, '--salida', F('salida'), ...(fs.existsSync(cons + '.dpo.jsonl') ? ['--solo-lora'] : [])], { stdio: 'inherit', env: envPy() });
     if (sft.status !== 0) throw new Error('El entrenamiento falló (mira el error de arriba). Corrígelo y vuelve a lanzar:  ' + siguiente);
     if (fs.existsSync(cons + '.dpo.jsonl')) {
       info('Afinando con las preferencias de la autocrítica (DPO)…');
-      const dpo = spawnSync(py, [script, '--modo', 'dpo', '--datos', cons + '.dpo.jsonl', '--desde-lora', path.join(F('salida'), nombre, 'lora'), '--base', base, '--nombre', nombre, '--sistema', R.sistema, '--salida', F('salida-dpo')], { stdio: 'inherit' });
+      const dpo = spawnSync(pyE, [script, '--modo', 'dpo', '--datos', cons + '.dpo.jsonl', '--desde-lora', path.join(F('salida'), nombre, 'lora'), '--base', base, '--nombre', nombre, '--sistema', R.sistema, '--salida', F('salida-dpo')], { stdio: 'inherit', env: envPy() });
       if (dpo.status !== 0) throw new Error('El DPO falló (mira el error de arriba). Vuelve a lanzar:  ' + siguiente);
     }
     est.entrenado = true; guardarEst();
@@ -2956,6 +3015,7 @@ function ayuda() {
     ['zenai --critico "pregunta"', 'modo crítico: borrador → autocrítica → respuesta'],
     ['zenai bd <crear|preguntar|sql|importar|…>', 'bases de datos SQLite en español (zenai bd)'],
     ['zenai receta zen-py', 'crea de principio a fin un experto en Python y ciberseguridad'],
+    ['zenai entorno [instalar|borrar]', 'Python + Unsloth para entrenar (se instala solo la primera vez)'],
     ['zenai mcp', 'servidor MCP para Claude Code, Codex, Cursor…'],
     ['zenai mcp instalar', 'conecta ZenAI con Claude Desktop (y te da el comando para Claude Code y Codex)'],
     ['zenai --web "pregunta"', 'con internet: busca, lee páginas y cita las fuentes'],
@@ -3008,6 +3068,7 @@ async function main() {
     case 'bd': return cmdBd(cfg, resto, f);
     case 'mcp': return resto[0] === 'instalar' ? cmdMcpInstalar() : cmdMcp(cfg);
     case 'receta': return cmdReceta(cfg, resto, f);
+    case 'entorno': return cmdEntorno(resto[0]);
     // para la app (salida en JSON): lanzar en segundo plano, estado y parar
     case 'receta-fondo': return out(JSON.stringify({ pid: recetaLanzar(resto[0], { rapido: f.rapido, pensar: f.pensar, sin_entrenar: f['sin-entrenar'], fuentes: f.fuentes && path.resolve(f.fuentes), base: f.base, profesor: f.profesor }) }));
     case 'receta-estado': return out(JSON.stringify(recetaEstado(resto[0], Number(f.max) || 60)));

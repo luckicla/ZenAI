@@ -308,7 +308,7 @@ $('#sb-show').onclick = () => { setSidebar(true); $('#sb-hide').focus(); };
 // ---------- motor ----------
 function showEngine(e) {
   engine = e;
-  const el = $('#engine'), map = { ready: ['ok', 'Motor listo'], remote: ['ok', 'Equipo remoto'], starting: ['wait', 'Arrancando motor…'], missing: ['bad', 'Falta Ollama'], error: ['bad', e.msg || 'Motor no responde'] };
+  const el = $('#engine'), map = { ready: ['ok', 'Ollama en marcha'], remote: ['ok', 'Ollama en otro equipo'], starting: ['wait', 'Arrancando Ollama…'], missing: ['bad', 'Falta Ollama'], error: ['bad', e.msg || 'Ollama no responde'] };
   const [c, t] = map[e.state] || ['wait', '…'];
   el.className = 'engine ' + c; el.querySelector('span').textContent = t;
   const was = !$('#welcome').hidden;
@@ -454,6 +454,7 @@ function renderModels() {
     const c = catOf(m.name), sl = slowInfo(variantOf(m.name));
     return '<div class="srow" data-model="' + esc(m.name) + '"><div class="sl"><b>' + esc(m.name) + (m.name === active ? '<span class="tag">En uso</span>' : '') + (c && c.sin_censura ? '<span class="tag unc">' + ic('alert') + 'Sin censura</span>' : '') + '</b><small>' + fmtGB(m.size) + (sl ? ' · <span class="fit lento" title="' + esc(slowTip) + '">' + ic('alert') + slowTxt(sl) + '</span>' : '') + '</small></div><div class="sc">' +
       (m.name === active ? '' : '<button class="btn sm" data-use="' + esc(m.name) + '" type="button">Usar</button>') +
+      '<button class="btn sm ghost" data-exp="' + esc(m.name) + '" type="button" title="Guardar el modelo en una carpeta para copiarlo a otro equipo">Exportar</button>' +
       '<button class="btn sm ghost danger" data-del="' + esc(m.name) + '" type="button">Borrar</button></div></div>';
   }).join('') : '<div class="srow"><span class="mut">Aún no hay modelos. Baja uno del catálogo.</span></div>';
   renderCatalog();
@@ -462,6 +463,13 @@ function refocus(match) { const el = $$('#p-models button').find(match); if (el)
 $('#p-models').onclick = async e => {
   const t = e.target, d = t.closest('[data-del]'), u = t.closest('[data-use]'), vt = t.closest('[data-vt]'), cp = t.closest('[data-cpull]'), tp = t.closest('[data-tipo]');
   if (u) useModel(u.dataset.use);
+  const ex = t.closest('[data-exp]');
+  if (ex) {
+    ex.disabled = true; const off = ZAPI.on('modelo:prog', p => toast(p.txt, { key: 'exp', ms: 60000 }));
+    try { const r = await call('modelo:exportar', ex.dataset.exp); if (r) toast('Exportado en ' + r.carpeta, { key: 'exp', ms: 7000 }); }
+    catch (er) { toast(String(er.message || er).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''), { key: 'exp', ms: 7000 }); }
+    finally { off(); ex.disabled = false; }
+  }
   if (d) {
     const mm = models.find(x => x.name === d.dataset.del);
     if (await ZUI.confirmAt(d, { text: '¿Borrar ' + d.dataset.del + '?' + (mm ? ' Libera ' + fmtGB(mm.size) + '.' : ''), ok: 'Borrar' + (mm ? ' · ' + fmtGB(mm.size) : ''), danger: true, icon: 'trash' })) {
@@ -1055,18 +1063,26 @@ async function send(o) {
   if (s.cancelled) { abortEarly(); return; }
   // herramientas: web (si el modelo las soporta) y plugins activos; sin herramientas, internet va en modo RAG
   const toolsOK = canTools(model), plug = window.ZSK ? await ZSK.pluginTools() : { tools: [] };
-  let tools = [], webMode = chat.web ? (toolsOK ? 'tools' : 'rag') : '';
-  if (toolsOK) { if (webMode === 'tools') tools = tools.concat(ZWeb.toolDefs()); tools = tools.concat(plug.tools); }
+  // los modelos pequeños casi nunca deciden buscar por su cuenta (y acaban diciendo que no tienen internet):
+  // con menos de 14B se busca SIEMPRE antes de responder (RAG); los grandes deciden con las herramientas
+  const grande = paramsB(model) >= 14 || CFG.webModo === 'herramientas';
+  let tools = [], webMode = chat.web ? (toolsOK && grande && CFG.webModo !== 'siempre' ? 'tools' : 'rag') : '';
+  const fsOn = !!(chat.fs && window.ZCarpetas && ZCarpetas.hay());
+  if (toolsOK) { if (webMode === 'tools') tools = tools.concat(ZWeb.toolDefs()); if (fsOn) tools = tools.concat(ZCarpetas.toolDefs()); tools = tools.concat(plug.tools); if (window.ZPreguntas && CFG.preguntas !== false) tools = tools.concat(ZPreguntas.toolDefs()); }
+  else if (fsOn) toast('Para trabajar con carpetas hace falta un modelo con herramientas (qwen2.5, qwen2.5-coder, llama3.1…).', { key: 'fsnt', ms: 6000 });
   else if (plug.tools.length && !window.__plnt) { window.__plnt = true; toast('Los plugins necesitan un modelo con herramientas (qwen2.5, llama3.1…). Esta respuesta va sin ellos.', { key: 'plnt', ms: 6000 }); }
   let ragCtx = '';
   if (webMode === 'rag') {
     const lastU = hist.slice().reverse().find(m => m.role === 'user');
-    s.phase = 'Buscando en internet…'; ragCtx = await ZWeb.rag({ ai, query: text || (lastU && lastU.content) || '', num, s, dirty }) || ''; s.phase = '';
+    s.phase = 'Pensando qué buscar…';
+    const query = await consultaBusqueda(model, hist, text || (lastU && lastU.content) || '', num);
+    if (s.cancelled) { abortEarly(); return; }
+    s.phase = 'Buscando en internet…'; ragCtx = await ZWeb.rag({ ai, query, num, s, dirty }) || ''; s.phase = '';
     if (s.cancelled) { abortEarly(); return; }
   }
   // orden estable (sistema · skill · herramientas · ejemplos · resumen · historial · RAG antes del último mensaje): el prefijo se repite byte a byte entre turnos y Ollama reutiliza la caché KV
   hist.forEach((h, k) => { const w = wired[k]; if (h.hoy && w && w.role === 'user') wired[k] = { ...w, content: (w.content ? w.content + '\n\n' : '') + '(Hoy es ' + h.hoy + '.)' }; });   // copia: el mensaje congelado de adjuntos no se toca
-  const pr = ZPerf.armarPrompt({ sistemas: [CFG.sistema, skill && skill.sistema, webMode === 'tools' ? ZWeb.systemTools() : ''], ejemplos: skill ? skill.ejemplos : [], resumen: chat.summary, hist: wired, rag: ragCtx, cont: cont ? 'Continúa exactamente donde te quedaste, sin repetir lo anterior ni saludar.' : '' });
+  const pr = ZPerf.armarPrompt({ sistemas: [CFG.sistema, skill && skill.sistema, webMode === 'tools' ? ZWeb.systemTools() : '', fsOn && toolsOK ? ZCarpetas.systemTools() : '', toolsOK && window.ZPreguntas && CFG.preguntas !== false ? ZPreguntas.systemTools() : ''], ejemplos: skill ? skill.ejemplos : [], resumen: chat.summary, hist: wired, rag: ragCtx, cont: cont ? 'Continúa exactamente donde te quedaste, sin repetir lo anterior ni saludar.' : '' });
   const messages = pr.messages;
   const sysTok = estTok(sysChars(chat) + (chat.summary ? chat.summary.length + 20 : 0));
   const lastAdj = (() => { for (let i = hist.length - 1; i >= 0; i--) if (hist[i].adj && hist[i].adj.length) return hist[i].adj; return null; })();
@@ -1114,7 +1130,9 @@ async function send(o) {
   const runCall = async tc => {
     const fn = (tc && tc.function) || {}; let args = fn.arguments;
     if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = {}; } }
-    const ctx = { ai, s, num, dirty };
+    const ctx = { ai, s, num, dirty, chat };
+    if (window.ZCarpetas && ZCarpetas.NOMBRES.has(fn.name)) return ZCarpetas.exec(fn.name, args || {}, ctx);
+    if (window.ZPreguntas && fn.name === ZPreguntas.NOMBRE) return ZPreguntas.exec(args || {}, ctx);
     return (fn.name === 'buscar_web' || fn.name === 'leer_web') ? ZWeb.exec(fn.name, args || {}, ctx) : ZSK.runTool(fn.name, args || {}, ctx);
   };
   let res = null, turns = 0, noTools = false;
@@ -1171,6 +1189,21 @@ $('#model').onchange = e => { if (e.target.value) { saveCfg({ modelo: e.target.v
 $('#model-chip').onclick = () => (window.ZMenus ? ZMenus.models($('#model-chip')) : palOpen('model'));
 $('#eco-chip').onclick = toggleEco;
 $('#ctx-chip').onclick = () => ($('#ctx-pop').hidden ? ctxPopOpen() : ctxPopClose());
+// la petición del usuario («pero busca si tiene api pq no lo sé») → una búsqueda de verdad («Ollama API documentación»),
+// con el propio modelo (ya cargado) y la conversación reciente; si falla, se limpia a mano
+const RELLENO = /\b(pero|pues|oye|porfa|por favor|busca(?:me)?|buscar|mira(?:me)?|en internet|en google|si|pq|porque|no lo s[eé]|no s[eé]|dime|puedes|podr[ií]as|a ver|y|es que|me|lo|la|el)\b/gi;
+async function consultaBusqueda(model, hist, texto, num) {
+  const recientes = hist.filter(m => m.role === 'user' || m.role === 'assistant').slice(-5).map(m => (m.role === 'user' ? 'Usuario: ' : 'Asistente: ') + String(m.content || '').replace(/\s+/g, ' ').slice(0, 500)).join('\n');
+  const aMano = () => { const q = String(texto).replace(RELLENO, ' ').replace(/[¿?¡!.,]+/g, ' ').replace(/\s+/g, ' ').trim(); return q.length >= 3 ? q : String(texto).trim(); };
+  try {
+    const r = await call('ollama', '/api/chat', { model, stream: false, keep_alive: keepAlive(), options: { ...opts(num), num_ctx: num, temperature: 0, num_predict: 40 }, messages: [
+      { role: 'system', content: 'Escribes consultas para un buscador web. Devuelves SOLO la consulta: 2 a 8 palabras clave, sin comillas ni explicaciones, en el idioma en que haya más información (normalmente inglés para temas técnicos). Usa la conversación para saber de qué se habla: si la última petición dice «eso» o «si tiene API», nombra la cosa.' },
+      { role: 'user', content: 'Conversación:\n' + recientes + '\n\nÚltima petición: ' + texto + '\n\nConsulta:' }] });
+    const q = String((r && r.message && r.message.content) || '').replace(/<think>[\s\S]*?<\/think>/g, '').split('\n').map(x => x.trim()).find(Boolean) || '';
+    const limpia = q.replace(/^(consulta|query|búsqueda)\s*:\s*/i, '').replace(/^["'«]|["'»]$/g, '').trim();
+    return limpia.length >= 3 && limpia.length <= 120 ? limpia : aMano();
+  } catch { return aMano(); }
+}
 async function toggleEco() { await saveCfg({ ahorro: !eco }); syncEco(); toast(eco ? 'Modo Ahorro activado' : 'Modo Ahorro desactivado'); }
 function syncHint() { $('.hint').classList.toggle('gone', (UI.sent || 0) >= 5); }
 function syncCaps() {                             // chip Internet y chip de skill según el chat actual
@@ -1178,8 +1211,20 @@ function syncCaps() {                             // chip Internet y chip de ski
   w.setAttribute('aria-pressed', String(on));
   w.title = on ? (tools ? 'Internet activado: el modelo busca y lee páginas cuando lo necesita. Pulsa para desactivarlo.' : 'Internet activado: buscaré en la web antes de responder (este modelo no usa herramientas). Pulsa para desactivarlo.') : 'Dejar que ZenAI busque en internet para responder (solo en este chat)';
   w.setAttribute('aria-label', 'Internet ' + (on ? 'activado' : 'desactivado'));
+  const f = $('#fs-chip'), fon = !!(cur && cur.fs);
+  if (f) { f.setAttribute('aria-pressed', String(fon)); f.setAttribute('aria-label', 'Carpetas ' + (fon ? 'activadas' : 'desactivadas')); }
   if (window.ZSK) ZSK.syncChip();
 }
+async function fsToggle() {
+  if (!cur) newChat();
+  await ZCarpetas.refrescar();
+  if (!cur.fs && !ZCarpetas.hay()) { ZCarpetas.gestionar(() => { if (ZCarpetas.hay() && cur && !cur.fs) { cur.fs = true; syncCaps(); if (chats.includes(cur)) persist(); } }); return; }
+  cur.fs = !cur.fs; syncCaps(); if (chats.includes(cur)) persist();
+  const m = $('#model').value;
+  toast(cur.fs ? 'Carpetas activadas: ' + ZCarpetas.lista().map(c => c.nombre).join(', ') + (m && !canTools(m) ? '. Este modelo no usa herramientas: elige uno que sí.' : '') : 'Carpetas desactivadas', { ms: 3200, key: 'fs' });
+}
+$('#fs-chip').onclick = () => fsToggle();
+$('#fs-chip').oncontextmenu = e => { e.preventDefault(); ZCarpetas.refrescar().then(() => ZCarpetas.gestionar(syncCaps)); };
 $('#web-chip').onclick = () => {
   if (!cur) newChat(); cur.web = !cur.web; syncCaps(); if (chats.includes(cur)) persist();
   const m = $('#model').value;
@@ -1224,6 +1269,23 @@ function runCreate(statusEl, btn, startFn) {
     }
   });
 }
+$('#import-model').onclick = async () => {
+  let r; try { r = await call('modelo:elegir'); } catch (er) { toast(String(er.message || er).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''), { ms: 6000 }); return; }
+  if (!r) return;
+  const sh = ZUI.sheet({ title: 'Importar modelo', html: '<p class="mut">' + esc(r.ruta) + '</p><label class="fld"><span>Nombre en ZenAI</span><input id="imp-n" class="in" spellcheck="false" value="' + esc(r.sugerido) + '"></label><p id="imp-st" class="mut" role="status"></p>',
+    actions: [{ t: 'Cancelar' }, { t: 'Importar', pri: true, keep: true, run: (close, btn) => {
+      const nombre = slug(sh.body.querySelector('#imp-n').value), st = sh.body.querySelector('#imp-st');
+      if (!nombre) { st.textContent = 'Ponle un nombre.'; return false; }
+      btn.disabled = true; st.textContent = 'Preparando…';
+      const id = uid();
+      handlers.set(id, d => {
+        for (const it of d.items) if (it.status) st.textContent = it.status;
+        if (d.done) { handlers.delete(id); btn.disabled = false; if (d.error) st.textContent = 'Error: ' + d.error; else { toast('«' + nombre + '» importado'); refreshModels(); close(); } }
+      });
+      call('modelo:importar', id, { ruta: r.ruta, nombre }).catch(er => { handlers.delete(id); btn.disabled = false; st.textContent = String(er.message || er).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''); });
+      return false;
+    } }] });
+};
 $('#t-create').onclick = () => {
   const name = slug($('#t-name').value), base = $('#t-base').value;
   if (!name) return toast('Ponle un nombre.'); if (!base) return toast('Elige un modelo base.');
@@ -1341,7 +1403,7 @@ function renderSettings() {
     row('Claro / oscuro', 'Auto sigue al sistema', seg('scheme', 'Esquema', [['auto', 'Auto'], ['light', 'Claro'], ['dark', 'Oscuro']])) +
     row('Acento propio', 'Cambia el color principal del tema', '<input type="color" id="s-acc" value="' + (/^#/.test(u.accent) ? u.accent : '#7cffc4') + '" aria-label="Color de acento"><button class="btn sm" id="s-acc-r" type="button">Quitar</button>') +
     row('Opacidad del fondo', 'Más baja deja ver el escritorio (Mac y Windows)', rng('ga', 30, 100, '%', 'Opacidad del fondo')) +
-    '<div class="srow stack"><div class="sl"><b>Tipografía</b><small>Pilas del sistema, sin descargar nada. «Según el estilo» deja la que trae Normal, Pixel o Ciberseguridad.</small></div><div class="fonts" role="radiogroup" aria-label="Tipografía">' +
+    '<div class="srow stack"><div class="sl"><b>Tipografía</b><small>Todas van incluidas en la app, sin descargar nada. «Según el estilo» deja la que trae Normal, Pixel o Ciberseguridad.</small></div><div class="fonts" role="radiogroup" aria-label="Tipografía">' +
     [['', { name: 'Según el estilo', stack: '' }]].concat(Object.entries(window.ZTheme.FONTS)).map(([id, f]) => '<button class="fcard' + ((u.font || '') === id ? ' on' : '') + '" type="button" role="radio" aria-checked="' + ((u.font || '') === id) + '" data-font-id="' + id + '"><span class="fa"' + (f.stack ? ' style="font-family:' + esc(f.stack) + '"' : '') + '>Aa</span><span class="fn">' + f.name + '</span></button>').join('') + '</div></div>' +
     row('Tamaño de letra del chat', 'De 13 a 19 px', '<input type="range" data-rng="fsize" data-unit=" px" min="13" max="19" step="1" value="' + (u.fsize >= 13 && u.fsize <= 19 ? u.fsize : 15) + '" aria-label="Tamaño de letra del chat"><output class="mono">' + (u.fsize >= 13 && u.fsize <= 19 ? u.fsize : 15) + ' px</output><button class="btn sm" id="s-fs-r" type="button">Por defecto</button>') +
     '<div class="srow stack"><div class="fprev" aria-label="Vista previa"><div class="msg user">¿Me explicas qué es un contexto de 8k?</div><div class="msg ai"><div class="body"><p><b>Claro.</b> Es la memoria de trabajo del modelo: cuánto texto puede tener presente a la vez. <code>8k</code> son unos 8.000 tokens.</p></div></div></div></div></div>' +
@@ -1501,6 +1563,8 @@ function palCmds() {
     { g: A, i: 'battery', t: 'Alternar modo Ahorro', kw: 'batería consumo', sub: eco ? 'Activado' : 'Desactivado', run: toggleEco },
     { g: A, i: 'sidebar', t: 'Mostrar u ocultar barra lateral', kw: 'panel', k: [sc('\\')], run: toggleSidebar },
     { g: A, i: 'globe', t: (cur && cur.web ? 'Desactivar' : 'Activar') + ' Internet en este chat', kw: 'buscar web navegar', run: () => $('#web-chip').click() },
+    { g: A, i: 'folder', t: (cur && cur.fs ? 'Desactivar' : 'Activar') + ' carpetas en este chat', kw: 'archivos proyecto codigo editar', run: () => fsToggle() },
+    { g: A, i: 'folder', t: 'Carpetas conectadas…', kw: 'conectar carpeta proyecto archivos', run: () => ZCarpetas.refrescar().then(() => ZCarpetas.gestionar(syncCaps)) },
     { g: A, i: 'sparkle', t: 'Activar una skill…', kw: 'habilidad rol instrucciones', keep: true, run: () => palMode('skill') },
     { g: A, i: 'search', t: 'Buscar en internet lo que escribo', kw: 'web google', run: () => { const t = $('#inp').value.trim(); if (!t) { toast('Escribe primero lo que quieres buscar.', { key: 'nosq' }); $('#inp').focus(); return; } if (!cur) newChat(); cur.web = true; syncCaps(); send(); } },
     { g: G, i: 'layers', t: 'Modelos', kw: 'bajar borrar instalar', run: () => tab('models') },
