@@ -3,13 +3,13 @@
 (function () {
   const P = (bg, s1, s2, s3, s4, tx, mut) => ({ bg, s1, s2, s3, s4, tx, mut });
   const THEMES = {
-    zen:    { name: 'Zen',    desc: 'oscuro, menta',  acc: '#7cffc4', acc2: '#8b5cff', accL: '#0f9f72',
+    zen:    { name: 'Zen',    desc: 'oscuro, menta',  acc: '#7cffc4', acc2: '#8b5cff', accL: '#0b7d59',
       dark: P('#0a0a0d', '#121218', '#1b1b24', '#262631', '#33333f', '#ece6d6', '#a8a293'),
       light: P('#f3efe3', '#ffffff', '#ebe6d6', '#ddd7c4', '#cfc8b2', '#17171c', '#5e594c') },
     sakura: { name: 'Sakura', desc: 'rosa suave',     acc: '#ff9ec4', acc2: '#c77dff', accL: '#d6366f',
       dark: P('#140c11', '#1e1218', '#2a1a22', '#38232d', '#47303b', '#f5e6ec', '#b79aa7'),
       light: P('#fdf0f4', '#ffffff', '#f8dde6', '#efc9d7', '#e4b4c6', '#2a1520', '#7a5465') },
-    bosque: { name: 'Bosque', desc: 'verde calmado',  acc: '#8fe388', acc2: '#3fb68b', accL: '#2e8b3d',
+    bosque: { name: 'Bosque', desc: 'verde calmado',  acc: '#8fe388', acc2: '#3fb68b', accL: '#25762f',
       dark: P('#0a110d', '#101a14', '#17251c', '#213329', '#2d4338', '#e4efe3', '#9bb2a2'),
       light: P('#eef5ec', '#ffffff', '#dcebd9', '#c9dfc6', '#b5d1b2', '#14221a', '#4c6655') },
     noche:  { name: 'Noche',  desc: 'azul profundo',  acc: '#6cb2ff', acc2: '#8b7bff', accL: '#1d6fe0',
@@ -24,8 +24,30 @@
     dark: P('#040706', '#080d0b', '#0e1612', '#15201a', '#1d2b24', '#d3e8dc', '#7f978a'),
     light: P('#ecefe6', '#f7f8f2', '#e3e7dc', '#d3d9ca', '#c2cab9', '#0f1f18', '#51655a') };
   // Cristal líquido solo en detalles (como MixUp 2.5): gk = barra de abajo (compositor, paleta y avisos), gt = barra de arriba (búsqueda y franja superior)
-  const DEFAULT_UI = { theme: 'zen', scheme: 'dark', accent: '', ga: 88, gb: 20, gk: 52, gt: 55, glass: true, refr: true, corners: 'round', pixel: false, style: 'normal', logo: 'loto' };
+  const DEFAULT_UI = { theme: 'zen', scheme: 'dark', accent: '', ga: 88, gb: 20, gk: 52, gt: 55, glass: true, refr: true, corners: 'round', pixel: false, style: 'normal', logo: 'loto', anim: 'soft' };
   const GLASS_KEYS = ['gk', 'gt'];
+  // Tipografías: pilas del sistema (sin descargar nada) más CompassPixel, que ya viene en la app. Sin elección, manda el estilo.
+  const FONTS = {
+    sistema:    { name: 'Sistema',    stack: '-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif' },
+    redondeada: { name: 'Redondeada', stack: 'ui-rounded,"SF Pro Rounded","Hiragino Maru Gothic ProN",Nunito,"Segoe UI",system-ui,sans-serif' },
+    serif:      { name: 'Serif',      stack: 'ui-serif,"New York",Georgia,"Times New Roman",serif' },
+    mono:       { name: 'Mono',       stack: 'ui-monospace,"SF Mono",Consolas,Menlo,monospace' },
+    legible:    { name: 'Legible',    stack: '"Atkinson Hyperlegible","Atkinson Hyperlegible Next",Verdana,Geneva,sans-serif' },
+    pixel:      { name: 'Pixel',      stack: '"ZenPixel",ui-monospace,Menlo,monospace' },
+  };
+
+  // ---------- contraste (WCAG AA): el acento como texto y el texto sobre el acento se calculan, no se fijan ----------
+  const rgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+  const hexOf = a => '#' + a.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+  const mixHex = (a, b, t) => { const x = rgb(a), y = rgb(b); return hexOf(x.map((v, i) => v * (1 - t) + y[i] * t)); };
+  const relL = h => { const c = rgb(h).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const x = relL(a), y = relL(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const inkFor = acc => (ratio('#ffffff', acc) >= ratio('#0a0a0d', acc) ? '#ffffff' : '#0a0a0d');
+  function textAcc(acc, p) {                      // acento legible como texto pequeño sobre las superficies del tema (≥ 4,5:1)
+    const bgs = [p.s1, mixHex(p.s1, p.tx, 0.12), p.bg];
+    for (let t = 0; t <= 1.0001; t += 0.05) { const c = mixHex(acc, p.tx, t); if (bgs.every(b => ratio(c, b) >= 4.5)) return c; }
+    return p.tx;
+  }
   const mq = q => (window.matchMedia ? matchMedia(q).matches : false);
   const lum = h => { const n = parseInt(h.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
   function scheme(ui, t) {
@@ -33,7 +55,13 @@
     if (t.light0) return 'light';
     return matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   }
-  function apply(ui, eco) {
+  const NONE_CSS = 'html[data-anim=none] *,html[data-anim=none] *::before,html[data-anim=none] *::after{animation:none!important;transition-property:color,background-color,border-color,opacity,fill,stroke!important;transition-duration:80ms!important;transition-delay:0s!important;scroll-behavior:auto!important}\nhtml[data-anim=none] .zk *{animation:none!important}';
+let noneEl = null;
+function noneStyle(on) {
+  if (on) { if (!noneEl) { noneEl = document.createElement('style'); noneEl.textContent = NONE_CSS; document.head.appendChild(noneEl); } }
+  else if (noneEl) { noneEl.remove(); noneEl = null; }
+}
+function apply(ui, eco) {
     ui = { ...DEFAULT_UI, ...ui };
     const cy = ui.style === 'cyber', t = cy ? CYBER : (THEMES[ui.theme] || THEMES.zen), sc = scheme(ui, t), p = t[sc];
     const r = document.documentElement, st = r.style;
@@ -41,13 +69,19 @@
     r.dataset.font = ui.pixel ? 'titles' : 'none';
     r.dataset.style = ui.style === 'pixel' || cy ? ui.style : 'normal';
     r.classList.toggle('eco', !!eco);
+    // tipografía: --sans la usa toda la interfaz; --zf (si hay elección) también manda sobre las reglas propias de cada estilo
+    const fo = FONTS[ui.font];
+    if (fo) { st.setProperty('--sans', fo.stack); st.setProperty('--zf', fo.stack); r.dataset.tipo = ui.font; }
+    else { st.removeProperty('--sans'); st.removeProperty('--zf'); delete r.dataset.tipo; }
+    const fs = Math.round(+ui.fsize);
+    if (fs >= 13 && fs <= 19) st.setProperty('--chat-fs', fs + 'px'); else st.removeProperty('--chat-fs');
     const acc = /^#[0-9a-f]{6}$/i.test(ui.accent) ? ui.accent : (sc === 'light' ? t.accL : t.acc);
     const set = (k, v) => st.setProperty(k, v);
     set('--ink', p.bg); set('--s1', p.s1); set('--s2', p.s2); set('--s3', p.s3); set('--s4', p.s4);
     set('--tx', p.tx); set('--mut', p.mut);
     set('--acc', acc); set('--acc2', sc === 'light' && t.acc2L ? t.acc2L : t.acc2);
     // cursor «›» del compositor en el estilo Ciberseguridad (del color del acento)
-    set('--cy-prompt', 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M5 2.5L10.5 8L5 13.5" fill="none" stroke="' + acc + '" stroke-width="2.2" stroke-linecap="square"/></svg>') + '")'); set('--accInk', lum(acc) > 0.55 ? '#0a0a0d' : '#ffffff');
+    set('--cy-prompt', 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M5 2.5L10.5 8L5 13.5" fill="none" stroke="' + acc + '" stroke-width="2.2" stroke-linecap="square"/></svg>') + '")'); set('--accInk', inkFor(acc)); set('--acct', textAcc(acc, p));
     set('--ga', ui.ga + '%'); set('--gb', ui.gb + 'px');
     // Cristal líquido: valores efectivos. Con prefers-reduced-transparency todo es opaco; en Ahorro el cristal flotante
     // sube a un mínimo para leerse sin desenfoque.
@@ -59,8 +93,11 @@
     GLASS_KEYS.forEach(k => { set('--z' + k, eff[k] + '%'); set('--z' + k + 'n', (eff[k] / 100).toFixed(3)); });
     const glass = ui.glass !== false;
     r.classList.toggle('glass', glass);
-    r.classList.toggle('glass-live', glass && !eco && !rm && !rt);                                  // reflejos que siguen al puntero y animaciones
-    r.classList.toggle('glass-refr', glass && ui.refr !== false && !eco && !rm && !rt && ui.corners !== 'pixel');   // desplazamiento sutil (SVG)
+    // Animaciones (Completas / Suaves / Ninguna) son independientes del modo Ahorro. Con prefers-reduced-motion manda «Ninguna».
+    const an = ['full', 'soft', 'none'].includes(ui.anim) ? ui.anim : 'soft', ef = rm ? 'none' : an;
+    r.dataset.anim = ef; r.dataset.animPref = an; noneStyle(ef === 'none');
+    r.classList.toggle('glass-live', glass && !eco && ef === 'full' && !rt);                        // reflejos que siguen al puntero y destello de la paleta
+    r.classList.toggle('glass-refr', glass && ui.refr !== false && !eco && ef !== 'none' && !rt && ui.corners !== 'pixel');   // desplazamiento sutil (SVG)
     r.classList.toggle('no-blur', rt || eco);
     document.dispatchEvent(new CustomEvent('ztheme', { detail: { s1: p.s1, tx: p.tx, ga: +ui.ga } }));   // la barra de título de Windows toma estos colores
     return sc;
@@ -69,7 +106,7 @@
   let last = null; const _apply = apply;
   const wrapped = (ui, eco) => { last = [ui, eco]; return _apply(ui, eco); };
   ['(prefers-reduced-motion: reduce)', '(prefers-reduced-transparency: reduce)'].forEach(q => { try { matchMedia(q).addEventListener('change', () => last && _apply(last[0], last[1])); } catch (e) {} });
-  window.ZTheme = { THEMES, CYBER, DEFAULT_UI, apply: wrapped };
+  window.ZTheme = { THEMES, CYBER, DEFAULT_UI, FONTS, apply: wrapped, ratio, textAcc, inkFor };
 
   // ---------- cristal: reflejo que sigue al puntero, pulgar de lente, «peek» y altura del compositor ----------
   const doc = document, root = doc.documentElement;

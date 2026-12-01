@@ -27,7 +27,10 @@ const COLAB = 'https://github.com/luckicla/ZenAI/tree/main/training';
 const IS_MAC = ZAPI.platform === 'darwin';
 const sc = k => (IS_MAC ? '⌘' : 'Ctrl ') + k;
 let CFG = {}, UI = {}, chats = [], cur = null, models = [], engine = { state: 'starting' }, streaming = null, eco = true, view = 'chat', edit = null, PLAN = null, CAT = null;
+let CITE = false;                                 // en respuestas con fuentes, [1] se pinta como botón
 const handlers = new Map();
+const NOTHINK = new Set();                        // modelos que rechazan `think`: se recuerda por modelo (UI.noThink)
+let PULLS = [];                                   // descargas en curso; el estado real vive en el proceso principal
 
 document.documentElement.dataset.os = IS_MAC ? 'mac' : ZAPI.platform === 'win32' ? 'win' : ZAPI.platform === 'linux' ? 'linux' : 'other';
 if (!IS_MAC && ZAPI.platform !== 'win32') document.documentElement.classList.add('solid');
@@ -44,10 +47,9 @@ function setStyle(st) {
   saveUI(st === 'pixel' ? { style: 'pixel', corners: 'pixel', pixel: true, logo: 'loto-pixel' } : st === 'cyber' ? { style: 'cyber', corners: 'round', pixel: false, logo: 'loto-pixel' } : { style: 'normal', corners: 'round', pixel: false, logo: 'loto' });
   call('icon:set', logoId()); applyLogo();
 }
-function toast(t, ms = 3200) {
-  const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; $('#toasts').appendChild(d);
-  setTimeout(() => d.remove(), ms);
-}
+const toast = (t, o) => ZUI.toast(t, o);            // avisos apilados abajo a la derecha (ui.js)
+const bw = (i, pct) => i.style.setProperty('--p', String(Math.max(0, Math.min(100, +pct || 0)) / 100));
+const mdl = n => String(n || '').replace(/:latest$/, '');
 function startStream(path, body, cb) {
   const id = uid();
   handlers.set(id, d => { cb(d); if (d.done) handlers.delete(id); });
@@ -62,6 +64,7 @@ async function saveUI(patch) {
 async function saveCfg(patch) { CFG = (await call('cfg:set', patch)) || { ...CFG, ...patch }; eco = !!CFG.ahorro; window.ZTheme.apply(UI, eco); return CFG; }
 // num_ctx sale del plan de memoria (RAM del equipo y modelo); en Ahorro el tope es 8192 y 2 hilos
 const opts = () => ({ num_thread: eco ? 2 : 4, num_ctx: (PLAN && PLAN.num_ctx) || (eco ? 2048 : 4096), temperature: +CFG.temp });
+const keepAlive = () => (eco ? '10m' : '2h');      // recargar el modelo en cada mensaje es lo que hacía parecer colgada la app
 const ctxLabel = n => (n >= 1024 ? Math.round(n / 1024) + 'k' : String(n));
 let planTok = 0;
 async function refreshPlan() {
@@ -70,16 +73,94 @@ async function refreshPlan() {
   if (tok === planTok) { PLAN = p; syncCtxChip(); const o = $('#s-mem-o'); if (o) o.innerHTML = memNote(); }
   return p;
 }
-function syncCtxChip() {
-  const c = $('#ctx-chip'), p = PLAN; if (!c) return;
-  c.hidden = !p || !$('#model').value; if (c.hidden) return;
-  c.querySelector('span').textContent = 'Contexto ' + ctxLabel(p.num_ctx);
-  const kb = p.kvBytesToken ? Math.round(p.kvBytesToken / 1024) + ' KB' : null;
-  c.title = ['Contexto de ' + p.num_ctx.toLocaleString('es') + ' tokens' + (p.ctx_max ? ' (el modelo admite hasta ' + p.ctx_max.toLocaleString('es') + ')' : ''),
-    p.remoto ? 'Equipo remoto: no conozco su RAM, uso un contexto prudente.' : 'RAM del equipo: ' + p.ramTotal + ' GB' + (p.modeloGB ? ' · modelo: ' + p.modeloGB + ' GB' : '') + (kb ? ' · caché de ' + kb + '/token (' + p.kv + ')' : ''),
-    p.ahorro && p.ctx_ram && p.ctx_ram > 8192 ? 'El modo Ahorro lo limita a 8k; sin él cabrían ' + ctxLabel(p.ctx_ram) + '.' : '',
-    !p.motorPropio && !p.remoto ? 'El motor no lo arrancó ZenAI: cuento con caché f16 por seguridad.' : ''].filter(Boolean).join('\n');
+// ---------- medidor de contexto ----------
+// Cifras exactas: prompt_eval_count + eval_count del último trozo de Ollama, guardadas en el chat. Antes de la primera respuesta, caracteres / 3,5 (≈).
+const fmtN = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const ctxLimit = chat => (PLAN && PLAN.num_ctx) || (chat && chat.ctx && chat.ctx.num) || 0;
+function ctxParts(chat) {                         // estimaciones por partes (caracteres / 3,5)
+  const hist = chat ? chat.msgs.slice(chat.sumUpTo || 0) : [];
+  const sys = estTok(sysChars(chat) + (chat && chat.summary ? chat.summary.length + 20 : 0));
+  let h = 0, adj = 0, last = null;
+  for (const m of hist) { h += estTok((m.content || '').length); if (m.adj && m.adj.length) last = m.adj; }
+  if (last) adj = last.reduce((n, a) => n + (a.chars ? estTok(a.chars) : 600 * Math.max(1, a.frames ? a.frames.length || 1 : 1)), 0);
+  return { sys, hist: h, adj };
 }
+function ctxState(chat) {
+  const lim = ctxLimit(chat); if (!lim) return null;
+  const c = chat && chat.ctx, exact = !!c, parts = ctxParts(chat);
+  const used = exact ? c.p + c.e : parts.sys + parts.hist + parts.adj, pct = used / lim * 100;
+  return { lim, used, exact, pct, lvl: pct >= 90 ? 'red' : pct >= 75 ? 'amber' : '', parts, c };
+}
+const ctxPctOf = c => (c && c.ctx ? (c.ctx.p + c.ctx.e) / (c.ctx.num || ctxLimit(c) || 1) * 100 : 0);
+function syncCtxChip() {
+  const c = $('#ctx-chip'); if (!c) return;
+  const st = ctxState(cur); c.hidden = !st || !$('#model').value; if (c.hidden) { ctxPopClose(); return; }
+  c.dataset.lvl = st.lvl;
+  c.querySelector('span').textContent = (st.exact ? '' : '≈ ') + fmtN(st.used) + ' / ' + fmtN(st.lim) + ' · ' + Math.round(st.pct) + ' %';
+  const rg = c.querySelector('svg'); rg.style.setProperty('--v', String(Math.min(100, st.pct)));
+  c.setAttribute('aria-label', 'Contexto: ' + fmtN(st.used) + ' de ' + fmtN(st.lim) + ' tokens (' + Math.round(st.pct) + ' %)');
+  if (!$('#ctx-pop').hidden) ctxPopFill();
+}
+const ctxNote = st => st.lvl ? 'A partir de aquí el modelo empieza a olvidar o inventar; se resumirá solo.' : '';
+function ctxPopFill() {
+  const st = ctxState(cur), p = PLAN, pop = $('#ctx-pop'); if (!st) return;
+  const row = (l, v) => '<div class="cr"><span>' + l + '</span><b>' + v + '</b></div>';
+  const t = n => '≈ ' + fmtN(n);
+  const res = st.exact ? st.c.e : 0, hist = st.exact ? Math.max(0, st.c.p - st.parts.sys - st.parts.adj) : st.parts.hist;
+  const kb = p && p.kvBytesToken ? Math.round(p.kvBytesToken / 1024) + ' KB' : null;
+  const ram = !p ? '' : p.remoto ? 'Equipo remoto: no conozco su RAM, uso un contexto prudente.' : 'RAM del equipo: ' + p.ramTotal + ' GB' + (p.modeloGB ? ' · modelo: ' + p.modeloGB + ' GB' : '') + (kb ? ' · caché de ' + kb + '/token (' + p.kv + ')' : '') +
+    (p.ramLibre != null ? ' · libre ahora: ' + p.ramLibre + ' GB' : '') + (p.ahorro && p.ctx_ram && p.ctx_ram > 8192 ? '. El modo Ahorro lo limita a 8k; sin él cabrían ' + ctxLabel(p.ctx_ram) + '.' : '');
+  const LIM = { modelo: 'lo que admite el modelo', ram: 'tu RAM libre', tope: 'el tope de seguridad', ahorro: 'el modo Ahorro' }, limTxt = p && p.limite && LIM[p.limite] ? 'Ahora lo limita ' + LIM[p.limite] + '.' : '';
+  const busy = !!streaming || compacting;
+  pop.innerHTML = '<div class="ch2"><b>Contexto de este chat</b><span class="lvl">' + (st.exact ? 'exacto' : 'estimado ≈') + '</span></div>' +
+    '<div class="cbig ' + st.lvl + '"><b>' + (st.exact ? '' : '≈ ') + fmtN(st.used) + '</b><span> / ' + fmtN(st.lim) + ' tokens · ' + Math.round(st.pct) + ' %</span></div>' +
+    '<div class="bar ' + st.lvl + '"><i style="--p:' + (Math.min(100, st.pct) / 100) + '"></i></div>' +
+    (ctxNote(st) ? '<p class="cwarn ' + st.lvl + '">' + ctxNote(st) + '</p>' : '') +
+    '<div class="ctab">' + row('Instrucciones y resumen', t(st.parts.sys)) + row('Historial', t(hist)) + (st.parts.adj ? row('Adjuntos', t(st.parts.adj)) : '') +
+    row('Última respuesta', st.exact ? fmtN(res) : '—') + row('Límite', fmtN(st.lim)) + row('Velocidad', st.exact && st.c.tps ? st.c.tps + ' tokens/s' : '—') + '</div>' +
+    (ram || limTxt ? '<p class="cram">' + esc((limTxt ? limTxt + ' ' : '') + ram) + '</p>' : '') +
+    '<div class="cact"><button class="btn sm" id="cx-compact" type="button"' + (busy || !cur || cur.msgs.length < 3 ? ' disabled' : '') + '>Compactar ahora</button><button class="btn sm" id="cx-new" type="button"' + (busy || !cur || !cur.msgs.length ? ' disabled' : '') + '>Nuevo chat con resumen</button></div>';
+}
+function ctxPopOpen() {
+  const c = $('#ctx-chip'), pop = $('#ctx-pop'); if (c.hidden) return;
+  ctxPopFill(); pop.hidden = false; c.setAttribute('aria-expanded', 'true');
+  const r = c.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left)) + 'px'; pop.style.top = Math.max(8, r.top - h - 8) + 'px';
+}
+function ctxPopClose() { const pop = $('#ctx-pop'); if (pop.hidden) return; pop.hidden = true; $('#ctx-chip').setAttribute('aria-expanded', 'false'); }
+$('#ctx-pop').onclick = e => {
+  if (e.target.closest('#cx-compact')) compactNow();
+  else if (e.target.closest('#cx-new')) newWithSummary();
+};
+document.addEventListener('mousedown', e => { if (!$('#ctx-pop').hidden && !e.target.closest('#ctx-pop,#ctx-chip')) ctxPopClose(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#ctx-pop').hidden) { ctxPopClose(); e.stopPropagation(); $('#ctx-chip').focus(); } }, true);
+async function compactNow() {
+  if (streaming || compacting || !cur) return;
+  const model = $('#model').value; if (!model) return toast('Elige un modelo primero.');
+  const chat = cur, s = { cancelled: false, id: null }; compacting = true; ctxPopFill();
+  const tt = ZUI.toast('Resumiendo la conversación…', { key: 'cmpnow', ms: 180000, action: { label: 'Cancelar', run: () => { s.cancelled = true; if (s.id) call('abort', s.id); } } });
+  s.progress = (i, n) => { if (tt && tt.el) tt.el.querySelector('.tt').textContent = 'Resumiendo la conversación (' + i + '/' + n + ')…'; };
+  try { await compactIfNeeded(chat, model, s, null, { force: true, all: true }); } catch {}
+  compacting = false; ZUI.dismiss(tt);
+  if (s.cancelled) toast('Resumen cancelado', { ms: 2000 });
+  else if (s.compacted) { toast('Conversación compactada'); persist(); } else toast(s.failed ? 'No se pudo resumir ahora. Inténtalo de nuevo.' : 'Todavía es corta: no hay nada que compactar.', 4000);
+  syncCtxChip(); renderList(); if (!$('#ctx-pop').hidden) ctxPopFill();
+}
+async function newWithSummary() {
+  if (streaming || compacting || !cur || !cur.msgs.length) return;
+  const model = $('#model').value; if (!model) return toast('Elige un modelo primero.');
+  const src = cur, tmp = { msgs: src.msgs, summary: src.summary || '', sumUpTo: src.sumUpTo || 0 }, s = { cancelled: false, id: null };
+  compacting = true; ctxPopFill();
+  const tt = ZUI.toast('Resumiendo para el chat nuevo…', { key: 'cmpnew', ms: 180000, action: { label: 'Cancelar', run: () => { s.cancelled = true; if (s.id) call('abort', s.id); } } });
+  s.progress = (i, n) => { if (tt && tt.el) tt.el.querySelector('.tt').textContent = 'Resumiendo para el chat nuevo (' + i + '/' + n + ')…'; };
+  try { await compactIfNeeded(tmp, model, s, null, { force: true, all: true, keep: 0 }); } catch {}
+  compacting = false; ZUI.dismiss(tt);
+  if (s.cancelled) { toast('Resumen cancelado', { ms: 2000 }); ctxPopFill(); return; }
+  if (!tmp.summary) { toast('No se pudo resumir ahora. Inténtalo de nuevo.', 4000); ctxPopFill(); return; }
+  ctxPopClose(); cancelEdit(); newChat(); cur.summary = tmp.summary; cur.sumUpTo = 0;
+  renderList(); renderChat(true); tab('chat'); $('#inp').focus(); persist(); toast('Chat nuevo con el resumen de «' + src.title + '»', 4000);
+}
+
 const pct = el => ((el.value - el.min) / (el.max - el.min) * 100) + '%';
 const syncRanges = root => (root || document).querySelectorAll('input[type=range]').forEach(r => r.style.setProperty('--p', pct(r)));
 document.addEventListener('input', e => { if (e.target.type === 'range') e.target.style.setProperty('--p', pct(e.target)); });
@@ -103,7 +184,9 @@ function hl(code, lang) {
   return out + esc(code.slice(last));
 }
 function inline(s) {
-  return esc(s).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<i>$2</i>');
+  let h = esc(s).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<i>$2</i>');
+  if (CITE) h = h.replace(/\[(\d{1,2})\](?!\()/g, '<button class="cite" type="button" data-n="$1" aria-label="Fuente $1">$1</button>');
+  return h;
 }
 function block(t) {
   let out = '', list = null;
@@ -118,18 +201,20 @@ function block(t) {
   }
   close(); return out;
 }
-function md(src) {
+function md(src, fast, cite) {                   // fast: sin resaltar el código (durante el streaming); cite: [1] se pinta como botón de fuente
+  CITE = !!cite;
   return src.split('```').map((p, i) => {
     if (i % 2 === 0) return block(p);
     const nl = p.indexOf('\n'), lang = nl >= 0 ? p.slice(0, nl).trim() : '', code = nl >= 0 ? p.slice(nl + 1).replace(/\n$/, '') : '';
-    return '<div class="code"><div class="ch"><span>' + (esc(lang) || 'código') + '</span><button class="cp" type="button">' + ic('copy') + 'Copiar</button></div><pre><code>' + hl(code, lang) + '</code></pre></div>';
+    return '<div class="code"><div class="ch"><span>' + (esc(lang) || 'código') + '</span><button class="cp" type="button">' + ic('copy') + 'Copiar</button></div><pre><code>' + (fast ? esc(code) : hl(code, lang)) + '</code></pre></div>';
   }).join('');
 }
 
 // ---------- vistas y barra lateral ----------
 const TITLES = { models: 'Modelos', train: 'Entrenar', settings: 'Ajustes' };
 function setTitle() {
-  $('#ttl').textContent = view === 'chat' ? (cur && cur.msgs.length ? cur.title : 'Nuevo chat') : '';
+  const t = view === 'chat' ? (cur && cur.msgs.length ? cur.title : 'Nuevo chat') : '';
+  $('#ttl').textContent = t; $('#ttl').title = t;
 }
 function tab(t) {
   view = t;
@@ -138,6 +223,9 @@ function tab(t) {
   setTitle();
   if (t === 'models') { refreshModels(); loadCatalog(); }
   if (t === 'settings') renderSettings();
+  if (t === 'skills' || t === 'plugins') window.ZSK && ZSK.show(t);
+  document.dispatchEvent(new Event('zview'));
+  syncBusy();
 }
 $('#nav').onclick = e => { const b = e.target.closest('.nav'); if (b) tab(b.dataset.tab); };
 document.addEventListener('click', e => {
@@ -149,6 +237,8 @@ function setSidebar(open, save = true) {
   if (save) saveUI({ sb: open });
 }
 const sbOpen = () => !$('#app').classList.contains('nosb');
+// ventana estrecha: la barra lateral se pliega sola (sin guardar la preferencia) y vuelve al ensanchar
+{ let narrow = null; const mq = matchMedia('(max-width:860px)'), f = () => { if (narrow === mq.matches) return; const was = narrow; narrow = mq.matches; if (was === null && !narrow) return; setSidebar(!narrow && UI.sb !== false, false); }; mq.addEventListener('change', f); window.__narrowInit = f; }
 const toggleSidebar = () => setSidebar(!sbOpen());
 $('#sb-hide').onclick = () => { setSidebar(false); $('#sb-show').focus(); };
 $('#sb-show').onclick = () => { setSidebar(true); $('#sb-hide').focus(); };
@@ -176,10 +266,10 @@ $('#inst-go').onclick = async () => {
 $('#inst-retry').onclick = () => call('engine:start');
 ZAPI.on('install', d => {
   const b = $('#inst-bar'), i = b.querySelector('i'), s = b.querySelector('small');
-  if (d.phase === 'start') { i.style.width = '3%'; s.textContent = 'Conectando con ollama.com…'; }
+  if (d.phase === 'start') { bw(i, 3); s.textContent = 'Conectando con ollama.com…'; }
   else if (d.phase === 'retry') { s.textContent = 'Probando otra descarga… (' + d.msg + ')'; }
-  else if (d.phase === 'download') { const p = d.total ? d.got / d.total * 100 : Math.min(90, 5 + d.got / 2e7); i.style.width = p + '%'; s.textContent = 'Descargando… ' + fmtGB(d.got) + (d.total ? ' de ' + fmtGB(d.total) : ''); }
-  else if (d.phase === 'unzip') { i.style.width = '100%'; s.textContent = 'Instalando…'; }
+  else if (d.phase === 'download') { const p = d.total ? d.got / d.total * 100 : Math.min(90, 5 + d.got / 2e7); bw(i, p); s.textContent = 'Descargando… ' + fmtGB(d.got) + (d.total ? ' de ' + fmtGB(d.total) : ''); }
+  else if (d.phase === 'unzip') { bw(i, 100); s.textContent = 'Instalando…'; }
   else if (d.phase === 'done') s.textContent = 'Instalado en ' + d.dest;
   else if (d.phase === 'error') $('#inst-msg').textContent = 'Error: ' + d.msg;
 });
@@ -187,7 +277,7 @@ ZAPI.on('install', d => {
 // ---------- modelos ----------
 async function refreshModels() {
   try { models = ((await call('ollama', '/api/tags')).models || []).sort((a, b) => a.name.localeCompare(b.name)); } catch { models = []; }
-  renderModels(); fillSelects(); if (!streaming) renderChat();
+  renderModels(); fillSelects(); softChat();
 }
 function fillSelects() {
   const opt = models.map(m => '<option>' + esc(m.name) + '</option>').join('') || '<option value="">(sin modelos)</option>';
@@ -198,7 +288,12 @@ function fillSelects() {
   }
   syncModelChip();
 }
-function syncModelChip() { $('#model-name').textContent = $('#model').value || 'Sin modelo'; refreshPlan(); ATT.sync(); }
+function syncModelChip() {
+  const m = $('#model').value, c = m && catOf(m);
+  $('#model-name').textContent = m ? mdl(m) : 'Sin modelo'; refreshPlan(); ATT.sync();
+  document.documentElement.dataset.unc = c && c.sin_censura ? '1' : '0';   // «Sin filtros» del estilo Ciberseguridad solo si el modelo es sin_censura en el catálogo
+  syncCaps();
+}
 function useModel(name) {
   const sel = $('#model'); if (![...sel.options].some(o => o.value === name)) return;
   sel.value = name; saveCfg({ modelo: name }); syncModelChip(); renderModels();
@@ -208,16 +303,40 @@ const TIPOS = { seguridad: 'Seguridad', chat: 'Chat', codigo: 'Código', vision:
 const catF = { q: '', tipo: '', unc: false }, catSel = {};
 const FIT_T = { cabe: 'Cabe', justo: 'Justo', nocabe: 'No cabe' }, FIT_R = { cabe: 0, justo: 1, nocabe: 2 };
 const ORIGEN = { vivo: 'al día', 'caché': 'copia guardada', copia: 'copia incluida', ninguno: 'lista básica' };
-let pulling = null;                               // { tag, cat, pct, text }
+const pullOf = tag => PULLS.find(p => p.tag === tag);
+const pullText = p => p.state === 'retry' ? p.info : p.total ? p.fase + ' · ' + Math.round(p.pct) + '% · ' + fmtGB(p.completed) + ' de ' + fmtGB(p.total) : p.fase + ' ' + p.tag + '…';
 const initialModel = () => (CAT && CAT.modelo_inicial) || 'llama3.2:3b';
 const fallbackCat = () => ({ origen: 'ninguno', modelos: SUGG.map(([tag, d]) => ({ id: tag, nombre: tag, tipos: ['chat'], sin_censura: /sin censura/.test(d), desc: d, variantes: [{ tag, params: '', ram_gb: 0 }] })) });
 async function loadCatalog(force) {
   let c = null; try { c = await call('catalog:get', !!force); } catch {}
   CAT = c && c.modelos && c.modelos.length ? c : { ...fallbackCat(), ram: c && c.ram, modelo_inicial: c && c.modelo_inicial };
-  renderModels(); if (!streaming && !(cur && cur.msgs.length)) renderChat();
+  renderModels(); softChat();
 }
 const instName = tag => { const m = models.find(x => x.name === tag || x.name === tag + ':latest' || x.name.replace(/:latest$/, '') === tag); return m ? m.name : null; };
 const catOf = name => CAT && CAT.modelos.find(m => m.variantes.some(v => v.tag === name || v.tag + ':latest' === name));
+// ---------- hardware: ¿irá lento? (sin GPU y más de 4B → «Lento en tu equipo») ----------
+const HW0 = (() => {
+  let g = '';
+  try { const c = document.createElement('canvas'), x = c.getContext('webgl'), e = x && x.getExtension('WEBGL_debug_renderer_info'); g = e ? String(x.getParameter(e.UNMASKED_RENDERER_WEBGL)) : ''; } catch {}
+  return { cores: navigator.hardwareConcurrency || 4, gpuName: g };
+})();
+function hwInfo() {                               // el backend puede aportar núcleos y GPU (CAT.ram / PLAN); si no, se deduce aquí
+  const r = (CAT && CAT.ram) || {}, p = PLAN || {}, soft = /swiftshader|llvmpipe|software|microsoft basic/i.test(HW0.gpuName), apple = /apple/i.test(HW0.gpuName);
+  const cores = r.nucleos || r.cores || p.nucleos || p.cores || (HW0.cores >= 8 && !apple ? Math.round(HW0.cores / 2) : HW0.cores);
+  let gpu = r.gpu != null ? r.gpu : p.gpu != null ? p.gpu : (/apple m|nvidia|geforce|rtx|radeon|amd|arc /i.test(HW0.gpuName) && !soft);
+  if (typeof gpu === 'string') gpu = !/^(ninguna|no|none|false)$/i.test(gpu);
+  return { cores, gpu: !!gpu };
+}
+const paramsB = v => { const m = /(\d+(?:[.,]\d+)?)\s*([bm])\b/i.exec(String((v && (v.params || v.tag)) || v || '').replace(/^.*:/, m => m)); return m ? (+m[1].replace(',', '.')) / (/m/i.test(m[2]) ? 1000 : 1) : 0; };
+function slowInfo(v) {                            // → {tps} si va lento, o null
+  const hw = hwInfo(); if (hw.gpu) return null;
+  const b = paramsB(v) || paramsB(v && v.tag); if (!(b > 4)) return null;
+  const gb = (v && (v.disco_gb || v.ram_gb)) || b * 0.62, tps = (6 + 3 * hw.cores) / gb * 0.8;
+  return { tps: tps < 1.5 ? 1 : Math.round(tps) };
+}
+const slowTxt = sl => 'Lento en tu equipo (~' + sl.tps + ' tok/s)';
+const slowTip = 'Sin tarjeta gráfica compatible, el modelo corre en la CPU: ' + 'las respuestas tardan bastante y el primer mensaje más aún.';
+const variantOf = name => { const c = catOf(name); return c ? c.variantes.find(v => v.tag === name || v.tag + ':latest' === name) || { tag: name, params: '' } : { tag: name, params: '' }; };
 const vsorted = m => m.variantes.slice().sort((a, b) => (a.ram_gb || a.disco_gb || 0) - (b.ram_gb || b.disco_gb || 0));
 function ramUtil() { const r = CAT && CAT.ram; return r ? Math.max(r.total * 0.8, r.disp || 0) - 1.5 : 0; }   // GB útiles para un modelo
 function fit(ramGb) {                             // Cabe / Justo / No cabe según la RAM del equipo
@@ -239,37 +358,39 @@ function catFiltered() {
   return catSorted(CAT.modelos.filter(m => (!catF.tipo || (m.tipos || []).includes(catF.tipo)) && (!catF.unc || m.sin_censura) &&
     toks.every(t => norm([m.nombre, m.id, m.autor, m.desc, (m.tipos || []).join(' '), m.sin_censura ? 'sin censura' : '', m.variantes.map(v => v.tag).join(' ')].join(' ')).includes(t))));
 }
-function catCard(m) {
-  const vs = vsorted(m), v = selVar(m), f = fit(v.ram_gb), inst = instName(v.tag), active = inst && inst === ($('#model').value || CFG.modelo);
+function catCard(m, rec) {
+  const vs = vsorted(m), v = selVar(m), f = fit(v.ram_gb), sl = slowInfo(v), inst = instName(v.tag), active = inst && inst === ($('#model').value || CFG.modelo);
   const chips = vs.map(x => { const fx = fit(x.ram_gb), on = x.tag === v.tag; return '<button class="vchip' + (on ? ' on' : '') + '" type="button" role="radio" aria-checked="' + on + '" data-mid="' + esc(m.id) + '" data-vt="' + esc(x.tag) + '" title="' + esc(x.tag + (fx ? ' · ' + FIT_T[fx] : '')) + '">' + (fx ? '<i class="fdot ' + fx + '"></i>' : '') + esc(x.params || x.tag) + (instName(x.tag) ? ic('check', 'ok') : '') + '</button>'; }).join('');
   const info = [v.disco_gb ? v.disco_gb + ' GB en disco' : '', v.ram_gb ? '~' + v.ram_gb + ' GB de RAM' : '', v.ctx_max ? 'contexto hasta ' + ctxLabel(v.ctx_max) : ''].filter(Boolean).join(' · ');
-  const mine = pulling && pulling.tag === v.tag;
+  const mine = pullOf(v.tag);
   const act = inst ? '<span class="tag mutd">Instalado</span>' + (active ? '<span class="tag">En uso</span>' : '<button class="btn sm" data-use="' + esc(inst) + '" type="button">Usar</button>')
-    : mine ? '<button class="btn sm" data-cstop type="button">Parar</button>'
-    : '<button class="btn sm pri" data-cpull="' + esc(v.tag) + '" data-mid="' + esc(m.id) + '" type="button"' + (pullId ? ' disabled' : '') + '>' + ic('download') + 'Bajar</button>';
+    : mine ? '<button class="btn sm" data-cstop="' + esc(v.tag) + '" type="button">Parar</button>'
+    : '<button class="btn sm pri" data-cpull="' + esc(v.tag) + '" data-mid="' + esc(m.id) + '" type="button">' + ic('download') + 'Bajar</button>';
   const meta = [m.autor, m.espanol ? 'español ' + m.espanol : '', m.licencia].filter(Boolean).map(esc).join(' · ');
-  return '<div class="mrow"><div class="mtop"><b>' + esc(m.nombre) + '</b>' + (m.sin_censura ? '<span class="tag unc">' + ic('alert') + 'Sin censura</span>' : '') +
+  return '<div class="mrow' + (rec ? ' rec' : '') + '" data-mid="' + esc(m.id) + '"><div class="mtop"><b>' + esc(m.nombre) + '</b>' + (m.sin_censura ? '<span class="tag unc">' + ic('alert') + 'Sin censura</span>' : '') +
     (m.recomendado_portatil ? '<span class="tag">Para portátil</span>' : '') + (m.tipos || []).map(t => '<span class="tag mutd">' + esc(TIPOS[t] || t) + '</span>').join('') + '</div>' +
     (m.desc ? '<p class="mdesc">' + esc(m.desc) + '</p>' : '') + (meta ? '<p class="mmeta">' + meta + '</p>' : '') +
     (m.sin_censura && m.nota_censura ? '<p class="mnote">' + esc(m.nota_censura) + '</p>' : '') +
     '<div class="vrow" role="radiogroup" aria-label="Variantes de ' + esc(m.nombre) + '">' + chips + '</div>' +
-    '<div class="mact"><div class="minfo">' + esc(info) + (f ? ' <span class="fit ' + f + '" title="' + esc('Tu equipo: ' + CAT.ram.total + ' GB de RAM, unos ' + ramUtil().toFixed(1) + ' GB útiles para el modelo') + '"><i class="fdot ' + f + '"></i>' + FIT_T[f] + '</span>' : '') + '</div><div class="sc">' + act + '</div></div>' +
-    (mine ? '<div class="cprog" data-tag="' + esc(v.tag) + '"><div class="bar"><i style="width:' + pulling.pct + '%"></i></div><small>' + esc(pulling.text) + '</small></div>' : '') + '</div>';
+    '<div class="mact"><div class="minfo">' + esc(info) + (f ? ' <span class="fit ' + f + '" title="' + esc('Tu equipo: ' + CAT.ram.total + ' GB de RAM, unos ' + ramUtil().toFixed(1) + ' GB útiles para el modelo') + '"><i class="fdot ' + f + '"></i>' + FIT_T[f] + '</span>' : '') + (sl ? ' <span class="fit lento" title="' + esc(slowTip) + '">' + ic('alert') + slowTxt(sl) + '</span>' : '') + '</div><div class="sc">' + act + '</div></div>' +
+    (mine ? '<div class="cprog" data-tag="' + esc(v.tag) + '"><div class="bar"><i style="--p:' + (mine.pct / 100) + '"></i></div><small>' + esc(pullText(mine)) + '</small></div>' : '') + '</div>';
 }
 function renderCatalog() {
-  if (!CAT) { $('#cat-list').innerHTML = '<div class="srow"><span class="mut">Cargando catálogo…</span></div>'; return; }
+  if (!CAT) { $('#cat-list').innerHTML = [0, 1, 2].map(() => '<div class="skrow" aria-hidden="true"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>').join('') + '<span class="sr">Cargando catálogo…</span>'; return; }
   const tipos = Object.keys(TIPOS).filter(t => CAT.modelos.some(m => (m.tipos || []).includes(t)));
   $('#cat-fil').innerHTML = [['', 'Todos']].concat(tipos.map(t => [t, TIPOS[t]])).map(([t, l]) => '<button class="chip" type="button" data-tipo="' + t + '" aria-pressed="' + (catF.tipo === t) + '"><span>' + l + '</span></button>').join('') +
     (CAT.modelos.some(m => m.sin_censura) ? '<button class="chip unc" id="cat-unc" type="button" aria-pressed="' + catF.unc + '">' + ic('alert') + '<span>Sin censura</span></button>' : '');
   $('#cat-meta').textContent = (CAT.ram ? 'Tu equipo: ' + CAT.ram.total + ' GB de RAM · ' : '') + 'catálogo' + (CAT.actualizado ? ' del ' + CAT.actualizado : '') + ' (' + (ORIGEN[CAT.origen] || CAT.origen) + ')';
-  const l = catFiltered();
-  $('#cat-list').innerHTML = l.length ? l.map(catCard).join('') : '<div class="srow"><span class="mut">Ningún modelo coincide con la búsqueda.</span></div>';
+  const l = catFiltered(), plain = !catF.q && !catF.tipo && !catF.unc;
+  const recs = plain && CAT.ram ? l.filter(m => m.recomendado_portatil && vsorted(m).some(v => fit(v.ram_gb) === 'cabe' && !slowInfo(v))).slice(0, 3) : [];
+  $('#cat-list').innerHTML = l.length ? (recs.length ? '<div class="rechead">' + ic('sparkle') + 'Recomendado para tu equipo</div>' + recs.map(m => catCard(m, true)).join('') + '<div class="rechead mut">Más modelos</div>' : '') + l.filter(m => !recs.includes(m)).map(m => catCard(m)).join('')
+    : '<div class="empty"><span class="eic">' + ic('search') + '</span><b>Ningún modelo coincide</b><span>Prueba con otra palabra o quita los filtros.</span><button class="btn sm" id="cat-reset" type="button">Quitar filtros</button></div>';
 }
 function renderModels() {
   const active = $('#model').value || CFG.modelo;
   $('#inst-list').innerHTML = models.length ? models.map(m => {
-    const c = catOf(m.name);
-    return '<div class="srow"><div class="sl"><b>' + esc(m.name) + (m.name === active ? '<span class="tag">En uso</span>' : '') + (c && c.sin_censura ? '<span class="tag unc">' + ic('alert') + 'Sin censura</span>' : '') + '</b><small>' + fmtGB(m.size) + '</small></div><div class="sc">' +
+    const c = catOf(m.name), sl = slowInfo(variantOf(m.name));
+    return '<div class="srow" data-model="' + esc(m.name) + '"><div class="sl"><b>' + esc(m.name) + (m.name === active ? '<span class="tag">En uso</span>' : '') + (c && c.sin_censura ? '<span class="tag unc">' + ic('alert') + 'Sin censura</span>' : '') + '</b><small>' + fmtGB(m.size) + (sl ? ' · <span class="fit lento" title="' + esc(slowTip) + '">' + ic('alert') + slowTxt(sl) + '</span>' : '') + '</small></div><div class="sc">' +
       (m.name === active ? '' : '<button class="btn sm" data-use="' + esc(m.name) + '" type="button">Usar</button>') +
       '<button class="btn sm ghost danger" data-del="' + esc(m.name) + '" type="button">Borrar</button></div></div>';
   }).join('') : '<div class="srow"><span class="mut">Aún no hay modelos. Baja uno del catálogo.</span></div>';
@@ -279,14 +400,18 @@ function refocus(match) { const el = $$('#p-models button').find(match); if (el)
 $('#p-models').onclick = async e => {
   const t = e.target, d = t.closest('[data-del]'), u = t.closest('[data-use]'), vt = t.closest('[data-vt]'), cp = t.closest('[data-cpull]'), tp = t.closest('[data-tipo]');
   if (u) useModel(u.dataset.use);
-  if (d && confirm('¿Borrar ' + d.dataset.del + '?')) {
-    try { await call('ollama', '/api/delete', { model: d.dataset.del }, 'DELETE'); toast('Borrado'); } catch (er) { toast(er.message); }
-    refreshModels();
+  if (d) {
+    const mm = models.find(x => x.name === d.dataset.del);
+    if (await ZUI.confirmAt(d, { text: '¿Borrar ' + d.dataset.del + '?' + (mm ? ' Libera ' + fmtGB(mm.size) + '.' : ''), ok: 'Borrar' + (mm ? ' · ' + fmtGB(mm.size) : ''), danger: true, icon: 'trash' })) {
+      try { await call('ollama', '/api/delete', { model: d.dataset.del }, 'DELETE'); toast('«' + d.dataset.del + '» borrado'); } catch (er) { toast(er.message); }
+      refreshModels();
+    }
   }
+  if (t.closest('#cat-reset')) { catF.q = ''; catF.tipo = ''; catF.unc = false; $('#cat-q').value = ''; renderCatalog(); }
   if (vt) { catSel[vt.dataset.mid] = vt.dataset.vt; renderCatalog(); refocus(b => b.dataset.vt === vt.dataset.vt && b.dataset.mid === vt.dataset.mid); }
   if (tp) { catF.tipo = tp.dataset.tipo; renderCatalog(); refocus(b => b.dataset.tipo === tp.dataset.tipo); }
   if (t.closest('#cat-unc')) { catF.unc = !catF.unc; renderCatalog(); $('#cat-unc').focus(); }
-  if (t.closest('[data-cstop]') && pullId && pullId !== 'x') call('abort', pullId);
+  const cs = t.closest('[data-cstop]'); if (cs) call('pull:cancel', cs.dataset.cstop);
   if (cp) {
     const m = CAT && CAT.modelos.find(x => x.id === cp.dataset.mid);
     if (m && m.sin_censura && !UI.uncAck) { saveUI({ uncAck: true }); toast('No rechaza peticiones: tú decides cómo usarlo.', 7000); }   // aviso informativo, solo la primera vez
@@ -295,266 +420,684 @@ $('#p-models').onclick = async e => {
 };
 $('#cat-q').oninput = e => { catF.q = e.target.value; renderCatalog(); };
 $('#reload-models').onclick = () => { refreshModels(); loadCatalog(true); };
-let pullId = null;
-function paintPull() {                            // progreso en la tarjeta del catálogo
-  if (!pulling) return;
-  $$('.cprog').forEach(e => { if (e.dataset.tag === pulling.tag) { e.querySelector('i').style.width = pulling.pct + '%'; e.querySelector('small').textContent = pulling.text; } });
-}
-async function pull(name, viaCat) {
-  name = (name || '').trim(); if (!name || pullId) return;
-  const box = $('#pull-status'), bar = box.querySelector('i'), txt = box.querySelector('small');
-  const upd = (pct, text) => { pulling.pct = pct; pulling.text = text; bar.style.width = pct + '%'; txt.textContent = text; paintPull(); };
+let customPull = '';                               // la última descarga lanzada desde «Bajar por nombre»
+function pull(name, viaCat) {
+  name = (name || '').trim(); if (!name || pullOf(name)) return;
   const cm = catOf(name); if (cm && cm.variantes.some(v => v.tag === name)) catSel[cm.id] = name;
-  pulling = { tag: name, cat: !!viaCat, pct: 0, text: '' };
-  box.hidden = !!viaCat; $('#pull-stop').hidden = !!viaCat; $('#pull-go').disabled = true; pullId = 'x';
-  upd(0, 'Preparando ' + name + '…'); renderCatalog();
-  pullId = await startStream('/api/pull', { model: name, stream: true }, d => {
-    for (const it of d.items) {
-      if (it.total && it.completed != null) { const p = +(it.completed / it.total * 100).toFixed(1); upd(p, name + ' · ' + p.toFixed(0) + '% · ' + fmtGB(it.completed) + ' de ' + fmtGB(it.total)); }
-      else if (it.status) upd(pulling.pct, name + ' · ' + it.status);
-    }
-    if (d.done) {
-      pullId = null; $('#pull-stop').hidden = true; $('#pull-go').disabled = false;
-      const fin = pulling; pulling = null;
-      if (d.error) { txt.textContent = 'Error: ' + d.error; if (fin.cat) toast('No se pudo bajar: ' + d.error, 5000); box.hidden = !!fin.cat && !d.error; }
-      else if (d.aborted) txt.textContent = 'Parado';
-      else {
-        toast(name + ' listo');
-        refreshModels().then(() => { if (!models.some(m => m.name === CFG.modelo)) { const n = instName(name); if (n) useModel(n); } });
-      }
-      renderCatalog();
-    }
-  }) || null;
+  if (!viaCat) customPull = name;
+  PULLS = PULLS.concat([{ tag: name, state: 'run', pct: 0, completed: 0, total: 0, bps: 0, fase: 'Preparando', info: '' }]); paintPulls(true);
+  call('pull:start', name).catch(e => { PULLS = PULLS.filter(p => p.tag !== name); paintPulls(true); toast('No se pudo bajar: ' + e.message, 5000); });
 }
-$('#pull-go').onclick = () => pull($('#pull-name').value);
+$('#pull-go').onclick = () => { pull($('#pull-name').value); };
 $('#pull-name').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pull(e.target.value); } };
-$('#pull-stop').onclick = () => { if (pullId && pullId !== 'x') call('abort', pullId); };
+$('#pull-stop').onclick = () => { if (customPull) call('pull:cancel', customPull); };
+// indicador de la barra lateral, tarjetas del catálogo y «Bajar por nombre»; se actualiza en sitio para no romper clics ni foco
+let pullKey = '';
+const ringSet = (svg, pct) => { const v = svg.querySelector('.v'); if (v) { v.style.strokeDasharray = '100'; v.style.strokeDashoffset = String(100 - Math.max(0, Math.min(100, pct))); } };
+function paintPulls(force) {
+  const n = PULLS.length, tot = PULLS.reduce((a, p) => a + p.total, 0), done = PULLS.reduce((a, p) => a + p.completed, 0), pct = tot ? Math.round(done / tot * 100) : 0;
+  const key = PULLS.map(p => p.tag).join('|');
+  const ring = $('#dl-ring'); ring.hidden = !n; $('#dl-w').classList.toggle('has', n > 0);
+  ring.classList.toggle('retry', n > 0 && PULLS.every(p => p.state === 'retry'));
+  ring.title = n ? n + ' ' + (n > 1 ? 'descargas en curso' : 'descarga en curso') : '';
+  ringSet(ring.querySelector('svg'), pct); $('#dl-txt').textContent = n > 1 ? n + ' descargando · ' + pct + ' %' : n ? pct + ' %' : '';
+  const box = $('#dl-box');
+  if (key !== pullKey || force) {
+    box.innerHTML = PULLS.map(p => '<div class="dlrow" data-tag="' + esc(p.tag) + '"><div class="dlh"><b>' + esc(p.tag) + '</b><button class="ibtn" type="button" data-dlx="' + esc(p.tag) + '" title="Cancelar la descarga" aria-label="Cancelar la descarga de ' + esc(p.tag) + '">' + ic('x') + '</button></div><div class="bar"><i></i></div><small></small></div>').join('');
+    if (key !== pullKey) { pullKey = key; if (view === 'models') { renderCatalog(); } }
+  }
+  for (const p of PULLS) {
+    const r = box.querySelector('.dlrow[data-tag="' + CSS.escape(p.tag) + '"]'); if (!r) continue;
+    bw(r.querySelector('i'), p.pct);
+    r.querySelector('small').textContent = p.state === 'retry' ? p.info : p.total ? Math.round(p.pct) + ' % · ' + fmtGB(p.completed) + ' de ' + fmtGB(p.total) + (p.bps > 0 ? ' · ' + (p.bps / 1e6 >= 10 ? Math.round(p.bps / 1e6) : (p.bps / 1e6).toFixed(1)) + ' MB/s' : '') : p.fase + '…';
+    $$('.cprog').forEach(e => { if (e.dataset.tag === p.tag) { bw(e.querySelector('i'), p.pct); e.querySelector('small').textContent = pullText(p); } });
+  }
+  const cp = pullOf(customPull), st = $('#pull-status');
+  st.hidden = !cp; $('#pull-stop').hidden = !cp;
+  if (cp) { bw(st.querySelector('i'), cp.pct); st.querySelector('small').textContent = pullText(cp); }
+}
+$('#dl-box').onclick = e => { const x = e.target.closest('[data-dlx]'); if (x) call('pull:cancel', x.dataset.dlx); };
+ZAPI.on('pulls', l => { PULLS = Array.isArray(l) ? l : []; paintPulls(); });
+ZAPI.on('pull:end', d => {
+  PULLS = PULLS.filter(p => p.tag !== d.tag); paintPulls(true);
+  if (d.ok) {
+    toast(d.tag + ' descargado y listo');
+    refreshModels().then(() => { if (!models.some(m => m.name === CFG.modelo)) { const n = instName(d.tag); if (n) useModel(n); } });
+  } else if (d.error) toast('No se pudo bajar ' + d.tag + ': ' + d.error, 5500);
+  else if (d.aborted) toast('Descarga de ' + d.tag + ' cancelada');
+});
+// clic en la notificación del sistema: se abre la app y se selecciona ese modelo
+ZAPI.on('select-model', async d => {
+  await refreshModels(); const n = d && instName(d.tag);
+  if (n) { useModel(n); tab('chat'); $('#inp').focus(); }
+});
+ZAPI.on('focus-chat', d => { if (d && chats.some(c => c.id === d.id) && !streaming) openChat(d.id); else tab('chat'); });
 
 // ---------- chats ----------
-let saveT = null;
-const persist = () => { clearTimeout(saveT); saveT = setTimeout(() => call('chats:set', chats.slice(0, 100)), 700); };
-function newChat() { cur = { id: uid(), title: 'Chat nuevo', ts: Date.now(), msgs: [] }; chats.unshift(cur); renderList(); renderChat(); return cur; }
+let saveT = null, renameId = null, renameVal = '', listBusy = false, lastNew = null, shown = null, heroSig = '';
+const flushChats = () => {
+  const ok = chats.filter(c => c.msgs.some(m => !m.error));
+  const keep = ok.filter(c => c.pinned).concat(ok.filter(c => !c.pinned)).slice(0, 100);
+  return call('chats:set', keep.map(c => (c.msgs.some(m => m.error) ? { ...c, msgs: c.msgs.filter(m => !m.error) } : c)));
+};
+const persist = () => { clearTimeout(saveT); saveT = setTimeout(flushChats, 700); };
+// el chat nuevo es un borrador: no entra en `chats` hasta el primer mensaje, así no se acumulan chats vacíos
+function newChat() { cur = { id: uid(), title: 'Chat nuevo', ts: Date.now(), msgs: [] }; renderList(); renderChat(true); syncCaps(); return cur; }
 function dayGroup(ts) {
   if (!ts) return 'Anteriores';
   const s0 = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((s0(new Date()) - s0(new Date(ts))) / 864e5);
   return diff <= 0 ? 'Hoy' : diff === 1 ? 'Ayer' : 'Anteriores';
 }
-const sortedChats = () => chats.slice().sort((a, b) => (b.ts || 0) - (a.ts || 0));
-function renderList() {
-  const q = norm($('#chatsearch').value.trim());
-  const list = sortedChats().filter(c => !q || norm(c.title).includes(q) || c.msgs.some(m => norm(m.content).includes(q)));
-  let h = '', g = null;
-  for (const c of list) {
-    const k = dayGroup(c.ts);
-    if (k !== g) { g = k; h += '<div class="gl" role="presentation">' + k + '</div>'; }
-    h += '<div class="chat' + (c === cur ? ' on' : '') + '" role="listitem"><button class="ct" data-id="' + c.id + '" type="button"' + (c === cur ? ' aria-current="true"' : '') + '>' + esc(c.title) + '</button><button class="x" data-x="' + c.id + '" type="button" title="Borrar chat" aria-label="Borrar chat ' + esc(c.title) + '">' + ic('x') + '</button></div>';
+const sortedChats = () => chats.slice().sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.ts || 0) - (a.ts || 0));
+// título automático: la primera frase, cortada en una palabra entera y con «…»
+function autoTitle(t) {
+  t = String(t || '').replace(/\s+/g, ' ').trim();
+  const m = t.match(/^(.{8,}?[.!?])(\s|$)/); let s = m ? m[1] : t;
+  if (s.length > 48) { s = s.slice(0, 48); const k = s.lastIndexOf(' '); if (k > 20) s = s.slice(0, k); s = s.replace(/[\s,;:.¿¡]+$/, '') + '…'; }
+  return s || 'Chat nuevo';
+}
+function hilite(text, q) {                        // resalta la primera coincidencia (la normalización conserva las posiciones)
+  const k = norm(text).indexOf(q); if (k < 0 || !q) return esc(text);
+  return esc(text.slice(0, k)) + '<mark>' + esc(text.slice(k, k + q.length)) + '</mark>' + esc(text.slice(k + q.length));
+}
+function snippetOf(c, q) {
+  for (const m of c.msgs) {
+    if (m.error || !m.content) continue; const k = norm(m.content).indexOf(q); if (k < 0) continue;
+    const a = Math.max(0, k - 22), t = m.content.slice(a, k + q.length + 46).replace(/\s+/g, ' ');
+    return (a > 0 ? '…' : '') + hilite(t, q);
   }
-  $('#chatlist').innerHTML = h || '<div class="none">' + (q ? 'Sin resultados' : 'Aún no hay chats') + '</div>';
-  setTitle();
+  return '';
+}
+function renderList() {
+  const q = norm($('#chatsearch').value.trim()), fa = document.activeElement, fid = fa && fa.closest && fa.closest('#chatlist .chat') ? fa.closest('.chat').dataset.id : null;
+  const list = sortedChats().filter(c => !q || norm(c.title).includes(q) || c.msgs.some(m => !m.error && norm(m.content).includes(q)));
+  let h = '', g = null; const gen = streaming && streaming.chat, rov = list.find(c => c === cur) || list[0];
+  for (const c of list) {
+    const k = c.pinned ? 'Fijados' : dayGroup(c.ts);
+    if (k !== g) { g = k; h += '<div class="gl" role="presentation">' + k + '</div>'; }
+    const pc = ctxPctOf(c), on = c === cur, ren = renameId === c.id;
+    const sn = q && !norm(c.title).includes(q) ? snippetOf(c, q) : '';
+    h += '<div class="chat' + (on ? ' on' : '') + (c === gen ? ' gen' : '') + (lastNew === c.id ? ' new' : '') + '" role="option" data-id="' + c.id + '" id="ch-' + c.id + '" aria-selected="' + on + '" tabindex="' + (c === rov && !ren ? 0 : -1) + '" title="' + esc(c.title) + '">' +
+      (c.pinned ? ic('pin', 'pinic') : '') +
+      (ren ? '<input class="ren" value="' + esc(renameVal) + '" maxlength="120" aria-label="Nuevo nombre del chat" spellcheck="false">' : '<span class="ctw"><span class="ctt">' + (q ? hilite(c.title, q) : esc(c.title)) + '</span>' + (sn ? '<span class="csn">' + sn + '</span>' : '') + '</span>') +
+      (pc >= 75 ? '<i class="cdot ' + (pc >= 90 ? 'red' : 'amber') + '" title="Contexto al ' + Math.round(pc) + ' %"></i>' : '') +
+      (ren ? '' : '<button class="cmore" type="button" data-more tabindex="-1" aria-label="Más acciones de ' + esc(c.title) + '">' + ic('dots') + '</button>') + '</div>';
+  }
+  lastNew = null; listBusy = true;
+  $('#chatlist').innerHTML = h || (q
+    ? '<div class="empty"><span class="eic">' + ic('search') + '</span><b>Sin resultados para «' + esc($('#chatsearch').value.trim().slice(0, 30)) + '»</b><span>Ningún chat lo menciona.</span><button class="btn sm" type="button" data-ask>Preguntarlo en un chat nuevo</button></div>'
+    : '<div class="empty"><span class="eic">' + ic('chat') + '</span><b>Aún no hay chats</b><span>Tus conversaciones aparecen aquí y no salen de tu equipo.</span><button class="btn sm" type="button" data-newc>Nuevo chat <kbd>' + sc('N') + '</kbd></button></div>');
+  if (renameId) { const i = $('#chatlist .ren'); if (i) { i.focus(); i.select(); } }
+  else if (fid) { const r = $('#ch-' + fid); if (r) r.focus({ preventScroll: true }); }
+  listBusy = false; setTitle();
 }
 $('#chatsearch').oninput = renderList;
-$('#chatsearch').onkeydown = e => { if (e.key === 'Escape' && e.target.value) { e.target.value = ''; renderList(); e.stopPropagation(); } };
+$('#chatsearch').onkeydown = e => {
+  if (e.key === 'Escape' && e.target.value) { e.target.value = ''; renderList(); e.stopPropagation(); }
+  else if (e.key === 'ArrowDown') { const r = $('#chatlist .chat'); if (r) { e.preventDefault(); r.focus(); } }
+};
 function openChat(id) {
-  if (streaming) return toast('Espera a que termine la respuesta.');
   const c = chats.find(k => k.id === id); if (!c) return;
-  cancelEdit(); cur = c; renderList(); renderChat(); tab('chat');
+  if (c === cur && view === 'chat') { $('#inp').focus(); return; }
+  cancelEdit(); cur = c; renderList(); renderChat(true); tab('chat'); syncCaps(); syncBusy();
 }
-$('#chatlist').onclick = e => {
-  const x = e.target.closest('[data-x]');
-  if (x) {
-    if (streaming && streaming.chat && streaming.chat.id === x.dataset.x) return toast('Espera a que termine la respuesta.');
-    chats = chats.filter(c => c.id !== x.dataset.x); if (cur && cur.id === x.dataset.x) { cur = chats[0] || null; cancelEdit(); }
-    renderList(); renderChat(); persist(); return;
+// ----- acciones sobre un chat (también las usa el menú contextual) -----
+function renameChat(id) {
+  const c = chats.find(k => k.id === id); if (!c) return;
+  if (!sbOpen()) setSidebar(true);
+  renameId = id; renameVal = c.title; renderList();
+}
+function commitRename(save) {
+  if (!renameId) return; const c = chats.find(k => k.id === renameId), v = renameVal.trim(), id = renameId; renameId = null;
+  if (save && c && v && v !== c.title) { c.title = v.slice(0, 120); c.custom = true; persist(); }
+  renderList(); const r = $('#ch-' + id); if (r && document.activeElement === document.body) r.focus({ preventScroll: true });
+}
+function deleteChat(id) {
+  const c = chats.find(k => k.id === id); if (!c) return;
+  if (streaming && streaming.chat === c) return toast('Este chat está generando. Páralo antes de borrarlo.', { key: 'nodel' });
+  const idx = chats.indexOf(c), wasCur = cur === c, row = $('#ch-' + id);
+  const doIt = () => {
+    chats = chats.filter(k => k !== c);
+    if (wasCur) { cur = null; cancelEdit(); renderChat(true); syncCaps(); }
+    renderList(); persist();
+  };
+  if (row && ZUI.level() !== 'none') { row.classList.add('rm'); setTimeout(doIt, 190); } else doIt();
+  ZUI.toast('Chat eliminado', { key: 'del-' + id, ms: 6000, action: { label: 'Deshacer', run: () => {
+    if (!chats.includes(c)) chats.splice(Math.min(idx, chats.length), 0, c);
+    if (wasCur && (!cur || !cur.msgs.length)) { cur = c; renderChat(true); syncCaps(); tab('chat'); }
+    lastNew = c.id; renderList(); persist();
+  } } });
+}
+function pinChat(id) { const c = chats.find(k => k.id === id); if (!c) return; c.pinned = !c.pinned; persist(); renderList(); toast(c.pinned ? 'Chat fijado arriba' : 'Chat desfijado', { ms: 1800, key: 'pin' }); }
+function dupChat(id) {
+  const c = chats.find(k => k.id === id); if (!c) return;
+  const n = JSON.parse(JSON.stringify(c)); n.id = uid(); n.title = (c.title + ' (copia)').slice(0, 120); n.ts = Date.now(); n.pinned = false; n.custom = true; n.ctx = null;
+  n.msgs = n.msgs.filter(m => !m.error); chats.unshift(n); lastNew = n.id; persist(); openChat(n.id); toast('Chat duplicado', { ms: 1800, key: 'dup' });
+}
+function download(name, text, type) {
+  const a = document.createElement('a'), u = URL.createObjectURL(new Blob([text], { type: type || 'text/markdown' }));
+  a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
+}
+const fileSlug = t => (String(t || 'chat').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'chat');
+function chatMarkdown(c) {
+  const out = ['# ' + c.title, '', '_Exportado de ZenAI · ' + new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }) + '_', ''];
+  for (const m of c.msgs) {
+    if (m.error) continue;
+    if (m.role === 'user') out.push('## Tú', '', m.content || '', ...(m.adj && m.adj.length ? ['', '_Adjuntos: ' + m.adj.map(a => a.name).join(', ') + '_'] : []), '');
+    else out.push('## ZenAI' + (m.meta ? ' · ' + m.meta.split(' · ')[0] : ''), '', m.content || '', ...(m.sources && m.sources.length ? ['', '**Fuentes**', ...m.sources.map(x => x.n + '. [' + (x.titulo || x.dom) + '](' + x.url + ')')] : []), '');
   }
-  const c = e.target.closest('.ct'); if (c) openChat(c.dataset.id);
+  return out.join('\n');
+}
+function exportChat(id) { const c = chats.find(k => k.id === id) || (cur && cur.id === id ? cur : null); if (!c || !c.msgs.length) return toast('No hay nada que exportar todavía.'); download(fileSlug(c.title) + '.md', chatMarkdown(c)); toast('Exportado como Markdown', { ms: 2200, key: 'exp' }); }
+function clearEmptyChats() { const n = chats.length; chats = chats.filter(c => c.msgs.length || c === cur); renderList(); persist(); toast(n === chats.length ? 'No hay chats vacíos.' : 'Chats vacíos borrados.'); }
+
+const chatRows = () => $$('#chatlist .chat');
+$('#chatlist').onclick = e => {
+  if (e.target.closest('.ren')) return;
+  const mo = e.target.closest('[data-more]'); if (mo) { const r = mo.getBoundingClientRect(); window.ZMenus && ZMenus.chat(mo.closest('.chat').dataset.id, r.left, r.bottom + 4, mo); return; }
+  if (e.target.closest('[data-newc]')) return startNew();
+  if (e.target.closest('[data-ask]')) { const t = $('#chatsearch').value.trim(); $('#chatsearch').value = ''; startNew(); $('#inp').value = t; autosize(); renderList(); return; }
+  const c = e.target.closest('.chat'); if (c) openChat(c.dataset.id);
+};
+$('#chatlist').ondblclick = e => { const c = e.target.closest('.chat'); if (c && !e.target.closest('.ren,[data-more]')) renameChat(c.dataset.id); };
+$('#chatlist').oninput = e => { if (e.target.classList.contains('ren')) renameVal = e.target.value; };
+$('#chatlist').addEventListener('focusout', e => { if (e.target.classList && e.target.classList.contains('ren') && !listBusy) commitRename(true); });
+$('#chatlist').onkeydown = e => {
+  const t = e.target;
+  if (t.classList.contains('ren')) { if (e.key === 'Enter') { e.preventDefault(); commitRename(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); commitRename(false); } return; }
+  const row = t.closest && t.closest('.chat'); if (!row) return;
+  const rows = chatRows(), i = rows.indexOf(row);
+  if (e.key === 'ArrowDown') { e.preventDefault(); rows[Math.min(rows.length - 1, i + 1)].focus(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); if (i === 0) $('#chatsearch').focus(); else rows[i - 1].focus(); }
+  else if (e.key === 'Home') { e.preventDefault(); rows[0].focus(); } else if (e.key === 'End') { e.preventDefault(); rows[rows.length - 1].focus(); }
+  else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openChat(row.dataset.id); }
+  else if (e.key === 'F2') { e.preventDefault(); renameChat(row.dataset.id); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); const nx = rows[i + 1] || rows[i - 1]; deleteChat(row.dataset.id); if (nx) setTimeout(() => { const r = $('#ch-' + nx.dataset.id); if (r) r.focus({ preventScroll: true }); }, 230); }
 };
 function startNew() {
-  if (streaming) return;
   cancelEdit();
-  if (!(cur && !cur.msgs.length)) newChat(); else renderChat();
-  tab('chat'); $('#inp').focus();
+  if (cur && !cur.msgs.length && view === 'chat') {   // ya estás en uno vacío: no se crea otro, pero se avisa
+    ZUI.pulse($('.cbox')); toast('Ya estás en un chat nuevo', { ms: 1800, key: 'nc' }); $('#inp').focus(); return;
+  }
+  if (!(cur && !cur.msgs.length)) newChat(); else renderChat(true);
+  tab('chat'); renderList(); $('#inp').focus();
 }
 $('#newchat').onclick = startNew;
 
-function msgEl(m) {
-  const d = document.createElement('div'); d.className = 'msg ' + (m.role === 'user' ? 'user' : 'ai'); d._m = m;
+// ---------- mensajes ----------
+const isCut = m => !!(m.cut || m.stopped);
+const lastOf = (c, role) => { for (let i = c.msgs.length - 1; i >= 0; i--) if (c.msgs[i].role === role && !c.msgs[i].error) return i; return -1; };
+function friendlyErr(raw, code) {
+  const r = String(raw || ''), L = r.toLowerCase();
+  let title = 'No se pudo completar la respuesta', hint = r && /[a-záéíóúñ]/i.test(r) && !/^[\x00-\x7f]*$/.test(r) ? r : 'Pulsa «Reintentar». Si se repite, reinicia el motor desde la barra lateral.', mem = false, kind = '';
+  if (/unexpectedly stopped|runner|exit status|signal: killed|\boom\b/.test(L)) { title = 'El modelo se ha parado'; hint = 'Suele ser falta de memoria. Prueba con un contexto más corto o con un modelo más pequeño.'; mem = true; kind = 'mem'; }
+  else if (/more system memory|requires more|out of memory|insufficient memory/.test(L)) { title = 'Este modelo no cabe ahora en memoria'; hint = 'Cierra otras aplicaciones, baja el contexto o elige un modelo más pequeño.'; mem = true; kind = 'mem'; }
+  else if (/connection refused|econnrefused|fetch failed|no responde|socket|network|timeout|timed out/.test(L)) { title = 'No se puede hablar con el motor'; hint = 'Ollama no responde. Reinícialo desde el estado del motor (barra lateral) y vuelve a intentarlo.'; kind = 'conn'; }
+  else if (/context canceled|aborted|cancel/.test(L)) { title = 'La respuesta se interrumpió'; hint = 'Se canceló antes de terminar. Puedes reintentarlo.'; }
+  else if (/not found|try pulling|pull the model/.test(L)) { title = 'El modelo no está instalado'; hint = 'Bájalo desde Modelos y vuelve a intentarlo.'; kind = 'model'; }
+  else if (/support tools|does not support/.test(L)) { title = 'Este modelo no admite herramientas'; hint = 'Quita Internet y los plugins, o cambia a un modelo con herramientas (qwen2.5, llama3.1…).'; kind = 'tools'; }
+  return { title, hint, mem, kind, detail: r, code: code || '' };
+}
+function errHtml(er) {
+  return ic('alert') + '<div class="eb"><b>' + esc(er.title) + '</b><p>' + esc(er.hint) + '</p>' + (er.detail && er.detail !== er.hint ? '<details><summary>Detalle técnico</summary><code>' + esc(er.detail) + '</code></details>' : '') +
+    '<div class="ea"><button class="btn sm pri" type="button" data-retry>' + ic('refresh') + 'Reintentar</button>' +
+    (er.mem ? '<button class="btn sm" type="button" data-lowctx>Bajar el contexto</button><button class="btn sm" type="button" data-smaller>Elegir un modelo más pequeño</button>' : '') +
+    (er.kind === 'conn' ? '<button class="btn sm" type="button" data-restart>Reiniciar el motor</button>' : '') +
+    (er.kind === 'model' ? '<button class="btn sm" type="button" data-gomodels>Abrir Modelos</button>' : '') +
+    (er.kind === 'tools' ? '<button class="btn sm" type="button" data-notools>Quitar Internet y plugins</button>' : '') + '</div></div>';
+}
+function msgEl(m, isNew) {
+  const d = document.createElement('div'); d._m = m;
+  if (m.error) { d.className = 'msg errm'; d.innerHTML = '<div class="errc' + (isNew ? ' new' : '') + '" role="alert">' + errHtml(m.error) + '</div>'; return d; }
+  d.className = 'msg ' + (m.role === 'user' ? 'user' : 'ai') + (isNew ? ' new' : '');
   if (m.role === 'user') {
     if (m.adj && m.adj.length) {                  // adjuntos: tarjetas encima de la burbuja
       d.classList.add('wadj'); d.innerHTML = ATT.row(m.adj) + (m.content ? '<div class="ub"></div>' : '');
       const u = d.querySelector('.ub'); if (u) u.textContent = m.content;
       ATT.hydrate(d);
     } else d.textContent = m.content;
+    const f = document.createElement('div'); f.className = 'ufoot';
+    f.innerHTML = '<button class="ibtn" data-ucopy type="button" title="Copiar" aria-label="Copiar mensaje">' + ic('copy') + '</button><button class="ibtn" data-uedit type="button" title="Editar y reenviar" aria-label="Editar y reenviar">' + ic('pen') + '</button>';
+    d.appendChild(f);
   } else {
-    d.innerHTML = '<div class="body">' + md(m.content) + '</div><div class="mfoot"><button class="ibtn" data-cpm type="button" title="Copiar respuesta" aria-label="Copiar respuesta">' + ic('copy') + '</button><span class="meta">' + esc(m.meta || '') + '</span></div>';
+    const src = m.sources && m.sources.length;
+    d.innerHTML = '<div class="body">' + md(m.content, false, !!src) + '</div>' + (window.ZWeb ? ZWeb.sourcesHtml(m) : '') + '<div class="mfoot">' + footHtml(m) + '</div>';
+    if (m.tools && m.tools.length && window.ZWeb) d.insertBefore(ZWeb.toolsEl(m), d.querySelector('.body'));
+    if (m.thinking) d.insertBefore(ZThink.capsule(m, false, logoId()), d.firstChild);
   }
   return d;
 }
-const greet = () => { const h = new Date().getHours(); return (h < 6 ? 'Buenas noches' : h < 13 ? 'Buenos días' : h < 21 ? 'Buenas tardes' : 'Buenas noches') + '. ¿En qué te ayudo?'; };
-function renderChat() {
-  const box = $('#thread'); box.innerHTML = '';
-  const empty = !cur || !cur.msgs.length;
-  box.classList.toggle('isempty', empty); setTitle();
-  if (empty) {
-    const none = !models.length && (engine.state === 'ready' || engine.state === 'remote');
-    box.innerHTML = '<div class="hero"><img src="' + logoSrc() + '" data-logo width="46" height="46" alt="">' + (none
-      ? '<h1 class="greet">Aún no tienes ningún modelo</h1><p class="sub">Baja uno para empezar. Todo se queda en tu equipo.</p><button class="btn pri" id="first-model" type="button">Bajar ' + esc(initialModel()) + '</button>'
-      : '<h1 class="greet">' + greet() + '</h1><p class="sub">' + (IS_MAC ? 'Tu IA. En tu Mac. Sin nube.' : 'Tu IA. En tu ordenador. Sin nube.') + '</p><div class="ideas">' +
-        IDEAS.map(([l, t]) => '<button class="idea" type="button" data-p="' + esc(t) + '"><small>' + l + '</small><span>' + esc(t) + '</span></button>').join('') + '</div>') + '</div>';
-    return;
-  }
-  cur.msgs.forEach((m, i) => { const el = msgEl(m); if (edit && edit.chat === cur && i >= edit.i) el.classList.add('dim'); box.appendChild(el); });
-  paintCompact();
-  const sc2 = $('#msgs'); sc2.scrollTop = sc2.scrollHeight;
+function footHtml(m) {
+  return '<button class="ibtn" data-cpm type="button" title="Copiar respuesta" aria-label="Copiar respuesta">' + ic('copy') + '</button>' +
+    '<button class="mbtn" data-regen type="button" title="Volver a generar">' + ic('refresh') + '<span>Regenerar</span></button>' +
+    (isCut(m) ? '<button class="mbtn" data-cont type="button" title="Seguir donde se cortó">' + ic('next') + '<span>Continuar</span></button>' : '') +
+    '<button class="ibtn" data-more type="button" title="Más acciones" aria-label="Más acciones">' + ic('dots') + '</button>' +
+    '<span class="meta">' + esc(m.meta || '') + '</span>' + (m.stopped ? '<span class="stopd">Detenido</span>' : '');
 }
+const greet = () => { const h = new Date().getHours(); return (h < 6 ? 'Buenas noches' : h < 13 ? 'Buenos días' : h < 21 ? 'Buenas tardes' : 'Buenas noches') + '. ¿En qué te ayudo?'; };
+function heroHtml() {
+  const none = !models.length && (engine.state === 'ready' || engine.state === 'remote'), sk = cur && cur.skill, full = sk && window.ZSK && ZSK.cached(sk.id);
+  if (sk && !full && window.ZSK) ZSK.fetch(sk.id).then(x => { if (x && cur && cur.skill && cur.skill.id === sk.id && !cur.msgs.length) renderChat(true); });
+  const ideas = (full && full.sugerencias && full.sugerencias.length ? full.sugerencias.slice(0, 4).map((t, i) => [sk.icono || '✨', t]) : IDEAS);
+  const insk = !sk && window.ZSK ? ZSK.installedSync().filter(x => x.id).slice(0, 5) : [];
+  return '<div class="hero cascade"><img src="' + logoSrc() + '" data-logo width="46" height="46" alt="" style="--i:0">' + (none
+    ? '<h1 class="greet" style="--i:1">Aún no tienes ningún modelo</h1><p class="sub" style="--i:2">Baja uno para empezar. Todo se queda en tu equipo.</p><button class="btn pri" id="first-model" type="button" style="--i:3">Bajar ' + esc(initialModel()) + '</button>'
+    : '<h1 class="greet" style="--i:1">' + (sk ? esc(sk.nombre) : greet()) + '</h1><p class="sub" style="--i:2">' + (sk ? 'Skill activa en este chat. Prueba con una de estas ideas o escribe lo tuyo.' : IS_MAC ? 'Tu IA. En tu Mac. Sin nube.' : 'Tu IA. En tu ordenador. Sin nube.') + '</p><div class="ideas">' +
+      ideas.map(([l, t], i) => '<button class="idea' + (sk ? ' sk' : '') + '" type="button" data-p="' + esc(t) + '" style="--i:' + (3 + i) + '"><small>' + (sk ? esc(l) + ' Sugerencia' : l) + '</small><span>' + esc(t) + '</span></button>').join('') + '</div>' +
+      (insk.length ? '<div class="skchips" style="--i:8"><span>Skills</span>' + insk.map(x => '<button class="skchip" type="button" data-skp="' + esc(x.id) + '"><b>' + esc(x.icono || '✨') + '</b>' + esc(x.nombre) + '</button>').join('') + '<button class="skchip more" type="button" data-skall>Ver todas</button></div>' : '')) + '</div>';
+}
+function renderChat(force) {
+  const box = $('#thread'); syncCtxChip(); shown = cur;
+  const empty = !cur || !cur.msgs.length;
+  box.classList.toggle('isempty', empty); setTitle(); syncCaps();
+  if (empty) {
+    heroSig = heroKey(); box.innerHTML = heroHtml(); return;
+  }
+  box.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  cur.msgs.forEach((m, i) => { const el = msgEl(m); if (i < cur.msgs.length - 6) el.classList.add('old'); if (edit && edit.chat === cur && i >= edit.i) el.classList.add('dim'); frag.appendChild(el); });
+  box.appendChild(frag); paintCompact();
+  const sc2 = $('#msgs'); sc2.scrollTop = sc2.scrollHeight; $('#jump').hidden = true;
+}
+const heroKey = () => [models.length ? 1 : 0, engine.state, cur && cur.skill ? cur.skill.id : '', window.ZSK ? ZSK.installedSync().map(x => x.id + (x.icono || '')).join(',') : ''].join('|');
+// recargas por cambios de modelos / catálogo / motor: solo se repinta si lo que se ve (el estado vacío) cambiaría
+function softChat() { if (streaming || (cur && cur.msgs.length)) return; if (heroKey() !== heroSig || shown !== cur) renderChat(true); }
+const quoteOf = t => String(t || '').trim().split('\n').map(l => '> ' + l).join('\n') + '\n\n';
+function insertInComposer(text, o) {
+  const inp = $('#inp'); tab('chat'); inp.value = (o && o.replace ? '' : inp.value ? inp.value.replace(/\s*$/, '') + '\n\n' : '') + text; autosize(); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
+}
+const openSource = (m, n) => { const x = m && m.sources && m.sources.find(s => s.n === n); if (x) ZWeb.open(x.url); };
+function copyFlash(b, label) { const h = b.innerHTML; b.innerHTML = ic('check') + (label ? 'Copiado' : ''); b.style.color = 'var(--acct)'; setTimeout(() => { b.innerHTML = h; b.style.color = ''; }, 1200); }
+function regenerate(i, anchor) {                  // vuelve a generar la respuesta i; si no es la última descarta lo posterior
+  if (streaming || !cur) return;
+  const chat = cur, m = chat.msgs[i]; if (!m) return;
+  const go = () => { let k = i; while (k > 0 && chat.msgs[k].role !== 'user') k--; chat.msgs.length = chat.msgs[k].role === 'user' ? k + 1 : i; if (chat.sumUpTo > chat.msgs.length) { chat.summary = ''; chat.sumUpTo = 0; } chat.ctx = null; renderChat(true); send({ regen: true }); };
+  if (i < chat.msgs.length - 1 && anchor) ZUI.confirmAt(anchor, { text: 'Regenerar desde aquí descarta los mensajes posteriores.', ok: 'Regenerar', icon: 'refresh' }).then(ok => ok && go()); else go();
+}
+function continueAt(i) { if (streaming || !cur || i !== cur.msgs.length - 1) return; send({ cont: true }); }
+function retryError() { if (streaming || !cur) return; while (cur.msgs.length && cur.msgs[cur.msgs.length - 1].error) cur.msgs.pop(); const l = cur.msgs[cur.msgs.length - 1]; if (l && l.role === 'assistant') cur.msgs.pop(); if (!cur.msgs.length || cur.msgs[cur.msgs.length - 1].role !== 'user') { renderChat(true); return; } renderChat(true); send({ regen: true }); }
 $('#msgs').onclick = e => {
   const idea = e.target.closest('.idea');
   if (idea) { const inp = $('#inp'); inp.value = idea.dataset.p; autosize(); send(); return; }
   if (e.target.closest('#first-model')) { tab('models'); pull(initialModel(), !!catOf(initialModel())); return; }
+  const skp = e.target.closest('[data-skp]'); if (skp) { ZSK.use(skp.dataset.skp); return; }
+  if (e.target.closest('[data-skall]')) return tab('skills');
+  const tb = e.target.closest('.think-b');
+  if (tb) { const d = tb.closest('.think'); ZThink.toggle(d, d.closest('.msg')._m); return; }
   const cb = e.target.closest('.cmp-b');
   if (cb) { const p = cb.nextElementSibling, o = p.hidden; p.hidden = !o; cb.setAttribute('aria-expanded', String(o)); return; }
+  if (e.target.closest('[data-cmp-skip]')) { if (streaming) { streaming.skip = true; if (streaming.id) call('abort', streaming.id); } return; }
+  const wt = e.target.closest('.wt-b'); if (wt) { window.ZWeb && ZWeb.toggleTool(wt); return; }
+  const src = e.target.closest('.src'); if (src) { ZWeb.open(src.dataset.url); return; }
+  const ct = e.target.closest('.cite'); if (ct) { const mm = ct.closest('.msg')._m, x = mm && mm.sources && mm.sources.find(s => s.n === +ct.dataset.n); if (x) { const sr = ct.closest('.msg').querySelector('.src[data-n="' + x.n + '"]'); if (sr) { sr.scrollIntoView({ block: 'nearest' }); sr.classList.remove('hl'); void sr.offsetWidth; sr.classList.add('hl'); } } return; }
+  if (e.target.closest('[data-retry]')) return retryError();
+  if (e.target.closest('[data-lowctx]')) { const n = Math.max(2048, Math.floor(((PLAN && PLAN.num_ctx) || 4096) / 2 / 1024) * 1024); cur.ctxCap = n; toast('Contexto limitado a ' + ctxLabel(n) + ' en este chat.', { key: 'cap' }); retryError(); return; }
+  if (e.target.closest('[data-smaller]')) { palOpen('model'); return; }
+  if (e.target.closest('[data-restart]')) { call('engine:start'); toast('Reiniciando el motor…', { key: 'rs' }); return; }
+  if (e.target.closest('[data-gomodels]')) return tab('models');
+  if (e.target.closest('[data-notools]')) { if (cur) cur.web = false; window.ZSK && ZSK.disableAllPlugins && ZSK.disableAllPlugins(); syncCaps(); retryError(); return; }
+  const msgEl2 = e.target.closest('.msg'), mi = msgEl2 && cur ? cur.msgs.indexOf(msgEl2._m) : -1;
+  const rg = e.target.closest('[data-regen]'); if (rg) { regenerate(mi, rg); return; }
+  const co = e.target.closest('[data-cont]'); if (co) { continueAt(mi); return; }
+  const mo = e.target.closest('[data-more]'); if (mo) { const r = mo.getBoundingClientRect(); window.ZMenus && ZMenus.message(msgEl2._m, msgEl2, r.left, r.bottom + 4, mo); return; }
+  const uc = e.target.closest('[data-ucopy]'); if (uc) { call('copy', msgEl2._m.content); ZUI.toast('Copiado', { ms: 1200, key: 'copied' }); return; }
+  const ue = e.target.closest('[data-uedit]'); if (ue) { editAt(mi); return; }
   const m = e.target.closest('[data-cpm]');
-  if (m) { call('copy', m.closest('.msg')._m.content); m.innerHTML = ic('check'); m.style.color = 'var(--acc)'; setTimeout(() => { m.innerHTML = ic('copy'); m.style.color = ''; }, 1200); return; }
+  if (m) { call('copy', m.closest('.msg')._m.content); m.innerHTML = ic('check'); m.style.color = 'var(--acct)'; setTimeout(() => { m.innerHTML = ic('copy'); m.style.color = ''; }, 1200); return; }
   const b = e.target.closest('.cp'); if (!b) return;
   call('copy', b.closest('.code').querySelector('code').textContent);
   b.classList.add('ok'); b.innerHTML = ic('check') + 'Copiado'; setTimeout(() => { b.classList.remove('ok'); b.innerHTML = ic('copy') + 'Copiar'; }, 1200);
 };
-function syncSend() { const b = $('#send'); b.disabled = !streaming && !$('#inp').value.trim() && !ATT.count(); }
-function setBusy(on) {
-  const b = $('#send'); b.innerHTML = ic(on ? 'stop' : 'arrow-up'); b.setAttribute('aria-label', on ? 'Parar' : 'Enviar'); b.title = on ? 'Parar (Esc)' : 'Enviar'; b.classList.toggle('busy', on); syncSend();
+const busyHere = () => !!(streaming && streaming.chat === cur);
+function syncSend() { const b = $('#send'); b.disabled = streaming ? !busyHere() : (!$('#inp').value.trim() && !ATT.count()); }
+function syncBusy() {
+  const b = $('#send'), on = busyHere(), other = !!streaming && !on;
+  b.innerHTML = ic(on ? 'stop' : 'arrow-up'); b.setAttribute('aria-label', on ? 'Parar' : 'Enviar');
+  b.title = on ? 'Parar (Esc)' : other ? 'Otro chat está generando' : 'Enviar'; b.classList.toggle('busy', on); syncSend();
+  $('#msgs').setAttribute('aria-busy', String(on)); if (!on) $('#jump').hidden = true; $('#composer').classList.toggle('waiting', on && !!streaming.waiting);
 }
+const setBusy = () => syncBusy();
 function autosize() { const t = $('#inp'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px'; syncSend(); }
 function cancelEdit() {
   if (!edit) return;
   edit = null; $('#editbar').hidden = true; $('#inp').value = ''; ATT.clear(); autosize(); $$('#thread .msg.dim').forEach(e => e.classList.remove('dim'));
 }
-function editLast() {
+function editAt(i) {
   if (streaming || !cur) return false;
-  for (let i = cur.msgs.length - 1; i >= 0; i--) {
-    if (cur.msgs[i].role !== 'user') continue;
-    edit = { chat: cur, i }; const inp = $('#inp'); inp.value = cur.msgs[i].content; ATT.restore(cur.msgs[i].adj); autosize();
-    inp.setSelectionRange(inp.value.length, inp.value.length);
-    $('#editbar').hidden = false; $$('#thread .msg').forEach((el, k) => el.classList.toggle('dim', k >= i));
-    return true;
-  }
-  return false;
+  const m = cur.msgs[i]; if (!m || m.role !== 'user') return false;
+  edit = { chat: cur, i }; const inp = $('#inp'); inp.value = m.content; ATT.restore(m.adj); autosize();
+  tab('chat'); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
+  const last = lastOf(cur, 'user') === i;
+  $('#editbar').querySelector('span').textContent = last ? 'Editando tu último mensaje' : 'Editando desde aquí: se descartará lo que viene después';
+  $('#editbar').hidden = false; $$('#thread .msg').forEach((el, k) => el.classList.toggle('dim', k >= i));
+  return true;
 }
+function editLast() { if (!cur) return false; const i = lastOf(cur, 'user'); return i >= 0 && editAt(i); }
 $('#edit-x').onclick = () => { cancelEdit(); $('#inp').focus(); };
 // ---------- contexto largo: compactación automática ----------
 const COMPACT_KEEP = 6;                           // mensajes recientes que se conservan completos
 const estTok = n => Math.ceil(n / 3.5);           // tokens aproximados a partir de caracteres
+let compacting = false;
 function stopStream() { if (!streaming) return; streaming.cancelled = true; call('abort', streaming.id); }
 // una respuesta corta y sin mostrar (para el resumen); mismas opciones de contexto que el chat para no recargar el modelo
 function chatOnce(model, messages, s) {
   return new Promise(res => {
     let t = '';
-    startStream('/api/chat', { model, messages, stream: true, keep_alive: eco ? '1m' : '5m', options: { ...opts(), temperature: 0.2 } }, d => {
+    startStream('/api/chat', { model, messages, stream: true, keep_alive: keepAlive(), options: { ...opts(), temperature: 0.2 } }, d => {
       for (const it of d.items) if (it.message && it.message.content) t += it.message.content;
       if (d.done) res(d.error || d.aborted ? null : t.trim());
     }).then(id => { if (id) { s.id = id; if (s.cancelled) call('abort', id); } });
   });
 }
 const clipMsg = c => (c.length > 3000 ? c.slice(0, 2000) + ' […] ' + c.slice(-800) : c);
-async function compactIfNeeded(chat, model, s, body) {
-  const num = (PLAN && PLAN.num_ctx) || (eco ? 2048 : 4096), start = chat.sumUpTo || 0, hist = chat.msgs.slice(start, -1);
-  const chars = hist.reduce((n, m) => n + m.content.length, 0) + (chat.summary || '').length + (CFG.sistema || '').length;
-  if (estTok(chars) <= num * 0.75 || hist.length <= COMPACT_KEEP + 1) return null;
-  const older = hist.slice(0, hist.length - COMPACT_KEEP);
-  body.innerHTML = '<span class="mut">Compactando la conversación…</span>';
-  const lines = older.map(m => (m.role === 'user' ? 'Usuario: ' : 'Asistente: ') + clipMsg(m.content));
+const sysChars = chat => (CFG.sistema || '').length + ((chat && chat.skillChars) || 0);
+const cmpCard = (i, n) => '<div class="cmpc" role="status"><div class="cb"><b>Resumiendo la conversación para que quepa</b> <span class="mut">(' + i + '/' + n + ')</span><div class="bar"><i style="--p:' + (n ? (i - 1) / n : 0) + '"></i></div></div><button class="btn sm" type="button" data-cmp-skip title="Seguir sin resumir: se envía solo lo reciente">Omitir</button></div>';
+// o.force: compactar aunque no haga falta (botones del medidor de contexto); o.all: incluye el último mensaje; o.keep: mensajes recientes que se conservan.
+// Muestra progreso (tarjeta en el mensaje o s.progress) y se puede omitir (s.skip) o cancelar (s.cancelled).
+// Al terminar, s.compacted indica si se resumió algo y s.failed si no se pudo resumir.
+async function compactIfNeeded(chat, model, s, body, o) {
+  o = o || {};
+  const num = Math.min((PLAN && PLAN.num_ctx) || (eco ? 2048 : 4096), chat.ctxCap || 1e9), start = chat.sumUpTo || 0, hist = o.all ? chat.msgs.slice(start) : chat.msgs.slice(start, -1);
+  const keep = o.keep != null ? o.keep : COMPACT_KEEP;
+  const chars = hist.reduce((n, m) => n + (m.content || '').length, 0) + (chat.summary || '').length + sysChars(chat);
+  if (o.force ? hist.length - keep < 2 : (estTok(chars) <= num * 0.75 || hist.length <= keep + 1)) return null;
+  const older = hist.slice(0, hist.length - keep);
+  const lines = older.map(m => (m.role === 'user' ? 'Usuario: ' : 'Asistente: ') + clipMsg(m.content || ''));
   const budget = Math.floor(num * 0.5 * 3.5), chunks = []; let cur2 = [], n = 0;
   for (const l of lines) { if (n + l.length > budget && cur2.length) { chunks.push(cur2); cur2 = []; n = 0; } cur2.push(l); n += l.length; }
   if (cur2.length) chunks.push(cur2);
   const SYS = 'Resumes conversaciones para que otra IA pueda continuarlas. Escribe en español un resumen fiel y compacto (máximo 200 palabras, en viñetas o frases cortas): datos y cifras concretos, decisiones, preferencias del usuario, nombres, código o comandos clave y lo que quedó pendiente. No saludes ni añadas nada que no esté en la conversación.';
-  let sum = chat.summary || '';
-  for (const ch of chunks.slice(0, 8)) {
+  let sum = chat.summary || ''; const parts = chunks.slice(0, 8);
+  for (let i = 0; i < parts.length; i++) {
     if (s.cancelled) return null;
-    const r = await chatOnce(model, [{ role: 'system', content: SYS }, { role: 'user', content: (sum ? 'Resumen anterior:\n' + sum + '\n\n' : '') + 'Mensajes a incorporar:\n' + ch.join('\n\n') + '\n\nEscribe el resumen actualizado.' }], s);
+    if (body) body.innerHTML = cmpCard(i + 1, parts.length); if (s.progress) s.progress(i + 1, parts.length);
+    s.t1 = Date.now();
+    const r = await chatOnce(model, [{ role: 'system', content: SYS }, { role: 'user', content: (sum ? 'Resumen anterior:\n' + sum + '\n\n' : '') + 'Mensajes a incorporar:\n' + parts[i].join('\n\n') + '\n\nEscribe el resumen actualizado.' }], s);
     if (s.cancelled) return null;
-    if (!r) return hist.slice(-10);               // no se pudo resumir: se envía solo lo reciente
+    if (!r) { if (!s.skip) s.failed = true; return hist.slice(-10); }   // no se pudo resumir o se omitió: se envía solo lo reciente
     sum = r;
   }
-  chat.summary = sum; chat.sumUpTo = start + older.length; chat.compactadas = (chat.compactadas || 0) + 1;
+  chat.summary = sum; chat.sumUpTo = start + older.length; chat.compactadas = (chat.compactadas || 0) + 1; chat.ctx = null; s.compacted = true;
   paintCompact(); persist();
   return null;
 }
 // marca discreta «conversación compactada» en el punto donde empieza lo que sigue vivo; al pulsarla se ve el resumen
 function paintCompact() {
   $$('#thread .compact').forEach(e => e.remove());
-  if (!cur || !cur.summary || !cur.sumUpTo) return;
+  if (!cur || !cur.summary || !cur.msgs.length) return;
   const d = document.createElement('div'); d.className = 'compact';
   d.innerHTML = '<button class="cmp-b" type="button" aria-expanded="false">' + ic('layers') + '<span>conversación compactada</span></button><div class="cmp-s" hidden></div>';
   d.querySelector('.cmp-s').textContent = 'Resumen de lo hablado: ' + cur.summary;
   const ref = $$('#thread .msg')[cur.sumUpTo]; ref ? ref.before(d) : $('#thread').appendChild(d);
 }
-async function send() {
-  if (streaming) { stopStream(); return; }
-  const inp = $('#inp'), text = inp.value.trim(), model = $('#model').value;
-  if (!text && !ATT.count()) return;
-  if (!model) { toast('Elige o baja un modelo primero.'); return; }
-  if (engine.state !== 'ready' && engine.state !== 'remote') { toast('El motor aún no está listo.'); return; }
-  if (!ATT.gate()) return;                        // adjuntos preparándose, con error o sin visión en el modelo
+// pinta solo el mensaje en curso: los bloques ya cerrados se renderizan una vez y solo se rehace la cola; como mucho cada 100 ms
+function findCut(c, from) {                       // último «\n\n» fuera de un bloque de código desde `from` (corte seguro para renderizar por trozos)
+  let i = c.lastIndexOf('\n\n');
+  for (let n = 0; i >= from && n < 40; n++, i = i > 0 ? c.lastIndexOf('\n\n', i - 1) : -1) {
+    const seg = c.slice(from, i); let k = 0, p = -1; while ((p = seg.indexOf('```', p + 1)) >= 0) k++;
+    if (k % 2 === 0) return i + 2;
+  }
+  return from;
+}
+const PLAIN_AT = 3500;                            // una cola más larga se muestra como texto plano hasta que cierre el bloque
+const selHits = el => { const sl = getSelection(); return !!(sl && !sl.isCollapsed && sl.rangeCount && sl.containsNode(el, true)); };
+function paintTail(s, body, text) {
+  let tl = s.tl; if (!tl || !tl.isConnected || tl.parentNode !== body) { body.innerHTML = '<div class="tl"></div>'; tl = s.tl = body.firstChild; s.done = 0; s.plain = null; }
+  if (selHits(tl)) return;                        // texto seleccionado en la cola: no se repinta, para no perder la selección (sigue llegando; se pinta al soltar)
+  const cut = findCut(text, s.done);
+  if (cut > s.done) { s.plain = null; tl.insertAdjacentHTML('beforebegin', md(text.slice(s.done, cut), false, s.cite)); s.done = cut; }
+  const tail = text.slice(s.done);
+  if (tail.length > PLAIN_AT) {
+    if (!s.plain || !s.plain.isConnected) { tl.innerHTML = '<p class="plain"></p>'; s.plain = tl.firstChild; }
+    s.plain.textContent = tail;
+  } else { s.plain = null; tl.innerHTML = md(tail, true, s.cite); }
+}
+const TOOLRE = /^(qwen2\.5(?!-coder)|qwen3|llama3\.[123]|mistral-nemo|mistral-small|mixtral|command-r|firefunction|hermes3|granite3|nemotron|gpt-oss)/i;
+function canTools(model) { const c = catOf(model); return c && Array.isArray(c.tipos) ? c.tipos.includes('herramientas') : TOOLRE.test(mdl(model)); }
+const MAX_TURNS = 5;                              // vueltas de herramientas como máximo
+async function send(o) {
+  o = o || {};
+  const regen = !!o.regen, cont = !!o.cont, auto = regen || cont;
+  if (streaming) {
+    if (auto) return;
+    if (busyHere()) stopStream(); else toast('«' + streaming.chat.title + '» sigue generando. Espera a que termine o páralo allí.', { key: 'busy' });
+    return;
+  }
+  if (compacting) { toast('Resumiendo la conversación…', { key: 'cmpb' }); return; }
+  const inp = $('#inp'), model = $('#model').value, t0 = Date.now(), text = auto ? '' : inp.value.trim();
+  if (!auto && !text && !ATT.count()) return;
+  if (!model) { toast('Elige o baja un modelo primero.', { key: 'nomodel' }); return; }
+  if (engine.state !== 'ready' && engine.state !== 'remote') { toast('El motor aún no está listo.', { key: 'noeng' }); return; }
+  if (!auto && !ATT.gate()) return;               // adjuntos preparándose, con error o sin visión en el modelo
   if (!cur) newChat();
-  const chat = cur;
-  if (edit && edit.chat === chat) { chat.msgs.length = Math.min(edit.i, chat.msgs.length); if ((chat.sumUpTo || 0) > chat.msgs.length) { chat.summary = ''; chat.sumUpTo = 0; } }
-  edit = null; $('#editbar').hidden = true;
-  const adj = ATT.take();
-  if (!chat.msgs.length) chat.title = (text || (adj[0] && adj[0].name) || 'Adjuntos').slice(0, 40);
-  chat.ts = Date.now();
-  chat.msgs.push(adj.length ? { role: 'user', content: text, adj } : { role: 'user', content: text });
-  const ai = { role: 'assistant', content: '' }; chat.msgs.push(ai);
-  inp.value = ''; autosize(); renderList(); renderChat();
-  const el = msgEl(ai); el.classList.add('streaming'); $('#thread').appendChild(el);
-  const body = el.querySelector('.body'), dots = '<span class="dots" aria-label="Pensando"><i></i><i></i><i></i></span>';
-  body.innerHTML = dots; $('#msgs').scrollTop = $('#msgs').scrollHeight;
-  const s = streaming = { id: 'pending', raf: false, chat, cancelled: false };
-  setBusy(true); $('#tps').textContent = ''; let tps = '';
+  const chat = cur, box = $('#thread');
+  while (chat.msgs.length && chat.msgs[chat.msgs.length - 1].error) chat.msgs.pop();
+  let ai, prefix = '';
+  if (cont) {
+    ai = chat.msgs[chat.msgs.length - 1]; if (!ai || ai.role !== 'assistant') return;
+    prefix = ai.content; ai.stopped = false; ai.cut = false;
+  } else {
+    if (regen) { if (!chat.msgs.length || chat.msgs[chat.msgs.length - 1].role !== 'user') return; }
+    else {
+      let full = false;
+      if (edit && edit.chat === chat) { chat.msgs.length = Math.min(edit.i, chat.msgs.length); chat.ctx = null; full = true; if ((chat.sumUpTo || 0) > chat.msgs.length) { chat.summary = ''; chat.sumUpTo = 0; } }
+      edit = null; $('#editbar').hidden = true;
+      const adj = ATT.take();
+      if (!chat.msgs.length && !chat.custom) chat.title = autoTitle(text || (adj[0] && adj[0].name) || 'Adjuntos');
+      chat.ts = Date.now();
+      const um = adj.length ? { role: 'user', content: text, adj } : { role: 'user', content: text };
+      chat.msgs.push(um); inp.value = ''; autosize();
+      if (!full && shown === chat && chat.msgs.length > 1 && !box.classList.contains('isempty')) box.appendChild(msgEl(um, true));
+      else { renderChat(true); const ue = [...box.children].find(x => x._m === um); if (ue) ue.classList.add('new'); }
+      saveUI({ sent: (UI.sent || 0) + 1 }); syncHint();
+    }
+    ai = { role: 'assistant', content: '' }; chat.msgs.push(ai);
+  }
+  if (!chats.includes(chat)) { chats.unshift(chat); lastNew = chat.id; }
+  renderList();
+  const findEl = () => [...box.children].find(x => x._m === ai);
+  let el;
+  if (cont) { el = findEl(); if (!el) { renderChat(true); el = findEl(); } } else { el = msgEl(ai, true); box.appendChild(el); }
+  el.classList.add('streaming'); let body = el.querySelector('.body');
+  const s = streaming = { id: 'pending', chat, cancelled: false, skip: false, t0, t1: Date.now(), stick: true, timer: 0, last: 0, done: 0, tl: null, plain: null, tick: 0, cite: !!chat.web, waiting: true, phase: '', toolsDirty: false };
+  document.documentElement.classList.add('gen');  // mientras genera: sin desenfoques ni sombras caras debajo del texto que cambia
+  const waitHtml = () => '<div class="wait">' + ZThink.mark(logoId()) + '<span class="loadtxt" hidden></span></div>';
+  if (!cont) body.innerHTML = waitHtml();
+  $('#msgs').scrollTop = $('#msgs').scrollHeight; $('#jump').hidden = true;
+  syncBusy(); $('#tps').textContent = ''; let tps = '';
+  const th = { c: ZThink.splitter(), got: false };
+  const live = () => {                            // si se cambió de chat y se volvió, el elemento se recrea: se vuelve a enganchar
+    if (el.isConnected) return true;
+    const f = findEl(); if (!f) return false;
+    el = f; body = f.querySelector('.body'); el.classList.add('streaming'); s.tl = null; return true;
+  };
+  const dirty = () => { s.toolsDirty = true; kick(); };
   const paint = () => {
-    s.raf = false; const box = $('#msgs'), near = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-    if (cur === chat) { body.innerHTML = md(ai.content) || dots; if (near) box.scrollTop = box.scrollHeight; }
+    s.timer = 0; s.last = performance.now();
+    if (cur !== chat || !live()) return;
+    if (ai.thinking) {
+      let cap = el.querySelector('.think');
+      if (!cap) { cap = ZThink.capsule(ai, true, logoId()); el.insertBefore(cap, el.querySelector('.wtools') || body); }
+      ZThink.paint(cap, ai, !s.th1);
+    }
+    if (s.toolsDirty) { s.toolsDirty = false; window.ZWeb && ZWeb.paintTools(el, ai); }
+    if (ai.content) paintTail(s, body, ai.content);
+    else if (ai.thinking && body.querySelector('.wait')) body.innerHTML = '';
+    if (s.stick) $('#msgs').scrollTop = 1e9;
+  };
+  const kick = () => { if (!s.timer) s.timer = setTimeout(paint, Math.max(0, 100 - (performance.now() - s.last))); };
+  const addT = t => { if (!t) return; if (!s.th0) s.th0 = Date.now(); ai.thinking = (ai.thinking || '') + t; };
+  const addC = c => { if (!c) return; if (s.th0 && !s.th1) { s.th1 = Date.now(); ai.thinkSecs = Math.max(1, Math.round((s.th1 - s.th0) / 1000)); } ai.content += c; };
+  const finish = () => {
+    clearTimeout(s.timer); clearInterval(s.tick); document.documentElement.classList.remove('gen');
+    if (s.th0 && !s.th1) { s.th1 = Date.now(); ai.thinkSecs = Math.max(1, Math.round((s.th1 - s.th0) / 1000)); }
+    if (cur === chat && live()) {
+      el.classList.remove('streaming');
+      if (ai.thinking) { let cap = el.querySelector('.think'); if (!cap) { cap = ZThink.capsule(ai, false, logoId()); el.insertBefore(cap, el.querySelector('.wtools') || body); } ZThink.paint(cap, ai, false); }
+      if (window.ZWeb) { ZWeb.paintTools(el, ai); ZWeb.paintSources(el, ai); }
+      const f = el.querySelector('.mfoot'); if (f) f.innerHTML = footHtml(ai);
+      const tl = s.tl && s.tl.isConnected && s.tl.parentNode === body ? s.tl : null;
+      const fin = () => { if (!el.isConnected) return; if (tl && tl.isConnected) tl.innerHTML = md(ai.content.slice(s.done), false, s.cite); else body.innerHTML = md(ai.content, false, s.cite); };
+      if (tl && selHits(tl)) {                    // si estás seleccionando texto, el repintado final espera a que sueltes la selección
+        const w = () => { if (!selHits(tl)) { document.removeEventListener('selectionchange', w); fin(); } }; document.addEventListener('selectionchange', w);
+      } else fin();
+      if (s.stick) $('#msgs').scrollTop = 1e9;
+    }
+  };
+  const abortEarly = () => {                      // cancelado antes de empezar a generar (p. ej. durante el resumen)
+    clearInterval(s.tick); document.documentElement.classList.remove('gen'); streaming = null; syncBusy();
+    if (!cont) { const k = chat.msgs.indexOf(ai); if (k >= 0) chat.msgs.splice(k, 1); el.remove(); } else { el.classList.remove('streaming'); }
+    persist(); renderList();
   };
   await refreshPlan();                            // num_ctx según la RAM libre y el modelo
   let fallback = null;
-  if (!s.cancelled) { try { fallback = await compactIfNeeded(chat, model, s, body); } catch {} }
-  if (s.cancelled) { streaming = null; setBusy(false); const k = chat.msgs.indexOf(ai); if (k >= 0) chat.msgs.splice(k, 1); el.remove(); persist(); return; }
-  body.innerHTML = dots;
-  const start = chat.sumUpTo || 0, hist = fallback || chat.msgs.slice(start, -1);
-  const wired = await ATT.wire(hist, { num: (PLAN && PLAN.num_ctx) || (eco ? 2048 : 4096), extra: (CFG.sistema || '').length + (chat.summary || '').length });   // adjuntos → images / texto, según num_ctx
-  if (s.cancelled) { streaming = null; setBusy(false); const k = chat.msgs.indexOf(ai); if (k >= 0) chat.msgs.splice(k, 1); el.remove(); persist(); return; }
-  const messages = (CFG.sistema ? [{ role: 'system', content: CFG.sistema }] : [])
-    .concat(chat.summary && start ? [{ role: 'system', content: 'Resumen de lo hablado: ' + chat.summary }] : [], wired);
-  s.id = 'pending';
-  const id = await startStream('/api/chat', { model, messages, stream: true, keep_alive: eco ? '1m' : '5m', options: opts() }, d => {
-    for (const it of d.items) {
-      if (it.message && it.message.content) ai.content += it.message.content;
-      if (it.done && it.eval_count && it.eval_duration) { tps = (it.eval_count / it.eval_duration * 1e9).toFixed(1); $('#tps').textContent = tps + ' tok/s'; }
-    }
-    if (d.error) ai.content += (ai.content ? '\n\n' : '') + 'Error: ' + d.error;
-    if (!s.raf) { s.raf = true; requestAnimationFrame(paint); }
-    if (d.done) {
-      streaming = null; setBusy(false);
-      if (!ai.content) { const k = chat.msgs.indexOf(ai); if (k >= 0) chat.msgs.splice(k, 1); el.remove(); }
-      else { ai.meta = model + (tps ? ' · ' + tps + ' tokens/s' : ''); el.querySelector('.meta').textContent = ai.meta; }
-      el.classList.remove('streaming'); persist(); requestAnimationFrame(paint);
-    }
+  if (!s.cancelled) { try { fallback = await compactIfNeeded(chat, model, s, cont ? null : body); } catch {} }
+  if (s.cancelled) { abortEarly(); return; }
+  if (!cont) { body.innerHTML = waitHtml(); } s.tl = null; s.skip = false;
+  const start = chat.sumUpTo || 0;
+  const histRaw = fallback || (cont ? chat.msgs.slice(start) : chat.msgs.slice(start, -1));
+  const hist = histRaw.filter(m => !m.error && (m.role !== 'assistant' || m.content));   // sin respuestas vacías, errores ni `thinking`
+  const num = Math.min((PLAN && PLAN.num_ctx) || (eco ? 2048 : 4096), chat.ctxCap || 1e9);
+  const skill = window.ZSK ? await ZSK.resolve(chat, model) : null;   // sistema, ejemplos y parámetros de la skill activa (con por_modelo)
+  if (skill) chat.skillChars = skill.chars; else chat.skillChars = 0;
+  const wired = await ATT.wire(hist, { num, extra: sysChars(chat) + (chat.summary || '').length });   // adjuntos → images / texto, según num_ctx
+  if (s.cancelled) { abortEarly(); return; }
+  // herramientas: web (si el modelo las soporta) y plugins activos; sin herramientas, internet va en modo RAG
+  const toolsOK = canTools(model), plug = window.ZSK ? await ZSK.pluginTools() : { tools: [] };
+  let tools = [], webMode = chat.web ? (toolsOK ? 'tools' : 'rag') : '';
+  if (toolsOK) { if (webMode === 'tools') tools = tools.concat(ZWeb.toolDefs()); tools = tools.concat(plug.tools); }
+  else if (plug.tools.length && !window.__plnt) { window.__plnt = true; toast('Los plugins necesitan un modelo con herramientas (qwen2.5, llama3.1…). Esta respuesta va sin ellos.', { key: 'plnt', ms: 6000 }); }
+  let ragCtx = '';
+  if (webMode === 'rag') {
+    const lastU = hist.slice().reverse().find(m => m.role === 'user');
+    s.phase = 'Buscando en internet…'; ragCtx = await ZWeb.rag({ ai, query: text || (lastU && lastU.content) || '', num, s, dirty }) || ''; s.phase = '';
+    if (s.cancelled) { abortEarly(); return; }
+  }
+  const messages = [];
+  if (CFG.sistema) messages.push({ role: 'system', content: CFG.sistema });
+  if (skill) messages.push({ role: 'system', content: skill.sistema });
+  if (webMode === 'tools') messages.push({ role: 'system', content: ZWeb.systemTools() });
+  if (chat.summary) messages.push({ role: 'system', content: 'Resumen de lo hablado: ' + chat.summary });
+  if (skill) for (const ex of skill.ejemplos) messages.push({ role: 'user', content: ex.user }, { role: 'assistant', content: ex.assistant });
+  messages.push(...wired);
+  if (ragCtx) { let k = messages.length - 1; while (k > 0 && messages[k].role !== 'user') k--; messages.splice(k, 0, { role: 'system', content: ragCtx }); }
+  if (cont) messages.push({ role: 'user', content: 'Continúa exactamente donde te quedaste, sin repetir lo anterior ni saludar.' });
+  const sysTok = estTok(sysChars(chat) + (chat.summary ? chat.summary.length + 20 : 0));
+  const lastAdj = (() => { for (let i = hist.length - 1; i >= 0; i--) if (hist[i].adj && hist[i].adj.length) return hist[i].adj; return null; })();
+  const adjTok = lastAdj ? lastAdj.reduce((n, a) => n + (a.chars ? estTok(a.chars) : 600 * Math.max(1, a.frames ? a.frames.length || 1 : 1)), 0) : 0;
+  const sopts = { ...opts(), ...(skill ? skill.params : {}) }; sopts.num_ctx = num; sopts.num_thread = eco ? 2 : 4;
+  s.id = 'pending'; s.t1 = Date.now();
+  // fase visible mientras espera: la marca ya se mueve; el texto dice qué pasa (cargando el modelo, buscando…)
+  s.tick = setInterval(() => {
+    if (cur !== chat || !live()) return;
+    const t = body.querySelector('.loadtxt'); if (!t) return;
+    const sec = Math.floor((Date.now() - s.t1) / 1000), msg = s.phase || (!th.got && sec >= 4 ? 'Cargando el modelo en memoria… ' + sec + ' s' : !th.got && sec >= 1 ? 'Pensando…' : '');
+    if (msg) { t.hidden = false; t.textContent = msg; } else t.hidden = true;
+  }, 500);
+  syncBusy();
+  const turn = (msgs, tl, useThink) => new Promise(resolve => {
+    const calls = []; let content = '', got = false, reason = '';
+    s.t1 = Date.now(); th.got = false; th.c = ZThink.splitter(); s.waiting = true; syncBusy();
+    startStream('/api/chat', { model, messages: msgs, stream: true, ...(useThink ? { think: true } : {}), ...(tl && tl.length ? { tools: tl } : {}), keep_alive: keepAlive(), options: sopts }, d => {
+      // Ollama rechaza `think` en modelos que no razonan: se reintenta sin él y se recuerda por modelo
+      if (d.done && d.error && useThink && !got && !d.items.length && /think/i.test(d.error) && !/tool/i.test(d.error)) {
+        NOTHINK.add(model); saveUI({ noThink: [...NOTHINK] }); turn(msgs, tl, false).then(resolve); return;
+      }
+      if (d.items.length) { got = true; th.got = true; if (s.waiting) { s.waiting = false; syncBusy(); } }
+      for (const it of d.items) {
+        const m = it.message;
+        if (m) {
+          if (m.thinking) addT(m.thinking);
+          if (m.content) { const r = th.c.push(m.content); addT(r.t); addC(r.c); content += r.c; }
+          if (m.tool_calls && m.tool_calls.length) calls.push(...m.tool_calls);
+        }
+        if (it.done) {
+          reason = it.done_reason || '';
+          if (it.eval_count && it.eval_duration) { tps = (it.eval_count / it.eval_duration * 1e9).toFixed(1); $('#tps').textContent = tps + ' tok/s'; }
+          if (it.prompt_eval_count != null || it.eval_count != null) chat.ctx = { p: it.prompt_eval_count || 0, e: it.eval_count || 0, num, tps: +tps || 0, model, sys: sysTok, adj: adjTok };
+        }
+      }
+      if (d.done) { const r = th.c.end(); addT(r.t); addC(r.c); content += r.c; }
+      if (d.items.length) kick();
+      if (d.done) resolve({ calls, content, error: d.error, code: d.code, aborted: d.aborted, reason });
+    }).then(id => { if (id) { s.id = id; if (s.cancelled) call('abort', id); } });
   });
-  if (id) s.id = id;
+  const runCall = async tc => {
+    const fn = (tc && tc.function) || {}; let args = fn.arguments;
+    if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = {}; } }
+    const ctx = { ai, s, num, dirty };
+    return (fn.name === 'buscar_web' || fn.name === 'leer_web') ? ZWeb.exec(fn.name, args || {}, ctx) : ZSK.runTool(fn.name, args || {}, ctx);
+  };
+  let res = null, turns = 0, noTools = false;
+  for (;;) {
+    turns++;
+    const lastTurn = turns > MAX_TURNS || noTools, base = ai.content.length;
+    res = await turn(messages, lastTurn ? null : tools, !NOTHINK.has(model));
+    if (res.error && !res.aborted && tools.length && !noTools && /support tool|tools/i.test(res.error) && !th.got) { noTools = true; turns--; toast('Este modelo no admite herramientas: respondo sin ellas.', { key: 'nt', ms: 5000 }); continue; }
+    if (s.cancelled || res.error || res.aborted || !res.calls.length || lastTurn) break;
+    if (ai.content.length > base) {               // el texto previo a una llamada («voy a buscar…») no forma parte de la respuesta
+      ai.content = ai.content.slice(0, base); s.tl = null; s.done = 0; if (cur === chat && live() && !ai.content) body.innerHTML = waitHtml();
+    }
+    messages.push({ role: 'assistant', content: res.content || '', tool_calls: res.calls });
+    for (const tc of res.calls) {
+      if (s.cancelled) break;
+      let out; try { out = await runCall(tc); } catch (e) { out = 'Error: ' + (e && e.message || e); }
+      messages.push({ role: 'tool', tool_name: (tc.function && tc.function.name) || '', content: String(out) });
+    }
+    s.phase = ''; if (s.cancelled) break;
+  }
+  const err = res && res.error && !res.aborted && !s.cancelled ? res : null, stopped = s.cancelled || (res && res.aborted);
+  streaming = null; s.phase = ''; s.waiting = false; clearInterval(s.tick);
+  const has = !!(ai.content || ai.thinking || (ai.tools && ai.tools.length));
+  if (stopped && has) ai.stopped = true;
+  if (res && res.reason === 'length' && !err) ai.cut = true;
+  if (err) {
+    if (!cont && !ai.content && !ai.thinking && !(ai.tools && ai.tools.length)) { const k = chat.msgs.indexOf(ai); if (k >= 0) chat.msgs.splice(k, 1); }
+    else ai.stopped = true;
+    chat.msgs.push({ role: 'assistant', content: '', error: friendlyErr(err.error, err.code) });
+  } else if (!has && !cont) { const k = chat.msgs.indexOf(ai); if (k >= 0) chat.msgs.splice(k, 1); }
+  if (has || err) ai.meta = model + (tps ? ' · ' + tps + ' tokens/s' : '');
+  syncBusy();
+  if (err || (!has && !cont)) { clearTimeout(s.timer); document.documentElement.classList.remove('gen'); if (cur === chat) renderChat(true); }
+  else finish();
+  persist(); syncCtxChip(); renderList(); ZUI.say(err ? 'Error en la respuesta' : 'Respuesta completa');
+  if (!err && !stopped && Date.now() - s.t0 > 20000) call('notify', { body: 'Respuesta lista · ' + chat.title, chat: chat.id }).catch(() => {});
 }
+$('#msgs').addEventListener('scroll', () => {
+  const b = $('#msgs'), near = b.scrollHeight - b.scrollTop - b.clientHeight < 80;
+  if (streaming) { streaming.stick = near; $('#jump').hidden = near || !busyHere(); } else $('#jump').hidden = true;
+}, { passive: true });
+$('#jump').onclick = () => { $('#msgs').scrollTop = 1e9; if (streaming) streaming.stick = true; $('#jump').hidden = true; };
 $('#composer').onsubmit = e => { e.preventDefault(); send(); };
 $('#inp').onkeydown = e => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!streaming) send(); }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busyHere()) send(); }
   else if (e.key === 'ArrowUp' && !e.shiftKey && !e.altKey && !$('#inp').value && !e.isComposing) { if (editLast()) e.preventDefault(); }
 };
 $('#inp').oninput = autosize;
 ATT.init();                                       // adjuntos: botón +, arrastrar, pegar, vista previa (adjuntos.js)
 $('#model').onchange = e => { if (e.target.value) { saveCfg({ modelo: e.target.value }); syncModelChip(); } };
-$('#model-chip').onclick = () => palOpen('model');
+$('#model-chip').onclick = () => (window.ZMenus ? ZMenus.models($('#model-chip')) : palOpen('model'));
 $('#eco-chip').onclick = toggleEco;
-$('#ctx-chip').onclick = () => tab('settings');
+$('#ctx-chip').onclick = () => ($('#ctx-pop').hidden ? ctxPopOpen() : ctxPopClose());
 async function toggleEco() { await saveCfg({ ahorro: !eco }); syncEco(); toast(eco ? 'Modo Ahorro activado' : 'Modo Ahorro desactivado'); }
+function syncHint() { $('.hint').classList.toggle('gone', (UI.sent || 0) >= 5); }
+function syncCaps() {                             // chip Internet y chip de skill según el chat actual
+  const w = $('#web-chip'), on = !!(cur && cur.web), m = $('#model').value, tools = m && canTools(m);
+  w.setAttribute('aria-pressed', String(on));
+  w.title = on ? (tools ? 'Internet activado: el modelo busca y lee páginas cuando lo necesita. Pulsa para desactivarlo.' : 'Internet activado: buscaré en la web antes de responder (este modelo no usa herramientas). Pulsa para desactivarlo.') : 'Dejar que ZenAI busque en internet para responder (solo en este chat)';
+  w.setAttribute('aria-label', 'Internet ' + (on ? 'activado' : 'desactivado'));
+  if (window.ZSK) ZSK.syncChip();
+}
+$('#web-chip').onclick = () => {
+  if (!cur) newChat(); cur.web = !cur.web; syncCaps(); if (chats.includes(cur)) persist();
+  const m = $('#model').value;
+  toast(cur.web ? (m && !canTools(m) ? 'Internet activado. Este modelo no usa herramientas: buscaré antes de responder.' : 'Internet activado en este chat') : 'Internet desactivado', { ms: 2600, key: 'web' });
+};
 function syncEco() {
-  const c = $('#eco-chip'); c.setAttribute('aria-pressed', String(eco)); c.querySelector('span').textContent = eco ? 'Ahorro' : 'Normal';
-  c.title = eco ? 'Modo Ahorro activado: poca CPU, contexto corto y sin efectos. Pulsa para desactivar.' : 'Modo Ahorro desactivado. Pulsa para activarlo.';
+  const c = $('#eco-chip'); c.setAttribute('aria-pressed', String(eco));
+  c.title = eco ? 'Modo Ahorro activado: poca CPU, contexto corto y sin cristal ni sombras. Las animaciones no cambian. Pulsa para desactivarlo.' : 'Modo Ahorro desactivado. Pulsa para activarlo (poca CPU y contexto corto).';
+  c.setAttribute('aria-label', 'Modo Ahorro ' + (eco ? 'activado' : 'desactivado'));
   const s = $('#s-eco'); if (s) s.checked = eco;
   if (view === 'settings') renderSettings();
   refreshPlan();
@@ -624,17 +1167,48 @@ function memNote() {
   const p = PLAN; if (!p) return 'Se aplica al reiniciar el motor; si lo arrancó ZenAI, se reinicia solo.';
   return 'Ahora: contexto de ' + ctxLabel(p.num_ctx) + ' con ' + esc($('#model').value) + (p.kv !== (CFG.memoria || 'q8') ? ' · el motor actual usa ' + p.kv + (p.motorPropio ? ' (se reiniciará)' : ' (no lo arrancó ZenAI: reinícialo para aplicar el cambio)') : '') + '.';
 }
+let setTab = 'apariencia';
+const SET_TABS = [['apariencia', 'Apariencia'], ['modelo', 'Modelo'], ['internet', 'Internet'], ['avanzado', 'Avanzado'], ['atajos', 'Atajos']];
+const ANIM_D = { full: 'Todo el movimiento: transiciones entre vistas, muelle en hojas y paleta, reflejos del cristal.', soft: 'Lo esencial, sin reflejos ni cascadas: la mejor opción en equipos modestos.', none: 'Sin movimiento: solo cambios de color y avisos con un fundido breve.' };
+// selectores deslizantes: una píldora se desplaza (transform) bajo el botón activo
+function segSync(root) {
+  (root || document).querySelectorAll('.seg').forEach(g => {
+    let p = g.querySelector('.pill'); if (!p) { p = document.createElement('i'); p.className = 'pill'; p.setAttribute('aria-hidden', 'true'); g.prepend(p); }
+    const a = g.querySelector('button.on'); if (!a || !a.offsetWidth) return;
+    p.style.setProperty('--x', a.offsetLeft + 'px'); p.style.setProperty('--w', a.offsetWidth + 'px');
+    if (!g.classList.contains('ready')) requestAnimationFrame(() => g.classList.add('ready'));
+  });
+}
+function tabsInd(box) {
+  if (!box) return; let i = box.querySelector('.vind'); if (!i) { i = document.createElement('i'); i.className = 'vind'; box.appendChild(i); }
+  const a = box.querySelector('[aria-selected=true]'); if (a && a.offsetWidth) { i.style.setProperty('--x', a.offsetLeft + 'px'); i.style.setProperty('--w', a.offsetWidth + 'px'); }
+}
+function tabsHtml(list, cur, extra) { return list.map(([k, l, n]) => '<button class="vtab" type="button" role="tab" data-t="' + k + '" aria-selected="' + (k === cur) + '" tabindex="' + (k === cur ? 0 : -1) + '">' + l + (n != null ? ' <small>' + n + '</small>' : '') + '</button>').join(''); }
+document.addEventListener('keydown', e => {      // ← → entre pestañas (role=tablist)
+  const t = e.target.closest && e.target.closest('.vtab'); if (!t || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
+  const all = [...t.parentElement.querySelectorAll('.vtab')], i = all.indexOf(t), n = all[(i + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length];
+  e.preventDefault(); n.click(); n.focus();
+});
+function setSetTab(k) {
+  setTab = k;
+  $$('#set-tabs .vtab').forEach(t => { const on = t.dataset.t === k; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; });
+  $$('#set-body .spane').forEach(p => { p.hidden = p.dataset.sec !== k; });
+  tabsInd($('#set-tabs')); segSync($('#set-body')); syncRanges($('#set-body')); $('#set-scroll').scrollTop = 0;
+}
+$('#set-tabs').onclick = e => { const t = e.target.closest('.vtab'); if (t) setSetTab(t.dataset.t); };
 function renderSettings() {
   const body = $('#set-body'), scr = $('#set-scroll'), top = scr.scrollTop, ae = document.activeElement; let fk = null;
-  if (ae && body.contains(ae)) fk = ae.dataset.theme ? '[data-theme="' + ae.dataset.theme + '"]' : ae.dataset.logoId ? '[data-logo-id="' + ae.dataset.logoId + '"]' : ae.dataset.seg ? '[data-seg="' + ae.dataset.seg + '"][data-v="' + ae.dataset.v + '"]' : ae.id ? '#' + ae.id : null;
+  if (ae && body.contains(ae)) fk = ae.dataset.theme ? '[data-theme="' + ae.dataset.theme + '"]' : ae.dataset.logoId ? '[data-logo-id="' + ae.dataset.logoId + '"]' : ae.dataset.fontId != null ? '[data-font-id="' + ae.dataset.fontId + '"]' : ae.dataset.seg ? '[data-seg="' + ae.dataset.seg + '"][data-v="' + ae.dataset.v + '"]' : ae.id ? '#' + ae.id : null;
   const T = window.ZTheme.THEMES, u = { ...window.ZTheme.DEFAULT_UI, ...UI }, schemeNow = document.documentElement.dataset.scheme;
-  const cv = k => String(k === 'memoria' ? (CFG.memoria || 'q8') : u[k]);
+  const cv = k => String(k === 'memoria' ? (CFG.memoria || 'q8') : k === 'buscador' ? (CFG.buscador || 'ddg') : u[k]);
   const seg = (k, label, o, w) => '<div class="seg' + (w ? ' wide' : '') + '" role="radiogroup" aria-label="' + label + '">' + o.map(([v, l]) => '<button type="button" role="radio" aria-checked="' + (cv(k) === v) + '" data-seg="' + k + '" data-v="' + v + '"' + (cv(k) === v ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</div>';
   const rng = (k, min, max, unit, label) => '<input type="range" data-rng="' + k + '" data-peek="' + k + '" data-unit="' + unit + '" min="' + min + '" max="' + max + '" value="' + u[k] + '" aria-label="' + label + '"><output class="mono">' + u[k] + unit + '</output>';
-  const row = (l, d, c, cls) => '<div class="srow' + (cls || '') + '"><div class="sl"><b>' + l + '</b>' + (d ? '<small>' + d + '</small>' : '') + '</div><div class="sc' + (cls === ' wide' ? '' : '') + '">' + c + '</div></div>';
+  const row = (l, d, c, cls) => '<div class="srow' + (cls || '') + '"><div class="sl"><b>' + l + '</b>' + (d ? '<small>' + d + '</small>' : '') + '</div><div class="sc">' + c + '</div></div>';
   const tgl = (id, on, label, extra) => '<label class="tgl"><input type="checkbox" role="switch" id="' + id + '" aria-label="' + label + '"' + (extra || '') + (on ? ' checked' : '') + '><i></i></label>';
   const key = (l, k) => '<div class="srow"><div class="sl"><b>' + l + '</b></div><div class="sc krow">' + k.map(x => '<kbd>' + x + '</kbd>').join('') + '</div></div>';
-  body.innerHTML =
+  const pane = (k, h) => '<div class="spane" data-sec="' + k + '"' + (setTab === k ? '' : ' hidden') + '>' + h + '</div>';
+  const rm = document.documentElement.dataset.anim === 'none' && u.anim !== 'none';
+  const apar =
     '<h3 class="gt">Apariencia</h3><div class="group">' +
     (u.style === 'cyber' ? '<div class="srow stack"><div class="cy-pal" aria-label="Paleta del estilo"><span class="tp cy-tp" style="--b:' + window.ZTheme.CYBER[schemeNow].bg + ';--c:' + window.ZTheme.CYBER[schemeNow].s2 + ';--a:' + (schemeNow === 'light' ? window.ZTheme.CYBER.accL : window.ZTheme.CYBER.acc) + ';--a2:' + (schemeNow === 'light' ? window.ZTheme.CYBER.acc2L : window.ZTheme.CYBER.acc2) + ';--m:' + window.ZTheme.CYBER[schemeNow].tx + '"><i></i><i></i></span><div class="sl"><b>Paleta Ciberseguridad</b><small>Fósforo verde y ámbar de alerta; en claro, papel de informe. Los temas Zen, Sakura, Bosque, Noche y Papel se eligen con el estilo Normal o Pixel art.</small></div></div></div>' : '<div class="srow stack"><div class="themes" role="radiogroup" aria-label="Tema">' + Object.entries(T).map(([k, t]) => {
       const p = t[schemeNow] || t.dark, acc = schemeNow === 'light' ? t.accL : t.acc;
@@ -646,41 +1220,70 @@ function renderSettings() {
     row('Claro / oscuro', 'Auto sigue al sistema', seg('scheme', 'Esquema', [['auto', 'Auto'], ['light', 'Claro'], ['dark', 'Oscuro']])) +
     row('Acento propio', 'Cambia el color principal del tema', '<input type="color" id="s-acc" value="' + (/^#/.test(u.accent) ? u.accent : '#7cffc4') + '" aria-label="Color de acento"><button class="btn sm" id="s-acc-r" type="button">Quitar</button>') +
     row('Opacidad del fondo', 'Más baja deja ver el escritorio (Mac y Windows)', rng('ga', 30, 100, '%', 'Opacidad del fondo')) +
-    row('Esquinas', null, seg('corners', 'Esquinas', [['round', 'Redondas'], ['pixel', 'Pixel']])) +
-    row('Fuente pixel en títulos', 'Un toque retro, opcional', tgl('s-pixel', !!u.pixel, 'Fuente pixel en títulos')) + '</div>' +
-    '<h3 class="gt">Cristal</h3><div class="group">' +
-    row('Cristal líquido', eco ? 'Modo Ahorro: se muestra como cristal simple, sin desplazamiento ni animaciones' : 'Brillo en los bordes y reflejos en la búsqueda, la franja superior, la paleta y los avisos', tgl('s-glass', u.glass !== false, 'Cristal líquido')) +
-    row('Refracción', u.corners === 'pixel' ? 'No se usa con las esquinas pixel' : eco ? 'Desactivada en modo Ahorro' : 'Desplaza un poco lo que hay detrás de la paleta', tgl('s-refr', u.refr !== false, 'Refracción', (u.glass === false || eco || u.corners === 'pixel') ? ' disabled' : '')) +
-    row('Cristal de la barra de abajo', 'La paleta y los avisos. Más bajo, más transparente', rng('gk', 20, 100, '%', 'Opacidad del cristal de la barra de abajo')) +
-    row('Cristal de la barra de arriba', 'La búsqueda de la barra lateral y la franja superior del chat', rng('gt', 20, 100, '%', 'Opacidad del cristal de la barra de arriba')) +
-    row('Desenfoque', 'Del cristal; con menos de 35% de opacidad desaparece', rng('gb', 0, 30, 'px', 'Desenfoque')) +
-    row('Valores por defecto', 'Vuelve a las opacidades y al desenfoque originales del cristal', '<button class="btn sm" id="s-glass-r" type="button">Restablecer</button>') + '</div>' +
-    '<h3 class="gt">Modelo y consumo</h3><div class="group">' +
-    row('Modo Ahorro', 'Poca CPU, contexto de hasta 8k y sin efectos', tgl('s-eco', !!CFG.ahorro, 'Modo Ahorro')) +
+    '<div class="srow stack"><div class="sl"><b>Tipografía</b><small>Pilas del sistema, sin descargar nada. «Según el estilo» deja la que trae Normal, Pixel o Ciberseguridad.</small></div><div class="fonts" role="radiogroup" aria-label="Tipografía">' +
+    [['', { name: 'Según el estilo', stack: '' }]].concat(Object.entries(window.ZTheme.FONTS)).map(([id, f]) => '<button class="fcard' + ((u.font || '') === id ? ' on' : '') + '" type="button" role="radio" aria-checked="' + ((u.font || '') === id) + '" data-font-id="' + id + '"><span class="fa"' + (f.stack ? ' style="font-family:' + esc(f.stack) + '"' : '') + '>Aa</span><span class="fn">' + f.name + '</span></button>').join('') + '</div></div>' +
+    row('Tamaño de letra del chat', 'De 13 a 19 px', '<input type="range" data-rng="fsize" data-unit=" px" min="13" max="19" step="1" value="' + (u.fsize >= 13 && u.fsize <= 19 ? u.fsize : 15) + '" aria-label="Tamaño de letra del chat"><output class="mono">' + (u.fsize >= 13 && u.fsize <= 19 ? u.fsize : 15) + ' px</output><button class="btn sm" id="s-fs-r" type="button">Por defecto</button>') +
+    '<div class="srow stack"><div class="fprev" aria-label="Vista previa"><div class="msg user">¿Me explicas qué es un contexto de 8k?</div><div class="msg ai"><div class="body"><p><b>Claro.</b> Es la memoria de trabajo del modelo: cuánto texto puede tener presente a la vez. <code>8k</code> son unos 8.000 tokens.</p></div></div></div></div></div>' +
+    '<h3 class="gt">Animaciones</h3><div class="group">' +
+    '<div class="srow stack"><div class="sl"><b>Animaciones</b><small id="s-anim-d">' + ANIM_D[u.anim] + '</small></div>' + seg('anim', 'Animaciones', [['full', 'Completas'], ['soft', 'Suaves'], ['none', 'Ninguna']], true) +
+    '<small class="mut" id="s-anim-n">' + (rm ? 'Tu sistema pide reducir el movimiento: se aplica «Ninguna» aunque elijas otra.' : 'Es independiente del modo Ahorro: Ahorro recorta consumo (cristal, sombras), no el movimiento.') + '</small></div>' +
+    row('Cristal líquido', eco ? 'Modo Ahorro: se muestra como cristal simple' : 'Brillo en los bordes y reflejos en la búsqueda, la franja superior, la paleta y los avisos', tgl('s-glass', u.glass !== false, 'Cristal líquido')) + '</div>';
+  const mod =
+    '<h3 class="gt">Rendimiento</h3><div class="group">' +
+    row('Modo Ahorro', 'Poca CPU, contexto de hasta 8k, sin cristal ni sombras grandes. No cambia las animaciones.', tgl('s-eco', !!CFG.ahorro, 'Modo Ahorro')) +
     '<div class="srow stack"><div class="sl"><b>Memoria</b><small>Cuánta RAM gasta el contexto de la conversación. Equilibrado la reduce a la mitad sin apenas perder calidad; Máximo contexto cabe cuatro veces más texto.</small></div>' +
     seg('memoria', 'Memoria', [['q8', 'Equilibrado (q8)'], ['q4', 'Máximo contexto (q4)'], ['f16', 'Máxima calidad (f16)']], true) +
     '<small class="mut" id="s-mem-o">' + memNote() + '</small></div>' +
-    row('Priorizar modelos sin censura', 'En Modelos salen primero los que no rechazan peticiones', tgl('s-unc', CFG.sinCensuraPrimero !== false, 'Priorizar modelos sin censura')) +
+    row('Priorizar modelos sin censura', 'En Modelos y Skills salen primero los que no rechazan peticiones', tgl('s-unc', CFG.sinCensuraPrimero !== false, 'Priorizar modelos sin censura')) + '</div>' +
+    '<h3 class="gt">Comportamiento del modelo</h3><div class="group">' +
     '<div class="srow stack"><div class="sl"><b>Instrucciones fijas</b><small>Se envían al inicio de cada chat</small></div><textarea class="in" id="s-sys" rows="3" aria-label="Instrucciones fijas" placeholder="Responde siempre en español, claro y breve.">' + esc(CFG.sistema || '') + '</textarea></div>' +
     row('Temperatura', 'Baja: más preciso. Alta: más creativo', '<input type="range" id="s-temp" min="0" max="1.5" step="0.1" value="' + (CFG.temp ?? 0.7) + '" aria-label="Temperatura"><output class="mono" id="s-temp-o">' + (CFG.temp ?? 0.7) + '</output>') +
-    row('Host de Ollama', 'Déjalo vacío para usar este equipo', '<input class="in" id="s-host" value="' + esc(CFG.host || '') + '" spellcheck="false" placeholder="http://127.0.0.1:11434" aria-label="Host de Ollama"><button class="btn sm" id="s-host-ok" type="button">Aplicar</button>', ' wide') + '</div>' +
+    row('Host de Ollama', 'Déjalo vacío para usar este equipo', '<input class="in" id="s-host" value="' + esc(CFG.host || '') + '" spellcheck="false" placeholder="http://127.0.0.1:11434" aria-label="Host de Ollama"><button class="btn sm" id="s-host-ok" type="button">Aplicar</button>', ' wide') + '</div>';
+  const bus = CFG.buscador || 'ddg';
+  const web =
+    '<h3 class="gt">Buscador</h3><div class="group">' +
+    '<div class="srow stack"><div class="sl"><b>Buscador para el chip Internet</b><small>Sin clave y sin cuenta por defecto. Todo pasa por el proceso principal: la interfaz no se conecta a nada.</small></div>' + seg('buscador', 'Buscador', [['ddg', 'DuckDuckGo'], ['searxng', 'SearXNG propio'], ['brave', 'Brave Search']], true) + '</div>' +
+    (bus === 'searxng' ? row('Dirección de tu SearXNG', 'Una instancia tuya o de confianza, con JSON activado', '<input class="in" id="s-web-url" value="' + esc(CFG.searxUrl || '') + '" spellcheck="false" placeholder="https://searx.mi-casa.lan" aria-label="Dirección de SearXNG"><button class="btn sm" id="s-web-ok" type="button">Aplicar</button>', ' wide') : '') +
+    (bus === 'brave' ? row('Clave de Brave Search', 'Se guarda solo en este equipo (~/.zenai/config.json); nunca sale de aquí', '<input class="in" id="s-web-key" type="password" value="' + esc(CFG.braveKey || '') + '" spellcheck="false" autocomplete="off" placeholder="BSA…" aria-label="Clave de Brave Search"><button class="btn sm" id="s-web-ok" type="button">Aplicar</button>', ' wide') : '') + '</div>' +
+    '<h3 class="gt">Cómo funciona</h3><div class="group"><div class="srow stack"><div class="sl"><small>Con un modelo que usa herramientas (Qwen 2.5, Llama 3.1…) el propio modelo decide cuándo buscar y qué páginas leer, hasta 5 veces por respuesta. Con los demás, ZenAI busca primero, lee 2 o 3 resultados y se los da numerados. En ambos casos verás las fuentes bajo la respuesta.</small></div></div></div>';
+  const avz =
+    '<h3 class="gt">Ajuste fino del cristal</h3><div class="group">' +
+    row('Refracción', u.corners === 'pixel' ? 'No se usa con las esquinas pixel' : eco ? 'Desactivada en modo Ahorro' : 'Desplaza un poco lo que hay detrás de la paleta', tgl('s-refr', u.refr !== false, 'Refracción', (u.glass === false || eco || u.corners === 'pixel') ? ' disabled' : '')) +
+    row('Cristal del compositor', 'La caja de escribir, la paleta y los avisos. Más bajo, más transparente', rng('gk', 20, 100, '%', 'Opacidad del cristal del compositor')) +
+    row('Cristal de la búsqueda y la cabecera', 'La búsqueda de la barra lateral y la franja superior del chat', rng('gt', 20, 100, '%', 'Opacidad del cristal de la búsqueda y la cabecera')) +
+    row('Desenfoque', 'Del cristal; con menos de 35% de opacidad desaparece', rng('gb', 0, 30, 'px', 'Desenfoque')) +
+    row('Valores por defecto', 'Vuelve a las opacidades y al desenfoque originales del cristal', '<button class="btn sm" id="s-glass-r" type="button">Restablecer</button>') + '</div>' +
     '<h3 class="gt">Terminal y versión</h3><div class="group">' +
     row('Comando <span class="mono">zenai</span>', '<span id="s-cli-o">Úsalo desde cualquier terminal</span>', '<button class="btn sm" id="s-cli" type="button">Instalar comando de terminal</button>') +
-    row('ZenAI <span id="s-ver" class="mono"></span>', '<span id="s-upd-o">Se comprueban al abrir y cada 6 horas</span>', '<button class="btn sm" id="s-upd" type="button">Buscar actualizaciones</button>') + '</div>' +
-    '<h3 class="gt">Atajos</h3><div class="group">' +
+    row('ZenAI <span id="s-ver" class="mono"></span>', '<span id="s-upd-o">Se comprueban al abrir y cada 6 horas</span>', '<button class="btn sm" id="s-upd" type="button">Buscar actualizaciones</button>') + '</div>';
+  const atj =
+    '<h3 class="gt">Generales</h3><div class="group">' +
     key('Paleta de comandos', [sc('K')]) + key('Nuevo chat', [sc('N')]) + key('Ajustes', [sc(',')]) + key('Mostrar u ocultar barra lateral', [sc('\\')]) +
-    key('Parar la respuesta', ['Esc']) + key('Editar tu último mensaje', ['↑']) + '</div>';
-  scr.scrollTop = top; syncRanges(body);
+    key('Parar la respuesta', ['Esc']) + key('Editar tu último mensaje', ['↑']) + '</div>' +
+    '<h3 class="gt">Lista de chats</h3><div class="group">' +
+    key('Moverse por los chats', ['↑', '↓']) + key('Renombrar el chat', ['F2']) + key('Borrar el chat (con Deshacer)', ['⌫']) + key('Menú contextual', ['Shift', 'F10']) + '</div>';
+  const tabs = $('#set-tabs'); if (!tabs.firstChild) tabs.innerHTML = tabsHtml(SET_TABS, setTab);
+  body.innerHTML = pane('apariencia', apar) + pane('modelo', mod) + pane('internet', web) + pane('avanzado', avz) + pane('atajos', atj);
+  scr.scrollTop = top; syncRanges(body); segSync(body); tabsInd(tabs);
   if (fk) { const f = body.querySelector(fk); if (f) f.focus(); }
   call('version').then(v => { const e = $('#s-ver'); if (e) e.textContent = 'v' + v; });
 }
 $('#set-body').onclick = async e => {
-  const t = e.target, th = t.closest('.tcard'), sg = t.closest('[data-seg]'), lg = t.closest('[data-logo-id]');
-  if (lg) { setLogo(lg.dataset.logoId); renderSettings(); }
+  const t = e.target, th = t.closest('.tcard'), sg = t.closest('[data-seg]'), lg = t.closest('[data-logo-id]'), ft = t.closest('[data-font-id]');
+  if (ft) { saveUI({ font: ft.dataset.fontId }); renderSettings(); }
+  else if (t.id === 's-fs-r') { saveUI({ fsize: 0 }); renderSettings(); }
+  else if (lg) { setLogo(lg.dataset.logoId); renderSettings(); }
   else if (th) { setTheme(th.dataset.theme); renderSettings(); }
-  else if (sg) { const k = sg.dataset.seg, v = sg.dataset.v; if (k === 'memoria') { const own = PLAN && PLAN.motorPropio; await saveCfg({ memoria: v }); toast(own ? 'Memoria cambiada: reiniciando el motor…' : 'Memoria guardada. Reinicia Ollama para aplicarla: el motor actual no lo arrancó ZenAI.', 4500); } else if (k === 'style') setStyle(v); else saveUI(k === 'scheme' ? { scheme: v, al: false } : { [k]: v }); renderSettings(); }
+  else if (sg) {
+    const k = sg.dataset.seg, v = sg.dataset.v, grp = sg.closest('.seg'), inPlace = () => { grp.querySelectorAll('button').forEach(b => { const on = b === sg; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }); segSync(grp.parentElement); };
+    if (k === 'buscador') { inPlace(); await saveCfg({ buscador: v }); renderSettings(); }
+    else if (k === 'memoria') { const own = PLAN && PLAN.motorPropio; inPlace(); await saveCfg({ memoria: v }); toast(own ? 'Memoria cambiada: reiniciando el motor…' : 'Memoria guardada. Reinicia Ollama para aplicarla: el motor actual no lo arrancó ZenAI.', 4500); }
+    else if (k === 'anim') { inPlace(); saveUI({ anim: v }); $('#s-anim-d').textContent = ANIM_D[v]; }
+    else { if (k === 'style') setStyle(v); else saveUI(k === 'scheme' ? { scheme: v, al: false } : { [k]: v }); renderSettings(); }
+  }
   else if (t.id === 's-acc-r') { saveUI({ accent: '' }); renderSettings(); }
   else if (t.id === 's-glass-r') { const D = window.ZTheme.DEFAULT_UI; saveUI({ gk: D.gk, gt: D.gt, gb: D.gb }); renderSettings(); }
+  else if (t.id === 's-web-ok') { await saveCfg({ searxUrl: ($('#s-web-url') ? $('#s-web-url').value.trim() : CFG.searxUrl) || '', braveKey: ($('#s-web-key') ? $('#s-web-key').value.trim() : CFG.braveKey) || '' }); toast('Buscador guardado', { key: 'webok', ms: 1800 }); }
   else if (t.id === 's-host-ok') { await saveCfg({ host: $('#s-host').value.trim() || 'http://127.0.0.1:11434' }); call('engine:start'); toast('Host aplicado'); }
   else if (t.id === 's-cli') {
     t.disabled = true; const r = await call('cli:install'); t.disabled = false;
@@ -718,7 +1321,7 @@ function updText(r) {
 }
 function banner(msg, btn, onbtn, bar) {
   const b = $('#banner'); b.hidden = false;
-  b.innerHTML = '<span class="grow" id="ban-t">' + msg + '</span>' + (bar != null ? '<div class="bar"><i style="width:' + bar + '%"></i></div>' : '') +
+  b.innerHTML = '<span class="grow" id="ban-t">' + msg + '</span>' + (bar != null ? '<div class="bar"><i style="--p:' + (bar / 100) + '"></i></div>' : '') +
     (btn ? '<button class="btn sm" id="ban-go" type="button">' + btn + '</button>' : '') + '<button class="ibtn" id="ban-x" type="button" aria-label="Cerrar aviso">' + ic('x') + '</button>';
   if (btn) $('#ban-go').onclick = onbtn;
   $('#ban-x').onclick = () => { b.hidden = true; updQuiet = true; };
@@ -739,7 +1342,7 @@ ZAPI.on('update', d => {
   if (d.phase === 'progress') {
     if (updQuiet) return;
     const t = $('#ban-t'), i = $('#banner .bar i'), txt = 'Descargando ' + (d.latest ? '<b>' + esc(d.latest) + '</b>' : 'la actualización') + '… ' + d.percent + '%';
-    if (t && i && !$('#banner').hidden) { t.innerHTML = txt; i.style.width = d.percent + '%'; } else banner(txt, null, null, d.percent);
+    if (t && i && !$('#banner').hidden) { t.innerHTML = txt; bw(i, d.percent); } else banner(txt, null, null, d.percent);
     return;
   }
   updQuiet = false;
@@ -750,24 +1353,19 @@ ZAPI.on('update', d => {
 });
 async function checkUpd() { const r = await call('update:check'); if (r && r.nueva) showUpdate(r); }
 
-// ---------- barra de título: controles propios en Linux, overlay de Windows, semáforos en mac ----------
+// ---------- barra de título: controles propios en Linux y Windows, semáforos en mac ----------
 (() => {
   const root = document.documentElement, mx = $('#wc-max');
   const setMax = m => { root.classList.toggle('max', !!m); const t = m ? 'Restaurar' : 'Maximizar'; mx.title = t; mx.setAttribute('aria-label', t); mx.innerHTML = ic(m ? 'wres' : 'wmax'); };
+  const apply = st => {                           // {max, full, material}: material=false → fondo sólido del tema (sin acrílico ni vibrancy)
+    if (!st) return; setMax(st.max); root.classList.toggle('full', !!st.full); root.classList.toggle('nomat', st.material === false);
+    root.classList.toggle('solid', st.material === false || (!IS_MAC && ZAPI.platform !== 'win32'));
+  };
   $('#wc-min').onclick = () => call('win:min'); mx.onclick = () => call('win:max'); $('#wc-x').onclick = () => call('win:close');
-  ZAPI.on('winstate', st => { setMax(st.max); root.classList.toggle('full', !!st.full); });
-  call('win:isMax').then(setMax);
-  // doble clic en la franja: maximizar (en mac y Windows lo hace el sistema)
-  if (ZAPI.platform === 'linux') $('#topbar').addEventListener('dblclick', e => { if (!e.target.closest('button')) call('win:max'); });
-  if (ZAPI.platform === 'win32') {                // los controles nativos de Windows toman el color del tema
-    let last = '', tm = 0;
-    document.addEventListener('ztheme', e => {
-      const { s1, tx, ga } = e.detail, h = n => parseInt(s1.slice(n, n + 2), 16);
-      const o = { color: 'rgba(' + h(1) + ',' + h(3) + ',' + h(5) + ',' + (Math.min(100, Math.max(30, ga || 88)) / 100).toFixed(2) + ')', symbolColor: tx };
-      if (o.color + o.symbolColor === last) return; last = o.color + o.symbolColor;
-      clearTimeout(tm); tm = setTimeout(() => call('win:overlay', o), 120);
-    });
-  }
+  ZAPI.on('winstate', apply);
+  call('win:state').then(st => st ? apply(st) : call('win:isMax').then(setMax)).catch(() => call('win:isMax').then(setMax).catch(() => {}));
+  // doble clic en la franja: maximizar o restaurar (en mac lo hace el sistema)
+  if (ZAPI.platform !== 'darwin') $('#topbar').addEventListener('dblclick', e => { if (!e.target.closest('button,input,select,a,.nodrag')) call('win:max'); });
 })();
 
 // ---------- paleta de comandos ----------
@@ -781,7 +1379,12 @@ function palCmds() {
     { g: A, i: 'moon', t: 'Alternar claro / oscuro', kw: 'modo esquema', run: toggleScheme },
     { g: A, i: 'battery', t: 'Alternar modo Ahorro', kw: 'batería consumo', sub: eco ? 'Activado' : 'Desactivado', run: toggleEco },
     { g: A, i: 'sidebar', t: 'Mostrar u ocultar barra lateral', kw: 'panel', k: [sc('\\')], run: toggleSidebar },
+    { g: A, i: 'globe', t: (cur && cur.web ? 'Desactivar' : 'Activar') + ' Internet en este chat', kw: 'buscar web navegar', run: () => $('#web-chip').click() },
+    { g: A, i: 'sparkle', t: 'Activar una skill…', kw: 'habilidad rol instrucciones', keep: true, run: () => palMode('skill') },
+    { g: A, i: 'search', t: 'Buscar en internet lo que escribo', kw: 'web google', run: () => { const t = $('#inp').value.trim(); if (!t) { toast('Escribe primero lo que quieres buscar.', { key: 'nosq' }); $('#inp').focus(); return; } if (!cur) newChat(); cur.web = true; syncCaps(); send(); } },
     { g: G, i: 'layers', t: 'Modelos', kw: 'bajar borrar instalar', run: () => tab('models') },
+    { g: G, i: 'sparkle', t: 'Skills', kw: 'habilidades tienda propias ciberseguridad', run: () => tab('skills') },
+    { g: G, i: 'puzzle', t: 'Plugins', kw: 'extensiones herramientas', run: () => tab('plugins') },
     { g: G, i: 'flask', t: 'Entrenar', kw: 'personalizar lora jsonl', run: () => tab('train') },
     { g: G, i: 'sliders', t: 'Ajustes', kw: 'preferencias configuración', k: [sc(',')], run: () => tab('settings') },
   ];
@@ -792,12 +1395,14 @@ function palItems(q) {
   const themeIt = (k, pre) => { const t = T[k]; return { g: 'Temas', sw: [scn === 'light' ? t.accL : t.acc, t.acc2], t: (pre || '') + t.name, sub: t.desc, on: u.theme === k, run: () => setTheme(k) }; };
   const modelIt = (m, pre) => ({ g: 'Modelos', i: 'layers', t: (pre || '') + m.name, sub: fmtGB(m.size), on: m.name === $('#model').value, run: () => useModel(m.name) });
   if (pal.mode === 'model') return models.map(m => modelIt(m)).filter(x => hit(x.t));
+  if (pal.mode === 'skill') return (window.ZSK ? ZSK.installedSync() : []).map(x => ({ g: 'Skills instaladas', em: x.icono || '✨', t: x.nombre, sub: x.categoria || '', on: !!(cur && cur.skill && cur.skill.id === x.id), run: () => ZSK.use(x.id) })).filter(x => hit(x.t + ' ' + x.sub)).concat(hit('tienda explorar') ? [{ g: 'Más', i: 'sparkle', t: 'Explorar la tienda de Skills', run: () => tab('skills') }] : []);
   if (pal.mode === 'theme') return Object.keys(T).map(k => themeIt(k)).filter(x => hit(x.t + ' ' + x.sub));
   const chatIt = (c, g) => ({ g, i: 'chat', t: c.title, sub: dayGroup(c.ts), on: c === cur, run: () => openChat(c.id) });
   const cmds = palCmds().filter(c => hit(c.t + ' ' + (c.kw || '')));
   if (!toks.length) return cmds.concat(sortedChats().filter(c => c.msgs.length).slice(0, 5).map(c => chatIt(c, 'Chats recientes')));
   return cmds
     .concat(models.map(m => modelIt(m, 'Usar ')).filter(x => hit(x.t + ' modelo')))
+    .concat((window.ZSK ? ZSK.installedSync() : []).map(x => ({ g: 'Skills', em: x.icono || '✨', t: 'Skill: ' + x.nombre, sub: x.categoria || '', on: !!(cur && cur.skill && cur.skill.id === x.id), run: () => ZSK.use(x.id) })).filter(x => hit(x.t + ' skill ' + x.sub)))
     .concat(Object.keys(T).map(k => themeIt(k, 'Tema ')).filter(x => hit(x.t)))
     .concat(sortedChats().filter(c => hit(c.title + ' ' + c.msgs.map(m => m.content).join(' '))).slice(0, 8).map(c => chatIt(c, 'Chats')));
 }
@@ -807,13 +1412,13 @@ function palRender(keep) {
   items.forEach((it, i) => {
     if (it.g !== g) { g = it.g; h += '<div class="pg" role="presentation">' + esc(g) + '</div>'; }
     h += '<div class="pi" role="option" id="pal-i-' + i + '" data-i="' + i + '" aria-selected="' + (i === pal.sel) + '">' +
-      (it.sw ? '<span class="sw" style="--a:' + it.sw[0] + ';--a2:' + it.sw[1] + '"></span>' : ic(it.i)) + '<span class="pt">' + esc(it.t) + '</span>' +
+      (it.sw ? '<span class="sw" style="--a:' + it.sw[0] + ';--a2:' + it.sw[1] + '"></span>' : it.em ? '<span class="pem">' + esc(it.em) + '</span>' : ic(it.i)) + '<span class="pt">' + esc(it.t) + '</span>' +
       (it.sub ? '<span class="ps">' + esc(it.sub) + '</span>' : '') + (it.on ? ic('check', 'ok') : '') + (it.k ? it.k.map(x => '<kbd>' + esc(x) + '</kbd>').join('') : '') + '</div>';
   });
   pal.list.innerHTML = h || '<div class="pempty">' + (pal.mode === 'model' && !models.length ? 'No hay modelos instalados' : 'Sin resultados') + '</div>';
   pal.in.setAttribute('aria-activedescendant', items.length ? 'pal-i-' + pal.sel : '');
-  const cr = $('#pal-crumb'); cr.hidden = pal.mode === 'root'; cr.textContent = pal.mode === 'model' ? 'Modelo' : 'Tema';
-  pal.in.placeholder = pal.mode === 'model' ? 'Elige un modelo…' : pal.mode === 'theme' ? 'Elige un tema…' : 'Escribe un comando o busca chats…';
+  const cr = $('#pal-crumb'); cr.hidden = pal.mode === 'root'; cr.textContent = pal.mode === 'model' ? 'Modelo' : pal.mode === 'skill' ? 'Skill' : 'Tema';
+  pal.in.placeholder = pal.mode === 'model' ? 'Elige un modelo…' : pal.mode === 'theme' ? 'Elige un tema…' : pal.mode === 'skill' ? 'Elige una skill…' : 'Escribe un comando o busca chats…';
   const s = $('#pal-i-' + pal.sel); if (s) s.scrollIntoView({ block: 'nearest' });
 }
 function palSel(n) {
@@ -824,10 +1429,12 @@ function palSel(n) {
 }
 function palOpen(mode) {
   if (!$('#welcome').hidden || !$('#onboard').hidden) return;
-  pal.prev = document.activeElement; pal.mode = mode || 'root'; pal.in.value = ''; pal.el.hidden = false; palRender(); pal.in.focus();
+  ZUI.closeMenus(false, true);
+  pal.el.classList.remove('closing'); pal.prev = document.activeElement; pal.mode = mode || 'root'; pal.in.value = ''; pal.el.hidden = false; palRender(); pal.in.focus();
 }
 function palClose() {
-  pal.el.hidden = true;
+  if (pal.el.hidden) return;
+  ZUI.hideAnim(pal.el);
   if (pal.prev && document.contains(pal.prev) && !pal.prev.disabled) pal.prev.focus();
 }
 function palMode(m) { pal.mode = m; pal.in.value = ''; palRender(); pal.in.focus(); }
@@ -870,19 +1477,3 @@ document.addEventListener('keydown', e => {
     else if (view !== 'chat') { e.preventDefault(); tab('chat'); }
   }
 });
-
-// ---------- arranque ----------
-(async () => {
-  [CFG, UI, chats] = await Promise.all([call('cfg:get'), call('ui:get'), call('chats:get')]);
-  CFG = CFG || {}; UI = UI || {}; chats = Array.isArray(chats) ? chats : [];
-  chats.forEach(c => { if (!Array.isArray(c.msgs)) c.msgs = []; });
-  eco = !!CFG.ahorro; window.ZTheme.apply(UI, eco);
-  matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => window.ZTheme.apply(UI, eco));
-  setSidebar(UI.sb !== false, false); applyLogo();
-  renderEx(); renderModels(); fillSelects(); renderList(); renderChat(); syncEco(); setBusy(false); syncRanges();
-  cur = null; renderList(); renderChat();
-  requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('boot')));
-  if (!UI.onboarded) { obSelect(UI.style === 'pixel' || UI.style === 'cyber' ? UI.style : 'normal'); $('#onboard').hidden = false; $('.scard.on').focus(); }
-  showEngine(await call('engine:status'));
-  setTimeout(checkUpd, 5000); setInterval(checkUpd, 6 * 3600 * 1000);   // al abrir y cada 6 h
-})();

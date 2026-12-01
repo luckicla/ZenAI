@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src 'none'; img-src 'none'; style-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Plugin</title></head><body>
+<script>
+'use strict';
+// Anfitrión del plugin: corre en un iframe con sandbox="allow-scripts" (origen opaco, sin Node, sin red, sin acceso a la app).
+// Solo habla con la interfaz por postMessage: carga el código, ejecuta herramientas y pide a la interfaz lo que el plugin tiene permitido.
+(() => {
+  const P = window.parent, handlers = Object.create(null), pend = new Map(); let rid = 0, loaded = false;
+  const send = m => P.postMessage(m, '*');
+  window.zenai = Object.freeze({ herramienta(name, fn) { if (typeof name === 'string' && typeof fn === 'function') handlers[name] = fn; } });
+  const ask = (op, a) => new Promise((ok, no) => { const id = ++rid; pend.set(id, { ok, no }); send({ z: 'api', rid: id, op, ...a }); });
+  const api = Object.freeze({
+    fetch: async (url, opts) => {
+      const r = await ask('fetch', { url: String(url), opts: opts && typeof opts === 'object' ? { method: opts.method, headers: opts.headers, body: opts.body } : {} });
+      return { ok: r.ok, status: r.status, headers: r.headers || {}, text: async () => r.body, json: async () => JSON.parse(r.body) };
+    },
+    portapapeles: Object.freeze({ leer: () => ask('clip', {}) }),
+    archivo: Object.freeze({ leer: () => ask('file', {}) }),
+  });
+  addEventListener('message', async e => {
+    if (e.source !== P) return; const m = e.data; if (!m || typeof m !== 'object') return;
+    if (m.z === 'load') {
+      if (loaded) return; loaded = true;
+      try { new Function('zenai', '"use strict";\n' + String(m.js))(window.zenai); send({ z: 'loaded', tools: Object.keys(handlers) }); }
+      catch (er) { send({ z: 'loaded', tools: [], error: String(er && er.message || er) }); }
+    } else if (m.z === 'res') {
+      const p = pend.get(m.rid); if (!p) return; pend.delete(m.rid); if (m.error) p.no(new Error(m.error)); else p.ok(m.value);
+    } else if (m.z === 'call') {
+      const h = handlers[m.tool];
+      if (!h) { send({ z: 'result', cid: m.cid, ok: false, error: 'El plugin no tiene la herramienta «' + m.tool + '».' }); return; }
+      try { const v = await h(m.args || {}, api); send({ z: 'result', cid: m.cid, ok: true, value: v === undefined ? null : JSON.parse(JSON.stringify(v)) }); }
+      catch (er) { send({ z: 'result', cid: m.cid, ok: false, error: String(er && er.message || er) }); }
+    }
+  });
+  send({ z: 'ready' });
+})();
+</script></body></html>

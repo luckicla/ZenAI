@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, clipboard, nativeImage, Menu, net, desktopCapturer, screen, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, clipboard, nativeImage, Menu, net, desktopCapturer, screen, systemPreferences, Notification } = require('electron');
 const path = require('path'), fs = require('fs'), os = require('os'), crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { Readable } = require('stream');
@@ -9,9 +9,16 @@ const REPO = 'luckicla/ZenAI';
 const UA = 'ZenAI/' + VERSION;
 app.setName('ZenAI');                            // nombre visible en menú, Dock y barra de tareas (antes de userData y del lock)
 const IS_MAC = process.platform === 'darwin', IS_WIN = process.platform === 'win32';
+// material translúcido de la ventana: macOS vibrancy; Windows acrylic (backgroundMaterial, Windows 11 22H2+, build >= 22621); Linux nunca
+const WIN_BUILD = IS_WIN ? (parseInt(os.release().split('.')[2], 10) || 0) : 0;
+const MATERIAL = IS_MAC ? true : IS_WIN ? WIN_BUILD >= 22621 : false;
 const DEF_HOST = 'http://127.0.0.1:11434';
-const DEFAULTS = { modelo: 'llama3.2:3b', ahorro: true, sistema: '', temp: 0.7, host: DEF_HOST, memoria: 'q8', sinCensuraPrimero: true };
+// buscador/searxUrl/braveKey (Internet): solo en ~/.zenai/config.json, nunca en el repo
+const DEFAULTS = { modelo: 'llama3.2:3b', ahorro: true, sistema: '', temp: 0.7, host: DEF_HOST, memoria: 'q8', sinCensuraPrimero: true, buscador: 'ddg', searxUrl: '', braveKey: '' };
 const MEM = require('./memoria.js');             // reglas de RAM del contrato v1.1 (lógica pura)
+const ERR = require('./errores.js');             // errores de Ollama → español
+const WEB = require('./web.js');                 // buscar y leer páginas (v1.2)
+const SK = require('./skills.js'), PL = require('./plugins.js');   // skills y plugins (v1.2)
 const CAT_URL = 'https://raw.githubusercontent.com/luckicla/ZenAI/main/catalog/modelos.json';
 const LOGOS = ['loto', 'loto-pixel', 'enso', 'cairn', 'z-red', 'recorte'];
 const API_OK = new Set(['/api/tags', '/api/chat', '/api/pull', '/api/delete', '/api/create', '/api/version', '/api/ps']);
@@ -32,9 +39,15 @@ function writeSafe(f, data) {
   const tmp = f + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(data, null, 2)); fs.renameSync(tmp, f);
 }
 const getCfg = () => ({ ...DEFAULTS, ...readJson(CFGF, {}) });
+function cfgLimpio(k, v) {                       // Internet: valores seguros (el resto de ajustes los valida la interfaz como siempre)
+  if (k === 'buscador') return ['ddg', 'searxng', 'brave'].includes(v) ? v : 'ddg';
+  if (k === 'searxUrl') { v = String(v || '').trim().slice(0, 300); if (!v) return ''; try { const u = new URL(v); return u.protocol === 'http:' || u.protocol === 'https:' ? u.href.replace(/\/+$/, '') : ''; } catch { return ''; } }
+  if (k === 'braveKey') return String(v || '').trim().replace(/[^\w\-.]/g, '').slice(0, 200);
+  return v;
+}
 function setCfg(patch) {
   const cur = readJson(CFGF, {});                // se conserva lo que haya escrito la CLI
-  for (const k of Object.keys(DEFAULTS)) if (k in patch) cur[k] = patch[k];
+  for (const k of Object.keys(DEFAULTS)) if (k in patch) cur[k] = cfgLimpio(k, patch[k]);
   writeSafe(CFGF, cur);
   return getCfg();
 }
@@ -86,7 +99,7 @@ async function launchOllama(bin) {
   let spawnErr = null;
   const pr = ollamaProc = spawn(bin, ['serve'], {
     stdio: 'ignore', windowsHide: true,
-    env: { ...process.env, OLLAMA_ORIGINS: '*', OLLAMA_KEEP_ALIVE: save ? '1m' : '5m', OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '1',
+    env: { ...process.env, OLLAMA_ORIGINS: '*', OLLAMA_KEEP_ALIVE: save ? '5m' : '10m', OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '1',
       OLLAMA_FLASH_ATTENTION: '1', OLLAMA_KV_CACHE_TYPE: MEM.KV_ENV[kv] },
   });
   startedByUs = true;
@@ -119,6 +132,20 @@ async function restartEngine() {
   for (let i = 0; i < 20 && await ollamaUp(500); i++) await sleep(250);   // espera a que suelte el puerto
   await ensureEngine();
   return true;
+}
+
+// Vigilancia del motor: cada 30 s, y solo con la ventana visible, se comprueba que Ollama responde (2 intentos); si cae → estado 'error'
+let pingBusy = false;
+async function pingMotor() {
+  if (pingBusy || !win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) return;
+  if (!['ready', 'remote', 'error'].includes(engine.state)) return;   // arrancando o sin instalar: ya tienen su propio flujo
+  pingBusy = true;
+  try {
+    let ok = await ollamaUp(3000);
+    if (!ok) { await sleep(1500); ok = await ollamaUp(3000); }
+    if (ok && engine.state === 'error') setEngine(isLocalHost() ? 'ready' : 'remote');
+    else if (!ok && engine.state !== 'error') setEngine('error', isLocalHost() ? 'El motor ha dejado de responder.' : 'No responde ' + hostOf());
+  } catch {} finally { pingBusy = false; }
 }
 
 // Linux: script oficial de Ollama con permisos de administrador (pkexec); si no se puede, guía manual
@@ -238,9 +265,11 @@ async function oll(p, body, method) {
   if (!r.ok) throw new Error((j && j.error) || t || ('HTTP ' + r.status));
   return j || {};
 }
-// NDJSON en streaming: se agrupan los trozos cada 60 ms para no saturar el IPC
+// NDJSON en streaming: se agrupan los trozos cada 60 ms para no saturar el IPC.
+// Los errores (HTTP, de red, o {"error"} a mitad del stream) se traducen al español y salen como {error, code} en el evento 'stream'.
 async function runStream(sender, id, p, body, pre) {
   const ac = new AbortController(); streams.set(id, ac);
+  const accion = p === '/api/pull' ? 'pull' : p === '/api/create' ? 'create' : 'chat';
   let batch = [], timer = null;
   const flush = (extra = {}) => {
     if (timer) { clearTimeout(timer); timer = null; }
@@ -251,22 +280,119 @@ async function runStream(sender, id, p, body, pre) {
   try {
     if (pre) await pre(ac.signal);
     const r = await fetch(hostOf() + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal });
-    if (!r.ok) { let m = ''; try { m = (await r.json()).error; } catch {} throw new Error(m || 'HTTP ' + r.status); }
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error; } catch {} throw Object.assign(new Error(m || 'HTTP ' + r.status), { status: r.status }); }
     const dec = new TextDecoder(); let buf = '';
     for await (const chunk of Readable.fromWeb(r.body)) {
       buf += dec.decode(chunk, { stream: true });
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-        if (line) { try { batch.push(JSON.parse(line)); } catch {} }
+        if (!line) continue;
+        let o; try { o = JSON.parse(line); } catch { continue; }
+        if (o && o.error) throw new Error(String(o.error));       // Ollama avisa de un fallo a mitad de respuesta con {"error": "..."}
+        batch.push(o);
       }
       if (!timer) timer = setTimeout(() => flush(), 60);
     }
     flush({ done: true });
   } catch (e) {
-    flush(ac.signal.aborted ? { done: true, aborted: true } : { done: true, error: e.message });
+    if (ac.signal.aborted) flush({ done: true, aborted: true });
+    else {
+      const t = ERR.traducir(e, { accion, status: e && e.status, modelo: body && body.model });
+      if (t.code === 'motor') setEngine('error', t.error);
+      flush({ done: true, error: t.error, code: t.code });
+    }
   } finally { streams.delete(id); }
 }
+// ---------- descargas de modelos (/api/pull) en segundo plano ----------
+// El estado vive aquí, no en la interfaz: seguir bajando al salir de «Modelos», reintentar si se corta la red y avisar al terminar.
+const pulls = new Map();                         // tag -> { tag, state: 'run'|'retry', pct, completed, total, bps, fase, tries, info, ac, timer, layers }
+const PULL_RETRY = [2, 4, 8, 15, 15, 15, 15, 15, 15, 15];   // segundos entre reintentos; si llegan datos nuevos se reinicia la cuenta
+const NET_ERR = /EOF|timeout|timed out|connection|reset|network|dial|no such host|max retries|refused|unreachable|terminated|fetch failed/i;
+const FASES = { pulling: 'Bajando', verifying: 'Verificando', writing: 'Terminando', removing: 'Terminando', success: 'Listo' };
+let pullEmit = 0, pullTimer = null;
+const pullSnap = () => [...pulls.values()].map(({ tag, state, pct, completed, total, bps, fase, info }) => ({ tag, state, pct, completed, total, bps, fase, info }));
+function pullPush(now) {                         // a la interfaz y a la barra de progreso del Dock / barra de tareas, como mucho cada 250 ms
+  if (!now && pullTimer) return;
+  const go = () => {
+    pullTimer = null; pullEmit = Date.now();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('pulls', pullSnap());
+      const l = [...pulls.values()], tot = l.reduce((n, p) => n + p.total, 0), done = l.reduce((n, p) => n + p.completed, 0);
+      try {
+        if (!l.length) win.setProgressBar(-1);
+        else win.setProgressBar(tot > 0 ? Math.min(1, done / tot) : 0.02, IS_WIN ? { mode: l.every(p => p.state === 'retry') ? 'paused' : 'normal' } : undefined);
+      } catch {}
+    }
+  };
+  if (now) { if (pullTimer) clearTimeout(pullTimer); go(); } else pullTimer = setTimeout(go, Math.max(0, 250 - (Date.now() - pullEmit)));
+}
+function notify(title, body, onClick) {
+  try {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title, body, silent: false });
+    if (onClick) n.on('click', onClick);
+    n.show();
+  } catch {}
+}
+function showWin() { if (!win) return false; if (win.isMinimized()) win.restore(); win.show(); win.focus(); return true; }
+function pullEnd(p, extra) {
+  pulls.delete(p.tag); clearTimeout(p.timer);
+  if (win && !win.isDestroyed()) win.webContents.send('pull:end', { tag: p.tag, ...extra });
+  pullPush(true);
+}
+async function pullRun(p) {
+  p.ac = new AbortController();
+  try {
+    const r = await fetch(hostOf() + '/api/pull', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: p.tag, stream: true }), signal: p.ac.signal });
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error; } catch {} throw Object.assign(new Error(m || 'HTTP ' + r.status), { fatal: r.status < 500 }); }
+    const dec = new TextDecoder(); let buf = '', ok = false;
+    for await (const chunk of Readable.fromWeb(r.body)) {
+      buf += dec.decode(chunk, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line) continue;
+        let it; try { it = JSON.parse(line); } catch { continue; }
+        if (it.error) throw Object.assign(new Error(it.error), { fatal: !NET_ERR.test(it.error) });
+        const st = String(it.status || '');
+        p.fase = FASES[st.split(' ')[0]] || p.fase;
+        if (st === 'success') ok = true;
+        if (it.digest && it.total) {             // varias capas: se suma el progreso de todas, así el porcentaje no salta de capa en capa
+          p.layers[it.digest] = { total: it.total, completed: it.completed || 0 };
+          let t = 0, c = 0; for (const l of Object.values(p.layers)) { t += l.total; c += l.completed; }
+          const now = Date.now();
+          if (c > p.completed) { p.tries = 0; if (p.t0) { const inst = (c - p.completed) / Math.max(0.05, (now - p.t0) / 1000); p.bps = p.bps ? p.bps * 0.8 + inst * 0.2 : inst; } p.t0 = now; }
+          p.state = 'run'; p.info = ''; p.total = t; p.completed = Math.max(p.completed, c); p.pct = Math.max(p.pct, t ? +(p.completed / t * 100).toFixed(1) : 0);
+        } else if (st && p.state === 'retry') { p.state = 'run'; p.info = ''; }
+        pullPush();
+      }
+    }
+    if (!ok) throw new Error('La descarga se cortó');   // el stream terminó sin «success»: se reintenta (Ollama reanuda)
+    pullEnd(p, { ok: true });
+    notify('ZenAI', p.tag + ' descargado y listo', () => { if (showWin()) win.webContents.send('select-model', { tag: p.tag }); });
+  } catch (e) {
+    if (p.ac.signal.aborted) return pullEnd(p, { aborted: true });
+    if (e.fatal || p.tries >= PULL_RETRY.length) {
+      const t = ERR.traducir(e, { accion: 'pull', modelo: p.tag, status: e.status });
+      if (t.code === 'motor') setEngine('error', t.error);
+      return pullEnd(p, { error: t.error, code: t.code });
+    }
+    const wait = PULL_RETRY[p.tries++];
+    p.state = 'retry'; p.bps = 0; p.t0 = 0; p.info = 'Sin conexión, reintentando en ' + wait + ' s…'; pullPush(true);
+    p.timer = setTimeout(() => { p.info = ''; pullRun(p); }, wait * 1000);
+  }
+}
+function pullStart(tag) {
+  tag = String(tag || '').trim();
+  if (!tag || tag.length > 200 || !/^[\w.\-:\/@]+$/.test(tag)) throw new Error('Nombre de modelo no válido');
+  if (pulls.has(tag)) return true;
+  const p = { tag, state: 'run', pct: 0, completed: 0, total: 0, bps: 0, fase: 'Preparando', tries: 0, info: '', layers: {}, t0: 0 };
+  pulls.set(tag, p); pullPush(true); pullRun(p);
+  return true;
+}
+function pullCancel(tag) { const p = pulls.get(tag); if (p) { clearTimeout(p.timer); if (p.ac && !p.ac.signal.aborted) p.ac.abort(); if (p.state === 'retry') pullEnd(p, { aborted: true }); } return true; }
+
 async function importLora(sender, id, o) {   // sube el .gguf como blob y crea el modelo con el adaptador
   const file = o.file;
   if (typeof file !== 'string' || !/\.gguf$/i.test(file)) throw new Error('Elige un archivo .gguf');
@@ -509,10 +635,8 @@ function applyIcon(id) {
 }
 
 // ---------- memoria (RAM): contexto dinámico ----------
-function memAvailable() {                        // Linux: MemAvailable (en bytes); en el resto no hay dato fiable
-  if (process.platform !== 'linux') return 0;
-  try { const m = /MemAvailable:\s+(\d+)\s*kB/.exec(fs.readFileSync('/proc/meminfo', 'utf8')); return m ? +m[1] * 1024 : 0; } catch { return 0; }
-}
+// RAM libre real: Linux MemAvailable · macOS vm_stat (libres + inactivas + purgables, con su tamaño de página) · Windows os.freemem()
+const memAvailable = () => MEM.memDisponible();
 // caché KV con la que corre de verdad el motor: la que fijó ZenAI al arrancarlo (motor.json con pid vivo), la del entorno o f16 (lo seguro)
 function kvEfectivo() {
   if (!isLocalHost()) return { kv: 'f16', propio: false };
@@ -532,8 +656,9 @@ async function showModel(name) {
 }
 async function memPlan(name) {
   const cfg = getCfg(), { kv, propio } = kvEfectivo(), local = isLocalHost(), GB = MEM.GB;
-  const ramTotal = os.totalmem(), avail = memAvailable();
-  const out = { num_ctx: cfg.ahorro ? 4096 : 8192, ctx_max: null, kvBytesToken: null, ramTotal: +(ramTotal / GB).toFixed(2), modeloGB: null, kv, kvPedido: MEM.kvOk(cfg.memoria), motorPropio: propio, ahorro: !!cfg.ahorro, remoto: !local, ctx_ram: null };
+  const ramTotal = os.totalmem(), avail = memAvailable(), maximo = cfg.memoria === 'q4' && kv === 'q4';   // 32k solo con «Máximo contexto» activo de verdad
+  const tope = MEM.topeCtx({ ahorro: !!cfg.ahorro, maximo });
+  const out = { num_ctx: Math.min(cfg.ahorro ? 4096 : 8192, tope), ctx_max: null, kvBytesToken: null, ramTotal: +(ramTotal / GB).toFixed(2), ramLibre: +(avail / GB).toFixed(2), modeloGB: null, kv, kvPedido: MEM.kvOk(cfg.memoria), motorPropio: propio, ahorro: !!cfg.ahorro, remoto: !local, ctx_ram: null, tope, limite: null };
   if (!name) return out;
   try {
     const [show, tags] = await Promise.all([showModel(name), oll('/api/tags').catch(() => ({}))]);
@@ -542,9 +667,10 @@ async function memPlan(name) {
     out.ctx_max = m.ctxMax || null; out.modeloGB = bytes ? +(bytes / GB).toFixed(2) : null;
     const bt = MEM.kvBytesToken(m, kv); out.kvBytesToken = bt || null;
     if (!local) { if (m.ctxMax) out.num_ctx = Math.min(out.num_ctx, Math.floor(m.ctxMax / 1024) * 1024 || out.num_ctx); return out; }   // RAM del equipo remoto: se desconoce
-    const base = { m, kv, ramTotal, memAvail: avail, modeloBytes: bytes };
-    const n = MEM.numCtx({ ...base, ahorro: false });
-    if (n) { out.ctx_ram = n; out.num_ctx = cfg.ahorro ? Math.min(n, 8192) : n; }
+    const base = { m, kv, ramTotal, memAvail: avail, modeloBytes: bytes, maximo };
+    const a = MEM.numCtxInfo({ ...base, ahorro: !!cfg.ahorro }), n = MEM.numCtx({ ...base, ahorro: false });
+    if (a) { out.num_ctx = a.n; out.limite = a.limite; }                 // limite: 'modelo' | 'ram' | 'tope' | 'ahorro' (qué recorta el contexto)
+    if (n) out.ctx_ram = n;                                              // lo que cabría sin Ahorro (con el tope Normal)
   } catch {}
   return out;
 }
@@ -577,6 +703,14 @@ async function getCatalog(force) {
   return res;
 }
 
+// ---------- ajuste de /api/chat: hilos, keep_alive y tope de contexto los fija el proceso principal ----------
+function tuneChat(body) {
+  const cfg = getCfg(), maximo = cfg.memoria === 'q4' && kvEfectivo().kv === 'q4', o = { ahorro: !!cfg.ahorro, maximo };
+  if (isLocalHost()) return MEM.ajustarChat(body, o);
+  const b = { ...body }, op = { ...(b.options || {}) };                     // equipo remoto: sus núcleos no son los nuestros, solo se limita el contexto
+  if (op.num_ctx != null) op.num_ctx = Math.min(+op.num_ctx || 0, MEM.topeCtx(o)) || MEM.topeCtx(o);
+  b.options = op; return b;
+}
 // ---------- IPC ----------
 const H = {
   version: () => VERSION,
@@ -596,9 +730,18 @@ const H = {
   'engine:status': () => engine,
   'engine:start': async () => { await ensureEngine(); return engine; },
   'install:ollama': e => installOllama(e.sender),
-  'ollama': (_e, p, body, method) => oll(p, body, method),
-  'stream': (e, id, p, body) => { if (!API_OK.has(p) || typeof id !== 'string') throw new Error('Ruta no permitida'); runStream(e.sender, id, p, body); return true; },
+  'ollama': (_e, p, body, method) => oll(p, p === '/api/chat' && body && typeof body === 'object' ? tuneChat(body) : body, method),
+  'stream': (e, id, p, body) => { if (!API_OK.has(p) || typeof id !== 'string') throw new Error('Ruta no permitida'); runStream(e.sender, id, p, p === '/api/chat' && body && typeof body === 'object' ? tuneChat(body) : body); return true; },
   'abort': (_e, id) => { const a = streams.get(id); if (a) a.abort(); return true; },
+  'pull:start': (_e, tag) => pullStart(tag),
+  'pull:cancel': (_e, tag) => pullCancel(String(tag || '')),
+  'pull:list': () => pullSnap(),
+  'notify': (_e, o) => {                         // aviso del sistema solo si la ventana no tiene el foco (respuesta larga terminada)
+    if (!o || typeof o.body !== 'string' || (win && win.isFocused())) return false;
+    const chat = typeof o.chat === 'string' ? o.chat.slice(0, 40) : '';
+    notify('ZenAI', o.body.slice(0, 140), () => { if (showWin() && chat) win.webContents.send('focus-chat', { id: chat }); });
+    return true;
+  },
   'pick': async (_e, kind) => {
     const f = kind === 'gguf' ? { name: 'Adaptador LoRA', extensions: ['gguf'] } : { name: 'Ejemplos JSONL', extensions: ['jsonl', 'json', 'txt'] };
     const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [f] });
@@ -613,7 +756,7 @@ const H = {
   'cli:install': () => installCli(),
   'open': (_e, url) => {
     let u; try { u = new URL(url); } catch { return false; }
-    if (u.protocol !== 'https:' || !LINK_OK.has(u.hostname)) return false;
+    if (!(u.protocol === 'https:' || u.protocol === 'http:')) return false;
     shell.openExternal(u.href); return true;
   },
 };
@@ -626,17 +769,55 @@ for (const k of ['version', 'cfg:get', 'cfg:set', 'ui:get', 'ui:set', 'chats:get
   const f = H[k]; H[k] = (_e, ...a) => f(...a);
 }
 
+// ---------- Internet, skills y plugins (contrato v1.2) ----------
+const webCfg = () => { const c = getCfg(); return { buscador: c.buscador, searxUrl: c.searxUrl, braveKey: c.braveKey }; };
+const resBase = () => (app.isPackaged ? process.resourcesPath : path.join(__dirname, '..'));
+const slCtx = () => ({ userData: app.getPath('userData'), resDir: path.join(resBase(), 'skills') });
+const plCtx = () => ({ userData: app.getPath('userData'), resDir: path.join(resBase(), 'plugins') });
+Object.assign(H, {
+  'web:search': (_e, q, n) => { if (typeof q !== 'string') throw new Error('Falta qué buscar.'); return WEB.buscar(q, n == null ? 5 : n, webCfg()); },          // → [{titulo,url,snippet}]
+  'web:read': (_e, url, maxChars) => { if (typeof url !== 'string' || url.length > 2000) throw new Error('La dirección no es válida.'); return WEB.leerWeb(url, maxChars); },   // → {titulo,url,texto}
+  'web:rag': (_e, q, opt) => { if (typeof q !== 'string' || !q.trim()) throw new Error('Falta qué buscar.'); return WEB.contextoWeb(q.slice(0, 300), { leer: opt && opt.leer, maxChars: opt && opt.maxChars }, webCfg()); },   // → {contexto, fuentes:[{n,titulo,url,snippet,texto,leida}]}
+  'skills:index': (_e, force) => SK.indice(slCtx(), 'skills', !!force),
+  'skills:get': (_e, id) => SK.obtener(slCtx(), id),
+  'skills:install': (_e, id) => SK.instalar(slCtx(), id),
+  'skills:list': () => SK.listar(slCtx()),
+  'skills:remove': (_e, id) => SK.quitar(slCtx(), id),
+  'skills:save': (_e, obj) => SK.guardar(slCtx(), obj),
+  'skills:import': async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Skill de ZenAI (.json)', extensions: ['json'] }] });
+    return r.canceled || !r.filePaths[0] ? null : SK.importarArchivo(slCtx(), r.filePaths[0]);
+  },
+  'plugins:index': (_e, force) => SK.indice(plCtx(), 'plugins', !!force),
+  'plugins:list': () => PL.listar(plCtx()),
+  'plugins:install': (_e, id) => PL.instalar(plCtx(), id),
+  'plugins:installLocal': async () => {            // carpeta o .zip; se instala DESACTIVADO: la interfaz enseña los permisos y, si se aceptan, llama a plugins:toggle(id, true)
+    let ruta;
+    if (IS_MAC) {
+      const r = await dialog.showOpenDialog(win, { title: 'Plugin: carpeta o .zip', properties: ['openFile', 'openDirectory'], filters: [{ name: 'Carpeta o .zip', extensions: ['zip'] }] });
+      ruta = r.canceled ? null : r.filePaths[0];
+    } else {
+      const q = await dialog.showMessageBox(win, { type: 'question', buttons: ['Carpeta', 'Archivo .zip', 'Cancelar'], defaultId: 0, cancelId: 2, message: '¿Cómo es el plugin?' });
+      if (q.response === 2) return null;
+      const r = await dialog.showOpenDialog(win, q.response === 0 ? { properties: ['openDirectory'] } : { properties: ['openFile'], filters: [{ name: 'Plugin (.zip)', extensions: ['zip'] }] });
+      ruta = r.canceled ? null : r.filePaths[0];
+    }
+    return ruta ? PL.instalarLocal(plCtx(), ruta) : null;
+  },
+  'plugins:remove': (_e, id) => PL.quitar(plCtx(), id),
+  'plugins:toggle': (_e, id, on) => PL.activar(plCtx(), id, on),
+  'plugins:code': (_e, id) => PL.codigo(plCtx(), id),
+  'plugin:fetch': (_e, id, url, opts) => PL.fetchPlugin(plCtx(), id, url, opts),
+});
+
 // ---------- barra de título propia y actualizaciones (IPC; reciben el evento como primer argumento) ----------
-const colorOk = c => typeof c === 'string' && /^(#[0-9a-f]{6}|rgba?\([\d.,\s]+\))$/i.test(c);
 Object.assign(H, {
   'win:min': () => { if (win) win.minimize(); return true; },
   'win:max': () => { if (win) { if (win.isMaximized()) win.unmaximize(); else win.maximize(); } return true; },
   'win:close': () => { if (win) win.close(); return true; },
   'win:isMax': () => !!(win && win.isMaximized()),
-  'win:overlay': (_e, o) => {                    // Windows: colores de los controles nativos según el tema
-    if (!IS_WIN || !win || !o || !colorOk(o.color) || !colorOk(o.symbolColor) || !win.setTitleBarOverlay) return false;
-    try { win.setTitleBarOverlay({ color: o.color, symbolColor: o.symbolColor, height: 40 }); return true; } catch { return false; }
-  },
+  'win:overlay': () => false,                    // ya no hay controles nativos (titleBarOverlay): los botones son de la interfaz en los 3 sistemas
+  'win:state': () => ({ max: !!(win && win.isMaximized()), full: !!(win && win.isFullScreen()), material: MATERIAL }),
   'update:check': () => checkUpdate(),
   'update:download': () => downloadUpdate(),
   'update:install': () => installUpdate(),
@@ -718,18 +899,24 @@ function createWindow() {
   const opts = {
     width: 1080, height: 720, minWidth: 760, minHeight: 520, show: false,
     title: 'ZenAI', backgroundColor: '#00000000', transparent: false,
+    icon: IS_MAC ? undefined : path.join(__dirname, 'assets', 'logos', 'loto-256.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, spellcheck: false },
   };
   if (IS_MAC) Object.assign(opts, { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 }, vibrancy: 'under-window', visualEffectState: 'active' });
-  else if (IS_WIN) {                             // controles nativos de Windows sobre nuestra barra; el color lo actualiza 'win:overlay'
-    const al = Math.min(100, Math.max(30, +ui.ga || 88)) / 100;
-    Object.assign(opts, { titleBarStyle: 'hidden', backgroundMaterial: 'acrylic', titleBarOverlay: { color: (dark ? 'rgba(18,18,24,' : 'rgba(255,255,255,') + al + ')', symbolColor: dark ? '#ece6d6' : '#222222', height: 40 } });
+  else if (IS_WIN) {                             // sin marco: botones propios en la interfaz (como en Linux); NO transparent:true (rompe el acrylic al maximizar)
+    Object.assign(opts, { frame: false, roundedCorners: true, backgroundColor: MATERIAL ? '#00000000' : (dark ? '#0a0a0d' : '#f3efe3') });
+    if (MATERIAL) opts.backgroundMaterial = 'acrylic';   // Windows 10 / 11 antiguo: fondo sólido del tema y winstate.material=false
   }
   else { opts.frame = false; opts.backgroundColor = dark ? '#0a0a0d' : '#f3efe3'; }   // Linux: sin marco, botones propios en la interfaz
   win = new BrowserWindow(opts);
   win.setMenuBarVisibility(false);
-  const sendState = () => { if (win && !win.isDestroyed()) win.webContents.send('winstate', { max: win.isMaximized(), full: win.isFullScreen() }); };
-  for (const ev of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) win.on(ev, sendState);
+  // winstate = { max, full, material }: material=false → la interfaz pinta fondo sólido (sin acrylic/vibrancy)
+  const sendState = () => { if (win && !win.isDestroyed()) win.webContents.send('winstate', { max: win.isMaximized(), full: win.isFullScreen(), material: MATERIAL }); };
+  // Windows: al maximizar, restaurar o cambiar a pantalla completa el acrylic se pierde o se queda cuadrado → se vuelve a aplicar
+  const reaplicar = () => { if (IS_WIN && MATERIAL) setTimeout(() => { try { if (win && !win.isDestroyed() && win.setBackgroundMaterial) win.setBackgroundMaterial('acrylic'); } catch {} }, 50); };
+  for (const ev of ['maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen']) win.on(ev, () => { sendState(); reaplicar(); });
+  win.webContents.on('did-finish-load', sendState);
+  for (const ev of ['show', 'restore']) win.on(ev, () => { pingMotor(); });
   win.loadFile('index.html');
   win.once('ready-to-show', () => win.show());
   // diagnóstico: errores del preload y de la interfaz a ~/.zenai/zenai.log (y a la terminal)
@@ -741,6 +928,13 @@ function createWindow() {
   win.webContents.on('before-input-event', (_e, i) => { if (i.type === 'keyDown' && i.alt && (i.meta || i.control) && i.key.toLowerCase() === 'i') win.webContents.toggleDevTools(); });
   win.webContents.setWindowOpenHandler(({ url }) => { H.open(null, url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
+  let asking = false, closeOk = false;
+  win.on('close', e => {                         // con descargas en curso se pregunta antes de salir
+    if (closeOk || !pulls.size) return;
+    e.preventDefault(); if (asking) return; asking = true;
+    dialog.showMessageBox(win, { type: 'question', buttons: ['Salir', 'Seguir descargando'], defaultId: 1, cancelId: 1, message: 'Hay descargas en curso, ¿salir igualmente?', detail: 'Si sales, se cortan. Al volver a bajar el modelo se reanuda por donde iba.' })
+      .then(r => { asking = false; if (r.response === 0) { closeOk = true; if (win) win.close(); } }).catch(() => { asking = false; });
+  });
   win.on('closed', () => { win = null; });
 }
 
@@ -751,11 +945,13 @@ else {
     if (IS_WIN) app.setAppUserModelId('com.luckicla.zenai');
     if (IS_MAC) buildMacMenu();
     initUpdater();
+    MEM.detectarNucleos().catch(() => {});        // núcleos físicos (hilos de Ollama); en Windows tarda, por eso en segundo plano
     createWindow();
+    setInterval(pingMotor, 30000);                // vigilancia del motor (solo con la ventana visible)
     applyIcon(readJson(UIF, {}).logo);
     win.webContents.once('did-finish-load', () => ensureEngine());
   });
   app.on('window-all-closed', () => app.quit());
-  app.on('before-quit', stopEngine);
+  app.on('before-quit', () => { for (const p of pulls.values()) { clearTimeout(p.timer); if (p.ac) p.ac.abort(); } stopEngine(); });
   process.on('exit', stopEngine);
 }

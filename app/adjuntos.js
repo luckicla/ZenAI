@@ -358,7 +358,7 @@ const ATT = (() => {
     addEventListener('dragenter', e => { if (!files(e)) return; e.preventDefault(); dragN++; $('#drop').hidden = !$('#onboard').hidden || !$('#welcome').hidden; });
     addEventListener('dragover', e => { if (!files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
     addEventListener('dragleave', e => { if (!files(e)) return; dragN = Math.max(0, dragN - 1); if (!dragN) $('#drop').hidden = true; });
-    addEventListener('drop', e => { if (!files(e)) return; e.preventDefault(); dragN = 0; $('#drop').hidden = true; if ($('#onboard').hidden && $('#welcome').hidden) add(e.dataTransfer.files); });
+    addEventListener('drop', e => { if (!files(e)) return; e.preventDefault(); dragN = 0; $('#drop').hidden = true; if ($('#onboard').hidden && $('#welcome').hidden) { const fl = [...e.dataTransfer.files]; if (window.ZSK) ZSK.tryDrop(fl).then(h => { if (!h) add(fl); }, () => add(fl)); else add(fl); } });
     // pegar imágenes y archivos con ⌘V / Ctrl+V (el texto se pega como siempre)
     document.addEventListener('paste', e => {
       const fl = e.clipboardData ? [...e.clipboardData.files] : []; if (!fl.length) return;

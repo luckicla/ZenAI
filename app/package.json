@@ -1,6 +1,6 @@
 {
   "name": "zenai",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "ZenAI: tu IA, en tu Mac, sin nube. Chat local sobre Ollama.",
   "main": "main.js",
   "author": "Lluc Puga (luckicla)",
@@ -29,10 +29,21 @@
       "index.html",
       "*.css",
       "theme.js",
+      "ui.js",
+      "zmenus.js",
+      "zweb.js",
+      "zskills.js",
+      "arranque.js",
+      "plugin-host.html",
       "memoria.js",
+      "errores.js",
+      "web.js",
+      "skills.js",
+      "plugins.js",
       "actualizador.js",
       "leer-archivo.js",
       "adjuntos.js",
+      "pensando.js",
       "app.js",
       "assets/**",
       "package.json"
@@ -45,6 +56,14 @@
       {
         "from": "../catalog",
         "to": "catalog"
+      },
+      {
+        "from": "../skills",
+        "to": "skills"
+      },
+      {
+        "from": "../plugins",
+        "to": "plugins"
       }
     ],
     "mac": {
@@ -67,7 +86,6 @@
     },
     "win": {
       "icon": "build/icon.png",
-      "signAndEditExecutable": false,
       "target": [
         {
           "target": "nsis",

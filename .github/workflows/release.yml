@@ -24,7 +24,7 @@ jobs:
       v: ${{ steps.v.outputs.v }}
     steps:
       - id: v
-        run: echo "v=1.1.$(( ${{ github.run_number }} - 0 ))" >> "$GITHUB_OUTPUT"
+        run: echo "v=1.2.$(( ${{ github.run_number }} - 8 ))" >> "$GITHUB_OUTPUT"
 
   macos:
     needs: version
