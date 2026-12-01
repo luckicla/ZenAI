@@ -822,6 +822,56 @@ function modeloImportar(sender, id, o) {
   });
 }
 
+// ---------- Claude Code dentro de ZenAI: el chat puede hablar con «claude» (tu plan de Claude) ----------
+// Se lanza «claude -p» con salida stream-json y se traduce al mismo formato de eventos que el chat de Ollama.
+// Lleva el servidor MCP de ZenAI (contexto, Mi info, BD, modelos locales, recetas) y, si el chat tiene Carpetas, trabaja en ellas.
+const CLAUDE = require('./claude.js'), claudePrompt = CLAUDE.claudePrompt;
+let claudeBin = undefined;
+function claudeDetectar() {
+  if (claudeBin !== undefined) return Promise.resolve(claudeBin);
+  return new Promise(res => {
+    execFile(IS_WIN ? 'where' : 'which', ['claude'], { windowsHide: true, timeout: 8000 }, (e, so) => {
+      const cand = !e && String(so).split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+      const extra = [path.join(os.homedir(), '.claude', 'local', IS_WIN ? 'claude.cmd' : 'claude'), path.join(os.homedir(), '.local', 'bin', 'claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude'];
+      const f = (cand && cand.find(x => !IS_WIN || /\.(cmd|exe)$/i.test(x))) || extra.find(x => fs.existsSync(x)) || null;
+      claudeBin = f; res(f);
+    });
+  });
+}
+function claudeMcpConfig() {
+  const f = path.join(ZDIR, 'claude-mcp.json');
+  fs.mkdirSync(ZDIR, { recursive: true });
+  fs.writeFileSync(f, JSON.stringify({ mcpServers: { zenai: { command: process.env.APPIMAGE || process.execPath, args: [cliPath(), 'mcp'], env: { ELECTRON_RUN_AS_NODE: '1' } } } }, null, 2));
+  return f;
+}
+async function claudeStream(sender, id, o) {
+  const bin = await claudeDetectar();
+  const send = x => { if (!sender.isDestroyed()) sender.send('stream', { id, ...x }); };
+  if (!bin) { send({ items: [], done: true, error: 'No encuentro Claude Code. Instálalo desde https://claude.com/claude-code e inicia sesión con tu cuenta de Claude.' }); return; }
+  const sesion = /^[0-9a-f-]{8,64}$/i.test(String(o.sesion || '')) ? o.sesion : '';
+  let prompt; try { prompt = claudePrompt(o.messages, !!sesion); } catch (e) { send({ items: [], done: true, error: e.message }); return; }
+  const cs = o.carpetas ? CARP.carpetas() : [];
+  const tools = ['mcp__zenai', 'Read', 'Grep', 'Glob', 'LS', 'WebSearch', 'WebFetch', 'TodoWrite', ...(cs.length ? ['Edit', 'MultiEdit', 'Write'] : [])];
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--mcp-config', claudeMcpConfig(), '--allowedTools', tools.join(','),
+    ...(cs.length ? ['--permission-mode', 'acceptEdits'] : []), ...cs.slice(1).flatMap(c => ['--add-dir', c.ruta]), ...(sesion ? ['--resume', sesion] : [])];
+  const cwd = cs.length ? cs[0].ruta : ZDIR;
+  const ac = new AbortController(); streams.set(id, ac);
+  const lanzar = CLAUDE.ejecutarClaude({ bin, args, cwd, prompt, sesion, send, signal: ac.signal });
+  try {
+    let r = await lanzar(false);
+    if (r.code !== 0 && !r.final && /unknown option|include-partial-messages/i.test(r.err)) r = await lanzar(true);   // versiones antiguas de Claude Code
+    if (ac.signal.aborted) { send({ items: [], done: true, aborted: true }); return; }
+    const f = r.final || {}, u = f.usage || {};
+    if (f.is_error || (r.code !== 0 && !r.final)) {
+      const m = (f.result || r.err || 'Claude Code terminó con error ' + r.code).toString().trim().split('\n').slice(-3).join(' ');
+      send({ items: [], done: true, error: /log ?in|auth|credential|api key/i.test(m) ? 'Claude Code no tiene la sesión iniciada. Abre una terminal, escribe «claude» y entra con tu cuenta. (' + m.slice(0, 200) + ')' : m.slice(0, 600) });
+      return;
+    }
+    send({ items: [{ done: true, done_reason: 'stop', claude_session: r.sid, prompt_eval_count: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0), eval_count: u.output_tokens || 0 }], done: true });
+  } catch (e) { send({ items: [], done: true, error: e.message }); }
+  finally { streams.delete(id); }
+}
+
 // ---------- recetas y conexión con Claude: la app llama al comando zenai (mismo código que la terminal) ----------
 function runCli(args, timeout = 60000) {
   return new Promise((ok, ko) => {
@@ -887,6 +937,8 @@ const H = {
   'modelo:exportar': (e, nombre) => modeloExportar(e.sender, String(nombre || '')),
   'modelo:elegir': () => elegirImportar(),
   'modelo:importar': (e, id, o) => { modeloImportar(e.sender, id, o || {}).catch(err => e.sender.send('stream', { id, items: [], done: true, error: err.message })); return true; },
+  'claude:detectar': async () => !!(await claudeDetectar()),
+  'claude:stream': (e, id, o) => { if (typeof id !== 'string') throw new Error('id no válido'); claudeStream(e.sender, id, o || {}); return true; },
   'dir:add': () => carpetaAnadir(),
   'dir:remove': (_e, nombre) => CARP.carpetaQuitar(String(nombre || '')),
   'fs:op': (_e, op, a) => CARP.fsOp(String(op || ''), a && typeof a === 'object' ? a : {}),
@@ -1058,8 +1110,10 @@ function createWindow() {
   // winstate = { max, full, material }: material=false → la interfaz pinta fondo sólido (sin acrylic/vibrancy)
   const sendState = () => { if (win && !win.isDestroyed()) win.webContents.send('winstate', { max: win.isMaximized(), full: win.isFullScreen(), material: MATERIAL }); };
   // Windows: al maximizar, restaurar o cambiar a pantalla completa el acrylic se pierde o se queda cuadrado → se vuelve a aplicar
-  const reaplicar = () => { if (IS_WIN && MATERIAL) setTimeout(() => { try { if (win && !win.isDestroyed() && win.setBackgroundMaterial) win.setBackgroundMaterial('acrylic'); } catch {} }, 50); };
-  for (const ev of ['maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen']) win.on(ev, () => { sendState(); reaplicar(); });
+  // volver a pedir 'acrylic' cuando ya «está» puesto no hace nada: se quita y se vuelve a poner, y se repite al acabar la animación de salir de pantalla completa
+  const ponerMaterial = () => { try { if (!win || win.isDestroyed() || !win.setBackgroundMaterial) return; win.setBackgroundMaterial('none'); win.setBackgroundColor('#00000000'); setTimeout(() => { try { if (win && !win.isDestroyed()) win.setBackgroundMaterial('acrylic'); } catch {} }, 40); } catch {} };
+  const reaplicar = (ev) => { if (!(IS_WIN && MATERIAL)) return; setTimeout(ponerMaterial, 60); if (/full-screen|restore|unmaximize/.test(ev)) setTimeout(ponerMaterial, 450); };
+  for (const ev of ['maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen']) win.on(ev, () => { sendState(); reaplicar(ev); });
   win.webContents.on('did-finish-load', sendState);
   for (const ev of ['show', 'restore']) win.on(ev, () => { pingMotor(); });
   win.loadFile('index.html');

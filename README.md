@@ -99,6 +99,10 @@ SQLite en `~/.zenai/bd/`. Al preguntar en español, la consulta se abre en solo 
 
 ## Claude Code, Codex y otros agentes (MCP)
 
+**Desde la app:** si tienes Claude Code instalado, aparece el botón **Claude** junto a Internet: ese chat habla con Claude Code (con tu cuenta de Claude) y Claude ve tu ZenAI por MCP —modelos locales, Mi info, bases de datos, recetas— y trabaja en las carpetas que tengas conectadas. Las respuestas llegan en directo y la conversación se mantiene.
+
+Al conectarse, un agente llama primero a `zenai_contexto` (o lee el recurso `zenai://contexto`) y en un vistazo sabe qué hay en tu ZenAI. Para trabajar en el código de ZenAI, `CLAUDE.md` le da el mapa del proyecto.
+
 `zenai mcp` es un servidor MCP: tu agente puede usar tus modelos locales, buscar en Mi info, consultar tus bases de datos y preparar, generar y evaluar datos de entrenamiento.
 
 ```bash
