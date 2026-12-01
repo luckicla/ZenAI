@@ -204,6 +204,33 @@ t('app: todo lo que carga index.html o requiere main.js va en el paquete (packag
   for (const f of usados) assert(files.includes(f), f + ' no está en package.json → build.files');
 });
 
+t('Claude Code: prompt (con y sin sesión) y traducción de stream-json al formato del chat', async () => {
+  const CL = require(path.join(APP, 'claude.js'));
+  const ms = [{ role: 'system', content: 'Sé breve' }, { role: 'user', content: 'hola' }, { role: 'assistant', content: 'qué tal' }, { role: 'user', content: '¿y la API?' }];
+  assert.strictEqual(CL.claudePrompt(ms, true), '¿y la API?');
+  const p0 = CL.claudePrompt(ms, false); assert(/Sé breve/.test(p0) && /Usuario: hola/.test(p0) && /Asistente: qué tal/.test(p0) && p0.endsWith('¿y la API?'));
+  assert.throws(() => CL.claudePrompt([{ role: 'system', content: 'x' }], false), /No hay mensaje/);
+  if (process.platform === 'win32') return;
+  const fake = path.join(tmp(), 'claude');
+  fs.writeFileSync(fake, '#!' + process.execPath + '\n' + `
+    let entrada = ''; process.stdin.on('data', d => entrada += d); process.stdin.on('end', () => {
+      const out = o => process.stdout.write(JSON.stringify(o) + '\\n');
+      out({ type: 'system', subtype: 'init', session_id: 'aaaa-1111' });
+      out({ type: 'stream_event', event: { type: 'message_start' } });
+      for (const w of ['Hola, ', 'he leído: ', entrada]) out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: w } } });
+      out({ type: 'assistant', message: { content: [{ type: 'text', text: 'Hola, he leído: ' + entrada }, { type: 'tool_use', name: 'mcp__zenai__zenai_contexto', input: {} }] } });
+      out({ type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: 'aaaa-1111', usage: { input_tokens: 10, output_tokens: 5 } });
+      process.stderr.write(process.argv.slice(2).join(' '));
+    });`);
+  fs.chmodSync(fake, 0o755);
+  const trozos = [], piensa = [];
+  const r = await CL.ejecutarClaude({ bin: fake, args: ['-p', '--output-format', 'stream-json'], cwd: tmp(), prompt: 'mi pregunta', sesion: '', send: x => x.items.forEach(it => { if (it.message.content) trozos.push(it.message.content); if (it.message.thinking) piensa.push(it.message.thinking); }) })(false);
+  assert.strictEqual(r.code, 0); assert.strictEqual(r.sid, 'aaaa-1111'); assert.strictEqual(r.final.usage.output_tokens, 5);
+  assert.strictEqual(trozos.join(''), 'Hola, he leído: mi pregunta', 'el texto llega una sola vez (parcial), sin duplicar el mensaje completo');
+  assert(/ZenAI · zenai_contexto/.test(piensa.join('')), 'las herramientas se ven en el razonamiento');
+  assert(/-p --output-format stream-json/.test(r.err));
+});
+
 // ---------- SQL seguro ----------
 t('bd: solo lectura de verdad (una sentencia SELECT/WITH) y aviso en sentencias destructivas', () => {
   for (const s of ['SELECT 1', 'select * from t;', 'WITH x AS (SELECT 1) SELECT * FROM x', "SELECT 'drop table x' AS t", 'PRAGMA table_info(t)']) assert(CLI.esLectura(s), s);
@@ -326,11 +353,13 @@ t('MCP: initialize, tools/list con esquemas y anotaciones, y llamadas reales sin
   s.avisar('notifications/initialized');
   const l = await s.pedir('tools/list', {});
   const nombres = l.result.tools.map(x => x.name);
-  for (const n of ['zenai_receta_iniciar', 'zenai_receta_estado', 'zenai_receta_parar', 'zenai_modelos', 'zenai_preguntar', 'zenai_yo_buscar', 'zenai_datos_generar', 'zenai_datos_constitucion', 'zenai_evaluar', 'zenai_bd_consultar', 'zenai_bd_ejecutar', 'zenai_importar_lora', 'zenai_guia_entrenamiento']) assert(nombres.includes(n), n);
+  for (const n of ['zenai_contexto', 'zenai_receta_iniciar', 'zenai_receta_estado', 'zenai_receta_parar', 'zenai_modelos', 'zenai_preguntar', 'zenai_yo_buscar', 'zenai_datos_generar', 'zenai_datos_constitucion', 'zenai_evaluar', 'zenai_bd_consultar', 'zenai_bd_ejecutar', 'zenai_importar_lora', 'zenai_guia_entrenamiento']) assert(nombres.includes(n), n);
   assert(l.result.tools.every(x => x.inputSchema && x.inputSchema.type === 'object' && x.description && !('run' in x)));
   assert.strictEqual(l.result.tools.find(x => x.name === 'zenai_bd_ejecutar').annotations.destructiveHint, true);
   const llamar = async (name, args) => (await s.pedir('tools/call', { name, arguments: args })).result;
   let r = await llamar('zenai_modelos', {}); assert(/prueba:3b/.test(r.content[0].text));
+  r = await llamar('zenai_contexto', {}); { const c = JSON.parse(r.content[0].text); assert(c.ollama_activo && c.modelos.some(m => /prueba:3b/.test(m)) && c.mi_info && Array.isArray(c.bases_de_datos) && c.recetas[0].id === 'zen-py', r.content[0].text); }
+  { const rl = await s.pedir('resources/list', {}); assert.strictEqual(rl.result.resources[0].uri, 'zenai://contexto'); const rr = await s.pedir('resources/read', { uri: 'zenai://contexto' }); assert(JSON.parse(rr.result.contents[0].text).modelos.length); }
   r = await llamar('zenai_preguntar', { prompt: 'hola', modelo: 'prueba:3b' }); assert(/Respuesta normal a: hola/.test(r.content[0].text));
   r = await llamar('zenai_yo_buscar', { consulta: 'proveedor de bicicletas' }); assert(/Ciclos Norte/.test(r.content[0].text), r.content[0].text);
   const ds = path.join(HOME, 'mcp.jsonl');

@@ -325,7 +325,7 @@ html[data-anim=none] .bar.indet i{animation:none;width:100%!important;opacity:.5
 .hint.gone{display:none}
 
 /* ---------- compositor: chips nuevos ---------- */
-.chip.web[aria-pressed=true],#web-chip[aria-pressed=true],#fs-chip[aria-pressed=true]{background:var(--accSoft);color:var(--acct)}
+.chip.web[aria-pressed=true],#web-chip[aria-pressed=true],#fs-chip[aria-pressed=true],#claude-chip[aria-pressed=true]{background:var(--accSoft);color:var(--acct)}
 #skill-chip[aria-pressed=true]{background:var(--accSoft);color:var(--acct);max-width:200px}
 #skill-chip .em{font-size:13px;line-height:1}
 #skill-chip .sx{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;margin-right:-4px;flex:none}

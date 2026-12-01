@@ -43,6 +43,7 @@
       "web.js",
       "carpetas.js",
       "modelfile.js",
+      "claude.js",
       "skills.js",
       "plugins.js",
       "actualizador.js",

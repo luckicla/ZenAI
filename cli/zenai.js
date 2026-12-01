@@ -2892,9 +2892,25 @@ function cmdMcpInstalar() {
 }
 
 // ---------- servidor MCP (Claude Code, Codex, Cursor…): zenai mcp ----------
-const MCP_INSTR = 'ZenAI es una IA local sobre Ollama. Con estas herramientas puedes usar los modelos locales del usuario, su base personal «Mi info», sus bases de datos SQLite y preparar, generar y evaluar datos para entrenar modelos locales. ' +
-  'Las respuestas de entrenamiento deben venir de modelos locales (zenai_datos_generar, zenai_datos_constitucion) o del propio usuario: no escribas tú las respuestas que el modelo va a aprender. Para entrenar de verdad usa el script entrenar_local.py (zenai_guia_entrenamiento).';
+const MCP_INSTR = 'ZenAI es una app de IA local (Ollama) del usuario. LLAMA PRIMERO a zenai_contexto: en un vistazo te da sus modelos, carpetas conectadas, Mi info, bases de datos, recetas, skills y configuración. ' +
+  'Con estas herramientas puedes usar sus modelos locales, buscar en «Mi info» (su base personal), consultar sus bases de datos SQLite, lanzar y vigilar recetas de entrenamiento y preparar, generar y evaluar datos. ' +
+  'Las respuestas de entrenamiento deben venir de modelos locales (zenai_datos_generar, zenai_datos_constitucion) o del propio usuario: no escribas tú las respuestas que el modelo va a aprender.';
 const txtJ = (o) => JSON.stringify(o, null, 2);
+// resumen de todo ZenAI en un vistazo (para que un agente se sitúe en segundos)
+async function contextoZenAI(cfg) {
+  const r = { app: 'ZenAI ' + VERSION_TXT, ollama: HOST, configuracion: { modelo: cfg.modelo, ahorro: !!cfg.ahorro, modelo_embeddings: cfg.modeloEmb || YO_EMB_DEF, buscador: cfg.buscador || 'ddg' } };
+  try { r.ollama_activo = await motorActivo(); } catch (_) { r.ollama_activo = false; }
+  try { r.modelos = (await listarModelos()).map((m) => m.name + ' (' + (m.size / GB).toFixed(1) + ' GB)'); } catch (_) { r.modelos = []; }
+  try { r.carpetas_conectadas = JSON.parse(fs.readFileSync(path.join(CONFIG_DIR, 'carpetas.json'), 'utf8')).map((c) => c.nombre + ' → ' + c.ruta); } catch (_) { r.carpetas_conectadas = []; }
+  try { const db = yoCargar(YO_DIR); r.mi_info = { documentos: db.docs.filter((d) => d.tipo !== 'recuerdo').length, recuerdos: db.docs.filter((d) => d.tipo === 'recuerdo').length, fragmentos: db.trozos.length, titulos: db.docs.slice(-15).map((d) => d.titulo) }; } catch (_) {}
+  r.bases_de_datos = bdLista().map((b) => b.nombre);
+  r.recetas = Object.keys(RECETAS).map((id) => { const e = recetaEstado(id, 3); return { id, en_marcha: e.en_marcha, ejemplos_validos: e.ejemplos_validos, entrenado: e.entrenado }; });
+  r.entorno_entrenamiento = { gpu_nvidia: gpuNvidia(), listo: fs.existsSync(venvPy()) };
+  try { r.skills_instaladas = fs.readdirSync(path.join(CONFIG_DIR, 'skills')).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, '')); } catch (_) { r.skills_instaladas = []; }
+  r.rutas = { config: CONFIG_DIR, mi_info: YO_DIR, bases_de_datos: BD_DIR, recetas: path.join(CONFIG_DIR, 'recetas') };
+  r.como_seguir = 'Modelos: zenai_preguntar. Tus datos: zenai_yo_buscar. BD: zenai_bd_esquema y zenai_bd_consultar. Entrenar: zenai_receta_iniciar o zenai_guia_entrenamiento. Los archivos de las carpetas conectadas los puedes leer con tus propias herramientas.';
+  return r;
+}
 function herramientasMCP(cfg) {
   const S = (props, req = []) => ({ type: 'object', properties: props, required: req });
   const str = (d) => ({ type: 'string', description: d }), int = (d) => ({ type: 'integer', description: d }), bool = (d) => ({ type: 'boolean', description: d });
@@ -2935,6 +2951,8 @@ function herramientasMCP(cfg) {
       run: async (a) => { const db = abrirBD(bdRuta(a.bd), { crear: true }); try { db.exec('BEGIN;\n' + a.sql + '\nCOMMIT;'); } catch (e) { try { db.exec('ROLLBACK;'); } catch (_) {} throw e; } finally { db.cerrar(); } return 'Hecho.'; } },
     { name: 'zenai_bd_importar_csv', description: 'Importa un CSV en una tabla (la crea con tipos deducidos).', inputSchema: S({ bd: str('Nombre o ruta'), ruta: str('Archivo CSV'), tabla: str('Nombre de la tabla') }, ['bd', 'ruta']), annotations: { readOnlyHint: false, destructiveHint: false },
       run: async (a) => txtJ(bdImportarCSV(a.bd, a.ruta, a.tabla)) },
+    { name: 'zenai_contexto', description: 'Resumen de todo el ZenAI del usuario en un vistazo: modelos instalados, si Ollama está en marcha, carpetas conectadas, Mi info, bases de datos, recetas, entorno de entrenamiento, skills y configuración. Llámala la primera.', inputSchema: S({}), annotations: lectura,
+      run: async () => txtJ(await contextoZenAI(cfg)) },
     { name: 'zenai_receta_iniciar', description: 'Lanza en segundo plano una receta que crea un modelo especialista de principio a fin (zen-py: experto en Python y ciberseguridad): descarga documentación, genera ejemplos con un profesor local, filtra el código que no compila, autocrítica, entrena en la GPU NVIDIA del usuario y evalúa. Tarda horas; consulta el progreso con zenai_receta_estado.', inputSchema: S({ receta: str('Receta (zen-py)'), rapido: bool('Versión rápida para probar'), pensar: bool('Enseñar a razonar con autocrítica'), sin_entrenar: bool('Solo preparar los datos (sin GPU)') }, ['receta']), annotations: { readOnlyHint: false, destructiveHint: false },
       run: async (a) => { const pid = recetaLanzar(a.receta, a); return 'Receta ' + a.receta + ' en marcha (proceso ' + pid + '). Consulta zenai_receta_estado de vez en cuando; tarda horas.'; } },
     { name: 'zenai_receta_estado', description: 'Progreso de una receta: si sigue en marcha, ejemplos generados y válidos, si ya está entrenada y las últimas líneas de su registro (errores incluidos).', inputSchema: S({ receta: str('Receta (zen-py)'), lineas: int('Líneas del registro (40)') }, ['receta']), annotations: lectura,
@@ -2970,7 +2988,7 @@ async function cmdMcp(cfg) {
     const id = m.id, p = m.params || {};
     if (id == null) return;                                          // notificaciones (initialized, cancelled…)
     switch (m.method) {
-      case 'initialize': return responder(id, { protocolVersion: typeof p.protocolVersion === 'string' ? p.protocolVersion : '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'zenai', title: 'ZenAI', version: VERSION_TXT }, instructions: MCP_INSTR });
+      case 'initialize': return responder(id, { protocolVersion: typeof p.protocolVersion === 'string' ? p.protocolVersion : '2025-06-18', capabilities: { tools: { listChanged: false }, resources: {} }, serverInfo: { name: 'zenai', title: 'ZenAI', version: VERSION_TXT }, instructions: MCP_INSTR });
       case 'ping': return responder(id, {});
       case 'tools/list': return responder(id, { tools: tools.map(({ run, ...t }) => t) });
       case 'tools/call': {
@@ -2981,7 +2999,11 @@ async function cmdMcp(cfg) {
           return responder(id, { content: [{ type: 'text', text: String(r).slice(0, 100000) }] });
         } catch (e) { return responder(id, { content: [{ type: 'text', text: 'Error: ' + (e && e.message || e) }], isError: true }); }
       }
-      case 'resources/list': return responder(id, { resources: [] });
+      case 'resources/list': return responder(id, { resources: [{ uri: 'zenai://contexto', name: 'contexto', title: 'ZenAI: contexto', description: 'Resumen de todo ZenAI (modelos, carpetas, Mi info, BD, recetas…)', mimeType: 'application/json' }] });
+      case 'resources/read': {
+        if (p.uri !== 'zenai://contexto') return fallo(id, -32602, 'Recurso desconocido: ' + p.uri);
+        return responder(id, { contents: [{ uri: 'zenai://contexto', mimeType: 'application/json', text: txtJ(await contextoZenAI(cfg)) }] });
+      }
       case 'prompts/list': return responder(id, { prompts: [] });
       default: return fallo(id, -32601, 'Método no soportado: ' + m.method);
     }

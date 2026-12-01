@@ -53,8 +53,10 @@ const bw = (i, pct) => i.style.setProperty('--p', String(Math.max(0, Math.min(10
 const mdl = n => String(n || '').replace(/:latest$/, '');
 function startStream(path, body, cb) {
   const id = uid();
-  handlers.set(id, d => { cb(d); if (d.done) handlers.delete(id); });
-  return call('stream', id, path, body).then(() => id, e => { handlers.delete(id); cb({ items: [], done: true, error: e.message }); return null; });
+  const zc = body && body.zclaude;                // chat con Claude Code: mismo formato de eventos, otro motor
+  handlers.set(id, d => { if (zc) for (const it of d.items) if (it.claude_session) { zc.chat.claudeSession = it.claude_session; if (chats.includes(zc.chat)) persist(); } cb(d); if (d.done) handlers.delete(id); });
+  const p = zc ? call('claude:stream', id, { messages: body.messages, sesion: zc.chat.claudeSession || '', carpetas: !!zc.chat.fs }) : call('stream', id, path, body);
+  return p.then(() => id, e => { handlers.delete(id); cb({ items: [], done: true, error: e.message }); return null; });
 }
 ZAPI.on('stream', d => { const h = handlers.get(d.id); if (h) h(d); });
 const fmtGB = b => (b / 1e9).toFixed(b > 1e10 ? 0 : 1) + ' GB';
@@ -1062,12 +1064,13 @@ async function send(o) {
   const wired = await ATT.wire(hist, { num, extra: sysChars(chat) + (chat.summary || '').length });   // adjuntos → images / texto, según num_ctx
   if (s.cancelled) { abortEarly(); return; }
   // herramientas: web (si el modelo las soporta) y plugins activos; sin herramientas, internet va en modo RAG
-  const toolsOK = canTools(model), plug = window.ZSK ? await ZSK.pluginTools() : { tools: [] };
+  const conClaude = !!(chat.claude && CLAUDE_OK);       // Claude Code trae sus propias herramientas (y las de ZenAI por MCP)
+  const toolsOK = !conClaude && canTools(model), plug = window.ZSK && !conClaude ? await ZSK.pluginTools() : { tools: [] };
   // los modelos pequeños casi nunca deciden buscar por su cuenta (y acaban diciendo que no tienen internet):
   // con menos de 14B se busca SIEMPRE antes de responder (RAG); los grandes deciden con las herramientas
   const grande = paramsB(model) >= 14 || CFG.webModo === 'herramientas';
-  let tools = [], webMode = chat.web ? (toolsOK && grande && CFG.webModo !== 'siempre' ? 'tools' : 'rag') : '';
-  const fsOn = !!(chat.fs && window.ZCarpetas && ZCarpetas.hay());
+  let tools = [], webMode = chat.web && !conClaude ? (toolsOK && grande && CFG.webModo !== 'siempre' ? 'tools' : 'rag') : '';
+  const fsOn = !conClaude && !!(chat.fs && window.ZCarpetas && ZCarpetas.hay());
   if (toolsOK) { if (webMode === 'tools') tools = tools.concat(ZWeb.toolDefs()); if (fsOn) tools = tools.concat(ZCarpetas.toolDefs()); tools = tools.concat(plug.tools); if (window.ZPreguntas && CFG.preguntas !== false) tools = tools.concat(ZPreguntas.toolDefs()); }
   else if (fsOn) toast('Para trabajar con carpetas hace falta un modelo con herramientas (qwen2.5, qwen2.5-coder, llama3.1…).', { key: 'fsnt', ms: 6000 });
   else if (plug.tools.length && !window.__plnt) { window.__plnt = true; toast('Los plugins necesitan un modelo con herramientas (qwen2.5, llama3.1…). Esta respuesta va sin ellos.', { key: 'plnt', ms: 6000 }); }
@@ -1102,7 +1105,7 @@ async function send(o) {
   const turn = (msgs, tl, useThink) => new Promise(resolve => {
     const calls = []; let content = '', got = false, reason = '';
     s.t1 = Date.now(); th.got = false; th.c = ZThink.splitter(); s.waiting = true; syncBusy();
-    startStream('/api/chat', { model, messages: msgs, stream: true, ...(useThink ? { think: true } : {}), ...(tl && tl.length ? { tools: tl } : {}), keep_alive: keepAlive(), options: sopts }, d => {
+    startStream('/api/chat', { model, messages: msgs, stream: true, ...(conClaude ? { zclaude: { chat } } : {}), ...(useThink ? { think: true } : {}), ...(tl && tl.length ? { tools: tl } : {}), keep_alive: keepAlive(), options: sopts }, d => {
       // Ollama rechaza `think` en modelos que no razonan: se reintenta sin él y se recuerda por modelo
       if (d.done && d.error && useThink && !got && !d.items.length && /think/i.test(d.error) && !/tool/i.test(d.error)) {
         NOTHINK.add(model); saveUI({ noThink: [...NOTHINK] }); turn(msgs, tl, false).then(resolve); return;
@@ -1211,10 +1214,17 @@ function syncCaps() {                             // chip Internet y chip de ski
   w.setAttribute('aria-pressed', String(on));
   w.title = on ? (tools ? 'Internet activado: el modelo busca y lee páginas cuando lo necesita. Pulsa para desactivarlo.' : 'Internet activado: buscaré en la web antes de responder (este modelo no usa herramientas). Pulsa para desactivarlo.') : 'Dejar que ZenAI busque en internet para responder (solo en este chat)';
   w.setAttribute('aria-label', 'Internet ' + (on ? 'activado' : 'desactivado'));
+  const cc = $('#claude-chip'), con = !!(cur && cur.claude); if (cc) { cc.setAttribute('aria-pressed', String(con)); cc.setAttribute('aria-label', 'Claude Code ' + (con ? 'activado' : 'desactivado')); }
   const f = $('#fs-chip'), fon = !!(cur && cur.fs);
   if (f) { f.setAttribute('aria-pressed', String(fon)); f.setAttribute('aria-label', 'Carpetas ' + (fon ? 'activadas' : 'desactivadas')); }
   if (window.ZSK) ZSK.syncChip();
 }
+let CLAUDE_OK = false;
+call('claude:detectar').then(ok => { CLAUDE_OK = !!ok; const c = $('#claude-chip'); if (c) c.hidden = !CLAUDE_OK; }).catch(() => {});
+$('#claude-chip').onclick = () => {
+  if (!cur) newChat(); cur.claude = !cur.claude; syncCaps(); if (chats.includes(cur)) persist();
+  toast(cur.claude ? 'Este chat habla con Claude Code (tu plan de Claude). Ve tu ZenAI: modelos, Mi info, bases de datos' + (cur.fs ? ' y tus carpetas' : '') + '.' : 'Este chat vuelve a usar el modelo local', { ms: 4200, key: 'cl' });
+};
 async function fsToggle() {
   if (!cur) newChat();
   await ZCarpetas.refrescar();
