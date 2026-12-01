@@ -712,6 +712,10 @@ async function buscarDDG(q, n, d) {
   const base = d.ddgUrl || 'https://html.duckduckgo.com/html/';
   return parsearDDG(await pedirTexto(base + (base.includes('?') ? '&' : '?') + qs({ q, kl: 'es-es' }), d), n);
 }
+async function buscarDDGLite(q, n, d) {           // versión ligera: a veces responde cuando la normal pide verificación
+  const base = d.ddgLiteUrl || d.ddgUrl || 'https://lite.duckduckgo.com/lite/';   // en las pruebas, el mismo servidor simulado
+  return parsearDDG(await pedirTexto(base + (base.includes('?') ? '&' : '?') + qs({ q, kl: 'es-es' }), d), n);
+}
 async function buscarWikipedia(q, n, d) {
   for (const lang of ['es', 'en']) {
     const base = d.wikiUrl ? d.wikiUrl(lang) : 'https://' + lang + '.wikipedia.org/w/api.php';
@@ -734,13 +738,13 @@ async function buscarBrave(q, n, cfg, d) {
   const j = JSON.parse(await pedirTexto((d.braveUrl || 'https://api.search.brave.com/res/v1/web/search') + '?' + qs({ q, count: n, search_lang: 'es' }), d, { headers: { Accept: 'application/json', 'X-Subscription-Token': String(cfg.braveKey) } }));
   return ((j && j.web && j.web.results) || []).map(x => ({ titulo: lineaLimpia(x.title), url: urlWeb(x.url), snippet: lineaLimpia(x.description).slice(0, 400) })).filter(x => x.url).slice(0, n);
 }
-// motor elegido → DuckDuckGo → Wikipedia (es, luego en). Solo falla si no hay forma de buscar; sin resultados devuelve []
+// motor elegido → DuckDuckGo → DuckDuckGo lite → Wikipedia (es, luego en). Solo falla si no hay forma de buscar; sin resultados devuelve []
 async function buscar(q, n = 5, cfg = {}, d = {}) {
   q = String(q == null ? '' : q).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 300);
   if (!q) throw errWeb('Falta qué buscar.', 'vacio');
   n = Math.min(10, Math.max(1, Math.floor(+n) || 5));
   const elegido = cfg.buscador === 'searxng' ? 'searx' : cfg.buscador === 'brave' ? 'brave' : 'ddg';
-  const orden = [...new Set([elegido, 'ddg', 'wiki'])], fns = { searx: () => buscarSearx(q, n, cfg, d), brave: () => buscarBrave(q, n, cfg, d), ddg: () => buscarDDG(q, n, d), wiki: () => buscarWikipedia(q, n, d) };
+  const orden = [...new Set([elegido, 'ddg', 'ddglite', 'wiki'])], fns = { searx: () => buscarSearx(q, n, cfg, d), brave: () => buscarBrave(q, n, cfg, d), ddg: () => buscarDDG(q, n, d), ddglite: () => buscarDDGLite(q, n, d), wiki: () => buscarWikipedia(q, n, d) };
   let ultimo = null, algunoVacio = false;
   for (const k of orden) {
     try { const r = await fns[k](); if (r.length) return r; algunoVacio = true; } catch (e) { ultimo = e; }

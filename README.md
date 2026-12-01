@@ -48,6 +48,12 @@ zenai --yo | --critico | --web # tu información, modo crítico, internet
 
 Puedes ver todos los comandos con `zenai ayuda`.
 
+## Trabajar con tus archivos
+
+Pulsa **Carpetas** junto al campo de escribir y conecta la carpeta de un proyecto: el modelo puede listarla, leer, buscar, crear y editar archivos, moverlos o mandarlos a la papelera. Solo ve las carpetas que conectas; leer no pide permiso, cualquier cambio sí (o «Permitir todo en este chat»), y antes de editar guarda una copia en `~/.zenai/copias`. Necesita un modelo con herramientas (qwen2.5, qwen2.5-coder, llama3.1…).
+
+Los modelos también pueden **preguntarte** con opciones cuando les falta un dato, y **Modelos › Exportar / Importar modelo…** guarda cualquier modelo en una carpeta (GGUF + Modelfile) o trae uno que no está en la tienda (un `.gguf` suelto o una carpeta exportada).
+
 ## Mi info: la IA te conoce (en local)
 
 Tus documentos, notas y datos en una base de conocimiento privada. Se indexan con un modelo de embeddings de Ollama (`bge-m3` por defecto, multilingüe) y nunca salen de tu ordenador.

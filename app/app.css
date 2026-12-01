@@ -588,3 +588,31 @@ html.gen.glass-live :is(.cbox,.pbox)::after{display:none}
 .rprog{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0 10px;font-size:13px}
 .rprog b{font-weight:600;color:var(--tx)}
 .rlog{max-height:240px;overflow:auto;margin:0 0 6px;padding:10px 12px;border-radius:10px;background:var(--hov);border:1px solid var(--line);font:12px/1.5 var(--mono,ui-monospace,monospace);white-space:pre-wrap;word-break:break-word}
+
+/* carpetas */
+.fs-list{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}
+.fs-list li{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+.fs-ic .i{color:var(--acct)}
+.fs-n{flex:1;min-width:0;display:grid}
+.fs-n small{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fs-note{font-size:13px;margin:8px 0 0}
+.fs-pre,.fs-diff pre{max-height:320px;overflow:auto;margin:10px 0 0;padding:10px 12px;border-radius:10px;background:var(--hov);border:1px solid var(--line);font:12px/1.5 var(--mono,ui-monospace,monospace);white-space:pre-wrap;word-break:break-word}
+.fs-del{border-left:3px solid #e5484d!important}
+.fs-add{border-left:3px solid #30a46c!important}
+
+/* el modelo pregunta */
+.zq{display:block;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--hov)}
+.zq.run{border-color:color-mix(in srgb,var(--acc) 55%,var(--line))}
+.zq-q{display:flex;gap:10px;align-items:flex-start;line-height:1.45}
+.zq-q .i{flex:none;margin-top:2px;color:var(--acct)}
+.zq-q b{font-weight:600}
+.zq-ops{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0 28px}
+.zq-o{padding:8px 14px;border-radius:999px;border:1px solid var(--line2);background:var(--s1);color:var(--tx);font:inherit;cursor:pointer;transition:border-color .15s,background .15s}
+.zq-o:hover{border-color:var(--acc)}
+.zq-o[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--accInk)}
+.zq-o:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.zq-otra{display:flex;gap:8px;margin:10px 0 0 28px}
+.zq-otra .in{flex:1;min-width:0}
+.zq-r{display:flex;gap:8px;align-items:center;margin:8px 0 0 28px;color:var(--mut)}
+.zq-r .i{color:var(--acct)}
+html[data-style=cyber] .zq,html[data-style=cyber] .zq-o{border-radius:3px}

@@ -34,6 +34,13 @@
     mono:       { name: 'Mono',       stack: 'ui-monospace,"SF Mono",Consolas,Menlo,monospace' },
     legible:    { name: 'Legible',    stack: '"Atkinson Hyperlegible","Atkinson Hyperlegible Next",Verdana,Geneva,sans-serif' },
     pixel:      { name: 'Pixel',      stack: '"ZenPixel",ui-monospace,Menlo,monospace' },
+    inter:      { name: 'Inter',          stack: '"Inter",system-ui,sans-serif' },
+    nunito:     { name: 'Nunito',         stack: '"Nunito",ui-rounded,system-ui,sans-serif' },
+    lexend:     { name: 'Lexend',         stack: '"Lexend",system-ui,sans-serif' },
+    grotesk:    { name: 'Space Grotesk',  stack: '"Space Grotesk",system-ui,sans-serif' },
+    lora:       { name: 'Lora',           stack: '"Lora",Georgia,serif' },
+    fraunces:   { name: 'Fraunces',       stack: '"Fraunces",Georgia,serif' },
+    jetbrains:  { name: 'JetBrains Mono', stack: '"JetBrains Mono",ui-monospace,monospace' },
   };
 
   // ---------- contraste (WCAG AA): el acento como texto y el texto sobre el acento se calculan, no se fijan ----------

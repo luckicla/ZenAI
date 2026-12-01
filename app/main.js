@@ -21,7 +21,7 @@ const WEB = require('./web.js');                 // buscar y leer páginas (v1.2
 const SK = require('./skills.js'), PL = require('./plugins.js');   // skills y plugins (v1.2)
 const CAT_URL = 'https://raw.githubusercontent.com/luckicla/ZenAI/main/catalog/modelos.json';
 const LOGOS = ['loto', 'loto-pixel', 'enso', 'cairn', 'z-red', 'recorte'];
-const API_OK = new Set(['/api/tags', '/api/chat', '/api/pull', '/api/delete', '/api/create', '/api/version', '/api/ps']);
+const API_OK = new Set(['/api/tags', '/api/chat', '/api/pull', '/api/delete', '/api/create', '/api/version', '/api/ps', '/api/show']);
 const LINK_OK = new Set(['github.com', 'ollama.com', 'colab.research.google.com']);
 
 let win = null, ollamaProc = null, startedByUs = false;
@@ -746,6 +746,82 @@ function warmModel(name, cap) {                  // → Promise<{ok, omitido?, m
   return w.p;
 }
 // ---------- IPC ----------
+// ---------- carpetas conectadas (lógica en carpetas.js): el modelo solo trabaja dentro de las que elige el usuario ----------
+const CARP = require('./carpetas.js')({ ZDIR, papelera: p => shell.trashItem(p) });
+async function carpetaAnadir() {
+  const r = await dialog.showOpenDialog(win, { title: 'Conectar una carpeta', buttonLabel: 'Conectar', properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return CARP.carpetas();
+  return CARP.carpetaAnadir(r.filePaths[0]);
+}
+
+// ---------- exportar / importar modelos (también los que no están en la tienda) ----------
+// Exportar: carpeta «<nombre>» con modelo.gguf (+ adaptadores) y un Modelfile con su plantilla, sistema y parámetros.
+// Importar: un .gguf suelto o una carpeta exportada (con Modelfile). Se sube a Ollama y se crea el modelo.
+const { parseModelfile } = require('./modelfile.js');
+const mfQ = t => '"""' + String(t).replace(/"""/g, '"') + '"""';
+async function modeloExportar(sender, nombre) {
+  if (!isLocalHost()) throw new Error('Para exportar, Ollama tiene que estar en este equipo.');
+  const info = await oll('/api/show', { model: nombre });
+  const mf = parseModelfile(info.modelfile || '');
+  if (!mf.from || !path.isAbsolute(mf.from) || !fs.existsSync(mf.from)) throw new Error('No encuentro los archivos de «' + nombre + '» en este equipo.');
+  const r = await dialog.showOpenDialog(win, { title: 'Exportar «' + nombre + '»: elige dónde guardarlo', buttonLabel: 'Exportar aquí', properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const seguro = nombre.replace(/[^\w.-]+/g, '-'), dest = path.join(r.filePaths[0], seguro);
+  if (fs.existsSync(dest)) throw new Error('Ya existe ' + dest + '. Bórrala o elige otro sitio.');
+  fs.mkdirSync(dest, { recursive: true });
+  const copiar = async (src, nom) => { sender.send('modelo:prog', { nombre, txt: 'Copiando ' + nom + ' (' + (fs.statSync(src).size / 1073741824).toFixed(1) + ' GB)…' }); await fs.promises.copyFile(src, path.join(dest, nom)); };
+  await copiar(mf.from, 'modelo.gguf');
+  const ad = [];
+  for (let k = 0; k < mf.adapters.length; k++) { if (!fs.existsSync(mf.adapters[k])) continue; const n = 'adaptador-' + (k + 1) + '.gguf'; await copiar(mf.adapters[k], n); ad.push(n); }
+  const lineas = ['# Exportado con ZenAI el ' + new Date().toLocaleString('es-ES') + ' desde «' + nombre + '»', 'FROM ./modelo.gguf', ...ad.map(n => 'ADAPTER ./' + n)];
+  if (mf.template) lineas.push('TEMPLATE ' + mfQ(mf.template));
+  if (mf.system) lineas.push('SYSTEM ' + mfQ(mf.system));
+  for (const [k, v] of Object.entries(mf.parameters)) for (const x of [].concat(v)) lineas.push('PARAMETER ' + k + ' ' + (typeof x === 'string' && /\s/.test(x) ? JSON.stringify(x) : x));
+  for (const m of mf.messages) lineas.push('MESSAGE ' + m.role + ' ' + mfQ(m.content));
+  for (const l of mf.license) lineas.push('LICENSE ' + mfQ(l));
+  fs.writeFileSync(path.join(dest, 'Modelfile'), lineas.join('\n') + '\n');
+  fs.writeFileSync(path.join(dest, 'LEEME.txt'), 'Modelo «' + nombre + '» exportado con ZenAI.\n\nPara usarlo en otro equipo:\n  · ZenAI: Modelos › Importar modelo… y elige esta carpeta.\n  · Ollama: en esta carpeta, ejecuta  ollama create ' + seguro + ' -f Modelfile\n');
+  return { carpeta: dest };
+}
+async function elegirImportar() {
+  const r = await dialog.showOpenDialog(win, { title: 'Importar un modelo: un archivo .gguf o una carpeta exportada', buttonLabel: 'Importar', properties: ['openFile', 'openDirectory'], filters: [{ name: 'Modelo GGUF', extensions: ['gguf'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const p = r.filePaths[0], dir = fs.statSync(p).isDirectory();
+  if (dir && !fs.existsSync(path.join(p, 'Modelfile')) && !fs.readdirSync(p).some(f => /\.gguf$/i.test(f))) throw new Error('Esa carpeta no tiene un Modelfile ni un .gguf.');
+  if (!dir && !/\.gguf$/i.test(p)) throw new Error('Elige un archivo .gguf o una carpeta exportada.');
+  return { ruta: p, sugerido: (dir ? path.basename(p) : path.basename(p).replace(/\.gguf$/i, '')).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').slice(0, 60) };
+}
+async function subirBlob(file, signal) {
+  const hash = await new Promise((ok, ko) => { const h = crypto.createHash('sha256'); fs.createReadStream(file).on('data', d => h.update(d)).on('end', () => ok(h.digest('hex'))).on('error', ko); });
+  const r = await fetch(hostOf() + '/api/blobs/sha256:' + hash, { method: 'POST', body: Readable.toWeb(fs.createReadStream(file)), duplex: 'half', signal });
+  if (!r.ok) throw new Error('No se pudo subir ' + path.basename(file) + ' (' + r.status + ')');
+  return 'sha256:' + hash;
+}
+function modeloImportar(sender, id, o) {
+  const p = String(o.ruta || ''), nombre = String(o.nombre || '').trim();
+  if (!/^[a-zA-Z0-9][\w.-]*(:[\w.-]+)?$/.test(nombre)) throw new Error('Nombre no válido: letras, números, «-», «_» o «.» (p. ej. mi-modelo).');
+  if (!fs.existsSync(p)) throw new Error('No existe ' + p);
+  const dir = fs.statSync(p).isDirectory();
+  let mf = { from: '', adapters: [], template: '', system: '', license: [], parameters: {}, messages: [] };
+  if (dir && fs.existsSync(path.join(p, 'Modelfile'))) mf = parseModelfile(fs.readFileSync(path.join(p, 'Modelfile'), 'utf8'));
+  const resolver = f => (path.isAbsolute(f) ? f : path.join(dir ? p : path.dirname(p), f));
+  let modelo = dir ? (mf.from ? resolver(mf.from) : path.join(p, fs.readdirSync(p).find(f => /\.gguf$/i.test(f)))) : p;
+  if (!/\.gguf$/i.test(modelo) || !fs.existsSync(modelo)) throw new Error('El Modelfile apunta a «' + mf.from + '», que no es un .gguf de esa carpeta.');
+  const body = { model: nombre };
+  if (mf.template) body.template = mf.template;
+  if (mf.system) body.system = mf.system;
+  if (Object.keys(mf.parameters).length) body.parameters = mf.parameters;
+  if (mf.messages.length) body.messages = mf.messages;
+  if (mf.license.length) body.license = mf.license;
+  return runStream(sender, id, '/api/create', body, async signal => {
+    sender.send('stream', { id, items: [{ status: 'subiendo ' + path.basename(modelo) + '…' }] });
+    body.files = { [path.basename(modelo)]: await subirBlob(modelo, signal) };
+    const ad = {};
+    for (const a of mf.adapters) { const f = resolver(a); if (fs.existsSync(f)) ad[path.basename(f)] = await subirBlob(f, signal); }
+    if (Object.keys(ad).length) body.adapters = ad;
+  });
+}
+
 // ---------- recetas y conexión con Claude: la app llama al comando zenai (mismo código que la terminal) ----------
 function runCli(args, timeout = 60000) {
   return new Promise((ok, ko) => {
@@ -808,6 +884,12 @@ const H = {
   'receta:iniciar': async (_e, id, o) => { if (!RECETA_OK.test(String(id))) throw new Error('Receta no válida'); await ensureEngine(); return JSON.parse(await runCli(['receta-fondo', id, ...recetaFlags(o)])); },
   'receta:estado': async (_e, id) => { if (!RECETA_OK.test(String(id))) throw new Error('Receta no válida'); return JSON.parse(await runCli(['receta-estado', id, '--max', '80'])); },
   'receta:parar': async (_e, id) => { if (!RECETA_OK.test(String(id))) throw new Error('Receta no válida'); return JSON.parse(await runCli(['receta-parar', id])); },
+  'modelo:exportar': (e, nombre) => modeloExportar(e.sender, String(nombre || '')),
+  'modelo:elegir': () => elegirImportar(),
+  'modelo:importar': (e, id, o) => { modeloImportar(e.sender, id, o || {}).catch(err => e.sender.send('stream', { id, items: [], done: true, error: err.message })); return true; },
+  'dir:add': () => carpetaAnadir(),
+  'dir:remove': (_e, nombre) => CARP.carpetaQuitar(String(nombre || '')),
+  'fs:op': (_e, op, a) => CARP.fsOp(String(op || ''), a && typeof a === 'object' ? a : {}),
   'mcp:claude': async () => (await runCli(['mcp', 'instalar'])).replace(/\x1b\[[0-9;]*m/g, ''),
   'open': (_e, url) => {
     let u; try { u = new URL(url); } catch { return false; }
