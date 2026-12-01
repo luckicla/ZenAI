@@ -3012,6 +3012,65 @@ function trabajoBorrar(id) { if (trabPid(id)) throw new Error('Para el trabajo a
 // trabajos:fusionar>>
 
 // <<trabajos:planificar
+// Entorno de entrenamiento: prepara o repara el Python de ZenAI y deja un diagnóstico (torch, CUDA, VRAM libre, Unsloth, bitsandbytes, disco).
+// Convierte lo que midió el .py y el disco en una lista de comprobaciones { clave, estado: 'ok'|'aviso'|'mal', texto }.
+function entornoEvaluar(d, { gpuNvidia: nv, discoLibreGb } = {}) {
+  const c = [], add = (clave, estado, texto) => c.push({ clave, estado, texto });
+  if (!nv) add('gpu', 'mal', 'No hay una GPU NVIDIA. Sin ella no se puede entrenar con Unsloth: usa Colab, prepara los datos aquí o quita límites en CPU.');
+  else add('gpu', 'ok', 'GPU NVIDIA: ' + nv);
+  add('python', d.python ? 'ok' : 'mal', d.python ? 'Python ' + d.python : 'No se pudo ejecutar Python.');
+  if (!d.torch) add('torch', 'mal', 'PyTorch no está instalado.');
+  else if (nv && !d.cuda_disponible) add('torch', 'mal', 'PyTorch ' + d.torch + ' no ve la GPU' + (d.cuda ? '' : ' (es la versión para CPU)') + '. Reinstala desde cero y actualiza los drivers de NVIDIA.');
+  else add('torch', 'ok', 'PyTorch ' + d.torch + (d.cuda ? ' · CUDA ' + d.cuda : ' · CPU'));
+  if (d.cuda_disponible) {
+    const libre = d.vram_libre_gb, total = d.vram_total_gb;
+    add('vram', libre < 4 ? 'aviso' : 'ok', 'VRAM libre: ' + libre + ' de ' + total + ' GB' + (libre < 4 ? '. Cierra programas que usen la gráfica (o para Ollama) antes de entrenar.' : ''));
+  }
+  if (nv) {
+    add('unsloth', d.unsloth ? 'ok' : 'mal', d.unsloth ? 'Unsloth ' + d.unsloth : 'Unsloth no está instalado.');
+    const bnb = d.bitsandbytes && !(d.errores || []).some((e) => /^bitsandbytes/.test(e));
+    add('bitsandbytes', bnb ? 'ok' : 'mal', bnb ? 'bitsandbytes ' + d.bitsandbytes : d.bitsandbytes ? 'bitsandbytes está instalado pero no carga: sin él no hay 4 bits.' : 'bitsandbytes no está instalado (hace falta para entrenar en 4 bits).');
+  }
+  if (discoLibreGb != null) add('disco', discoLibreGb < 6 ? 'mal' : discoLibreGb < 15 ? 'aviso' : 'ok', 'Espacio libre en ~/.zenai: ' + discoLibreGb + ' GB' + (discoLibreGb < 15 ? '. Entrenar necesita unos 5 GB para el entorno y 10-30 más por modelo.' : ''));
+  const mal = c.filter((x) => x.estado === 'mal').length, aviso = c.filter((x) => x.estado === 'aviso').length;
+  return { estado: mal ? 'mal' : aviso ? 'aviso' : 'ok', comprobaciones: c };
+}
+function discoLibre(dir) {
+  try { fs.mkdirSync(dir, { recursive: true }); const s = fs.statfsSync(dir); return +((Number(s.bavail) * Number(s.bsize)) / 1073741824).toFixed(1); } catch (_) { return null; }
+}
+registrarTrabajo('entorno', {
+  titulo: (o) => (o.reinstalar ? 'Reinstalar el entorno de entrenamiento' : 'Preparar el entorno de entrenamiento'),
+  seccion: 'inicio',
+  gpu: false,
+  evaluar: entornoEvaluar,
+  validar(o) {
+    const paquetes = o.paquetes == null ? [] : o.paquetes;
+    if (!Array.isArray(paquetes) || paquetes.length > 20) throw new Error('«paquetes» debe ser una lista de hasta 20 nombres de paquetes de Python.');
+    for (const p of paquetes) if (typeof p !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.\-\[\],=<>~!]{0,80}$/.test(p)) throw new Error('Nombre de paquete no válido: ' + JSON.stringify(p) + '.');
+    if (o.reinstalar && process.env.ZENAI_PY) throw new Error('Usas tu propio Python (ZENAI_PY): no hay entorno de ZenAI que reinstalar.');
+    return { paquetes, reinstalar: !!o.reinstalar };
+  },
+  async correr(o, t) {
+    if (o.reinstalar) {
+      t.paso('Borrando el entorno anterior');
+      fs.rmSync(PY_DIR, { recursive: true, force: true });
+    }
+    const nv = gpuNvidia();
+    t.paso(nv ? 'Preparando Python, PyTorch y Unsloth' : 'Preparando Python (no hay GPU NVIDIA: solo lo básico)');
+    t.progreso(0.1, 'Puede tardar varios minutos la primera vez');
+    pyListo({ gpu: !!nv, paquetes: o.paquetes || [] });
+    t.progreso(0.8, 'Comprobando');
+    t.paso('Comprobando versiones');
+    const script = await t.script('diagnostico_entorno.py');
+    await t.python(script, [], { gpu: !!nv, paquetes: [] });
+    const d = leerJSON(t.F('diagnostico.json'), {});
+    const r = entornoEvaluar(d, { gpuNvidia: nv, discoLibreGb: discoLibre(CONFIG_DIR) });
+    t.resultado({ ...r, datos: d, carpeta: PY_DIR });
+    for (const x of r.comprobaciones) t.log((x.estado === 'ok' ? '  ok     ' : x.estado === 'aviso' ? '  aviso  ' : '  FALLA  ') + x.texto);
+    t.progreso(1);
+    if (r.estado === 'mal' && nv) throw new Error('El entorno tiene problemas: ' + r.comprobaciones.filter((x) => x.estado === 'mal').map((x) => x.texto).join(' '));
+  },
+});
 // trabajos:planificar>>
 
 // receta en segundo plano: proceso aparte que sigue aunque se cierre quien la lanzó; registro en <dir>/registro.log
