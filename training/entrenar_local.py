@@ -14,7 +14,7 @@ Ejemplos:
     python entrenar_local.py --modo texto --datos corpus.jsonl --base qwen2.5:3b --nombre zen-manual --largo 4096
     python entrenar_local.py --modo dpo --datos constitucion.dpo.jsonl --desde-lora salida/zen-tienda/lora --base qwen2.5:3b --nombre zen-tienda-v2
 
-Al terminar: fusiona el LoRA, exporta un GGUF cuantizado (q4_k_m: rápido y ligero) y crea el modelo en Ollama.
+Al terminar: fusiona el LoRA y crea el modelo en Ollama cuantizado (q4_K_M: rápido y ligero), sin compilar nada.
 """
 import argparse, glob, json, os, random, shutil, subprocess, sys
 
@@ -98,10 +98,10 @@ def main():
     ap.add_argument("--rango", type=int, default=16, help="rango del LoRA (16 normal, 32-64 para aprender más)")
     ap.add_argument("--lr", type=float, help="learning rate (sft 2e-4 · texto 1e-4 · dpo 5e-6)")
     ap.add_argument("--lote", type=int, default=2, help="ejemplos por paso en la GPU (bájalo si te quedas sin VRAM)")
-    ap.add_argument("--cuant", default="q4_k_m", choices=["q4_k_m", "q5_k_m", "q8_0", "f16"], help="cuantización del GGUF: q4_k_m rápido y ligero, q8_0 más fiel")
+    ap.add_argument("--cuant", default="q4_k_m", choices=["q4_k_m", "q5_k_m", "q8_0", "f16"], help="cuantización: q4_k_m rápido y ligero, q8_0 más fiel")
     ap.add_argument("--desde-lora", help="carpeta de un LoRA anterior para seguir entrenando (p. ej. DPO tras SFT)")
     ap.add_argument("--salida", default="salida", help="carpeta de resultados")
-    ap.add_argument("--solo-lora", action="store_true", help="guardar solo el adaptador (sin fusionar ni exportar GGUF)")
+    ap.add_argument("--solo-lora", action="store_true", help="guardar solo el adaptador (sin fusionar ni crear el modelo)")
     ap.add_argument("--sin-ollama", action="store_true", help="no crear el modelo en Ollama al terminar")
     ap.add_argument("--semilla", type=int, default=3407)
     a = ap.parse_args()
@@ -138,7 +138,8 @@ def main():
     comunes = dict(per_device_train_batch_size=a.lote, gradient_accumulation_steps=max(1, 8 // a.lote), num_train_epochs=epocas,
                    learning_rate=lr, warmup_ratio=0.05, lr_scheduler_type="cosine", weight_decay=0.01, logging_steps=5,
                    optim="adamw_8bit", fp16=not is_bfloat16_supported(), bf16=is_bfloat16_supported(),
-                   seed=a.semilla, output_dir=os.path.join(destino, "pasos"), save_strategy="no", report_to="none")
+                   seed=a.semilla, output_dir=os.path.join(destino, "pasos"), save_strategy="no", report_to="none",
+                   **({"dataset_num_proc": 1} if os.name == "nt" else {}))   # en Windows, varios procesos al preparar los datos se cuelgan
 
     if a.modo == "dpo":
         from unsloth import PatchDPOTrainer
@@ -210,30 +211,49 @@ def main():
     print("LoRA guardado en", lora, "(guárdalo: sirve para seguir entrenando o cambiar la cuantización)")
     if a.solo_lora:
         return
-    print(f"Fusionando y exportando GGUF {a.cuant} (la primera vez compila llama.cpp: tarda unos minutos)…")
+
+    # 1) modelo fusionado en 16 bits → Ollama lo cuantiza al importarlo (no hace falta compilar llama.cpp)
+    cuant_ollama = {"q4_k_m": "q4_K_M", "q5_k_m": "q5_K_M", "q8_0": "q8_0", "f16": None}[a.cuant]
+    ollama = (os.environ.get("OLLAMA_BIN") or shutil.which("ollama")) if not a.sin_ollama else None   # ZenAI pasa la ruta de su Ollama
+    fus = os.path.join(destino, "fusionado")
+    print("Fusionando el LoRA con el modelo base…")
+    model.save_pretrained_merged(fus, tokenizer, save_method="merged_16bit")
+
+    def modelfile(desde):
+        mf = os.path.join(destino, "Modelfile")
+        with open(mf, "w", encoding="utf-8") as f:
+            f.write(f"FROM {os.path.abspath(desde)}\n")
+            if a.sistema:
+                f.write('SYSTEM """' + a.sistema.replace('"""', '"') + '"""\n')
+            f.write("PARAMETER temperature 0.7\n")
+        return mf
+
+    def crear(mf, cuantizar):
+        if not ollama:
+            return False
+        r = subprocess.run([ollama, "create", a.nombre, "-f", mf] + (["--quantize", cuant_ollama] if cuantizar and cuant_ollama else []))
+        return r.returncode == 0
+
+    if crear(modelfile(fus), True):
+        print(f"\n✓ Modelo {a.nombre} listo ({cuant_ollama or 'f16'}). Úsalo con:  zenai -m {a.nombre}")
+        print(f"  Mídelo:  zenai datos evaluar <val.jsonl> -m {a.nombre} --contra {a.base} --juez <modelo grande>")
+        return
+    if not ollama:
+        print(f"\nModelo fusionado en {fus}. Impórtalo con:  ollama create {a.nombre} -f {os.path.join(destino, 'Modelfile')}" + (f" --quantize {cuant_ollama}" if cuant_ollama else ""))
+        return
+
+    # 2) plan B: GGUF con llama.cpp (Unsloth lo compila; necesita cmake y un compilador)
+    print("Ollama no pudo importar el modelo fusionado; pruebo exportando a GGUF (la primera vez compila llama.cpp)…")
     gdir = os.path.join(destino, "gguf")
     model.save_pretrained_gguf(gdir, tokenizer, quantization_method=a.cuant)
     ggufs = sorted(glob.glob(os.path.join(gdir, "*.gguf")) + glob.glob(gdir + "*.gguf"), key=os.path.getsize)
     if not ggufs:
         sys.exit("No encontré el .gguf exportado en " + gdir)
     gguf = ggufs[-1] if a.cuant == "f16" else next((g for g in ggufs if a.cuant.lower() in g.lower()), ggufs[0])
-    mf = os.path.join(destino, "Modelfile")
-    with open(mf, "w", encoding="utf-8") as f:
-        f.write(f"FROM {os.path.abspath(gguf)}\n")
-        if a.sistema:
-            f.write('SYSTEM """' + a.sistema.replace('"""', '"') + '"""\n')
-        f.write("PARAMETER temperature 0.7\n")
-    print("GGUF:", gguf, f"({os.path.getsize(gguf) / 1024**3:.2f} GB)")
-    if not a.sin_ollama and shutil.which("ollama"):
-        r = subprocess.run(["ollama", "create", a.nombre, "-f", mf])
-        if r.returncode == 0:
-            print(f"\n✓ Modelo {a.nombre} listo. Úsalo con:  zenai -m {a.nombre}")
-            print(f"  Mídelo:  zenai datos evaluar <val.jsonl> -m {a.nombre} --contra {a.base} --juez <modelo grande>")
-            return
-        print("ollama create falló; créalo a mano con:  ollama create", a.nombre, "-f", mf)
-    else:
-        print(f"\nCópialo al equipo donde uses ZenAI y ejecuta:  ollama create {a.nombre} -f Modelfile   (cambia la ruta FROM si hace falta)")
-
+    if crear(modelfile(gguf), False):
+        print(f"\n✓ Modelo {a.nombre} listo. Úsalo con:  zenai -m {a.nombre}")
+        return
+    sys.exit("No se pudo crear el modelo en Ollama. Prueba a mano:  ollama create " + a.nombre + " -f " + os.path.join(destino, "Modelfile"))
 
 if __name__ == "__main__":
     main()

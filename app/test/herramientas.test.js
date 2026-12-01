@@ -263,6 +263,13 @@ t('app/MCP · receta en segundo plano (receta-fondo / receta-estado) y conexión
   const c2 = JSON.parse(fs.readFileSync(cf, 'utf8')); assert(c2.mcpServers.otro && c2.mcpServers.zenai && c2.preferencias === 1, 'no pisa lo que ya había');
 });
 
+t('CLI · sin GPU NVIDIA la receta no se rompe: deja los datos listos y lo explica; zenai entorno informa', async () => {
+  let r = await zenai(['receta', 'zen-py', '--rapido', '--base', 'prueba:3b', '--profesor', 'prueba:3b', '--fuentes', path.join(HOME, 'fuentes')]);
+  assert.strictEqual(r.code, 0, r.all);
+  assert(/No encuentro una GPU NVIDIA/.test(r.out) && /final\.train\.jsonl/.test(r.out), r.all);
+  r = await zenai(['entorno']); assert.strictEqual(r.code, 0, r.all); assert(/GPU NVIDIA: no encontrada/.test(r.out) && /se instala solo al entrenar/.test(r.out), r.out);
+});
+
 // ---------- MCP ----------
 function mcp() {
   const p = spawn(process.execPath, [CLIJS, 'mcp'], { env: env(), stdio: ['pipe', 'pipe', 'pipe'] });

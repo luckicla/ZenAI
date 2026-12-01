@@ -31,7 +31,9 @@ Crea **ZenPy**, un experto en Python y scripts de ciberseguridad, de principio a
 
 Tarda horas (lo que más, generar los ejemplos): déjalo por la noche. Si lo cortas, vuelve a lanzar el mismo comando y sigue donde lo dejó. Opciones: `--rapido` (profesor de 7B y menos ejemplos, para probar), `--pensar` (aprende a razonar con autocrítica), `--sin-entrenar` (solo prepara los datos, por ejemplo para entrenar en Colab), `--fuentes <carpeta>` (tus documentos en lugar de los descargados). Todo queda en `~/.zenai/recetas/zen-py/`.
 
-Requisitos para entrenar: GPU NVIDIA y `pip install unsloth`. Sin GPU, usa `--sin-entrenar` y entrena `final.train.jsonl` con el cuaderno de Colab.
+Requisitos para entrenar: una GPU NVIDIA con los drivers al día. **No hay que instalar nada más**: la primera vez ZenAI descarga solo un Python aislado con PyTorch (con el CUDA adecuado) y Unsloth en `~/.zenai/py` (unos 5 GB, con [uv](https://docs.astral.sh/uv/)); `zenai entorno` dice cómo está y `zenai entorno borrar` lo quita. Sin GPU NVIDIA, la receta deja los datos listos para el cuaderno de Colab.
+
+El modelo entrenado se fusiona y se importa en Ollama, que lo cuantiza (`q4_K_M`): no hace falta compilar llama.cpp ni tener compiladores.
 
 ## 1. Personalizar (sin entrenar)
 Prepara un JSONL (mira `ejemplo.jsonl`). Valen varios formatos: `{"user","assistant"}`, `{"messages":[…]}`, ShareGPT y Alpaca.
