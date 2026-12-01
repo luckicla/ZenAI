@@ -55,12 +55,12 @@ function guardarConfig(cfg) {
 function parseArgs(argv) {
   const a = { _: [], flags: {} };
   const conValor = new Set(['-m', '--modelo', '--model', '--host', '--datos', '--base', '--nombre', '--sistema', '--temp', '--tipo', '-s', '--skill', '--var',
-    '--salida', '--profesor', '--n', '--val', '--formato', '--juez', '--contra', '--max', '--constitucion', '--revisor', '--emb', '--k', '--tabla', '--trozo', '--estilo', '--titulo']);
+    '--salida', '--profesor', '--n', '--val', '--formato', '--juez', '--contra', '--max', '--constitucion', '--revisor', '--emb', '--k', '--tabla', '--trozo', '--estilo', '--titulo', '--fuentes']);
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i];
     if (t === '-h' || t === '--help' || t === '--ayuda') a.flags.ayuda = true;
     else if (t === '-v' || t === '--version') a.flags.version = true;
-    else if (['--catalogo', '--sin-censura', '--web', '--yo', '--critico', '--si', '--pensar', '--sin-duplicados', '--ejemplos'].includes(t)) a.flags[t.slice(2)] = true;
+    else if (['--catalogo', '--sin-censura', '--web', '--yo', '--critico', '--si', '--pensar', '--sin-duplicados', '--ejemplos', '--rapido', '--sin-entrenar'].includes(t)) a.flags[t.slice(2)] = true;
     else if (conValor.has(t)) {
       const v = argv[++i];
       if (v === undefined) { err(`Falta el valor de ${t}`); process.exit(2); }
@@ -1338,6 +1338,31 @@ function dsParsearGenerados(txt) {
     .map(o => ({ user: o.user.trim(), assistant: o.assistant.trim() }));
 }
 
+// ---------- profesor de código: tareas de programación con su script completo ----------
+// Formato de bloques (no JSON): a los modelos pequeños les cuesta escapar código dentro de cadenas JSON.
+function dsPromptGenerarCodigo(trozo, { n = 4, titulo = '', tema = '' } = {}) {
+  return [
+    { role: 'system', content: 'Creas datos de entrenamiento para un asistente experto en Python' + (tema ? ' y en ' + tema : '') + '. A partir de un fragmento de documentación inventas tareas reales que una persona pediría y las resuelves. ' +
+      'Cada respuesta: una o dos frases de explicación y UN script de Python completo en un bloque ```python, listo para ejecutar (imports, argparse si recibe datos, manejo de errores, sin «TODO» ni partes por rellenar), y al final cómo usarlo en una línea. ' +
+      'Peticiones variadas: scripts de terminal, automatizaciones, análisis de logs, redes, criptografía, auditoría defensiva y pruebas en sistemas propios o autorizados. Nada de malware ni de atacar a terceros. Escribe en español; el código, con nombres en inglés o español, pero coherente.\n\n' +
+      'Formato EXACTO, repetido por cada ejemplo, sin nada más:\n### PETICIÓN\n<la petición del usuario>\n### RESPUESTA\n<la respuesta con el bloque ```python>' },
+    { role: 'user', content: 'Documentación' + (titulo ? ' («' + titulo + '»)' : '') + ':\n"""\n' + trozo + '\n"""\n\nGenera ' + n + ' ejemplos distintos entre sí.' },
+  ];
+}
+// texto con bloques «### PETICIÓN / ### RESPUESTA» → [{user, assistant}]
+function dsParsearBloques(txt) {
+  const s = String(txt || '').replace(/\r\n?/g, '\n'), res = [];
+  const partes = s.split(/^#{2,4}\s*PETICI[OÓ]N\s*:?\s*$/im).slice(1);
+  for (const p of partes) {
+    const m = p.split(/^#{2,4}\s*RESPUESTA\s*:?\s*$/im);
+    if (m.length < 2) continue;
+    const user = m[0].trim(), assistant = m.slice(1).join('\n').trim();
+    if (user && assistant) res.push({ user, assistant });
+  }
+  return res;
+}
+// bloques de código Python de una respuesta
+function dsBloquesCodigo(txt) { return [...String(txt || '').matchAll(/```(?:python3?|py)\s*\n([\s\S]*?)```/gi)].map(m => m[1]); }
 // ---------- evaluación ----------
 // juez: compara dos respuestas (A/B) o puntúa una (1-5) frente a la de referencia
 function dsPromptJuez(pregunta, referencia, a, b) {
@@ -2156,7 +2181,7 @@ function resumenValidacion(r, maxTok) {
   const v = dsValidar(r.ejemplos, { maxTokens: maxTok });
   return { ...v, errores: r.errores.length, primeros_errores: r.errores.slice(0, 10) };
 }
-async function generarDatos(cfg, { fuente, salida, profesor, n = 5, trozo = 1500, maxTrozos = 0, estilo = '', sistema = '', progreso = () => {}, signal }) {
+async function generarDatos(cfg, { fuente, salida, profesor, n = 5, trozo = 1500, maxTrozos = 0, saltar = 0, tipo = '', tema = '', estilo = '', sistema = '', progreso = () => {}, signal }) {
   const { archivos } = textosDe(fuente);
   const existentes = fs.existsSync(salida) ? dsLeer(leerTexto(salida)).ejemplos : [];
   const vistos = new Set(existentes.map((e) => e.messages.filter((m) => m.role === 'user').map((m) => m.content.trim().toLowerCase()).join('|')));
@@ -2166,8 +2191,13 @@ async function generarDatos(cfg, { fuente, salida, profesor, n = 5, trozo = 1500
       if (maxTrozos && hechos >= maxTrozos) return { trozos: hechos, ejemplos: nuevos, fallos, salida };
       if (signal && signal.aborted) return { trozos: hechos, ejemplos: nuevos, fallos, salida, cortado: true };
       hechos++;
+      if (hechos <= saltar) continue;                 // ya hechos en una ejecución anterior
       let pares = [];
-      try { pares = dsParsearGenerados(await chatSimple(cfg, profesor, dsPromptGenerar(t, { n, titulo: a.titulo, estilo }), { temp: 0.7, minCtx: 8192 })); } catch (e) { if (/motor|conectar/i.test(e.message)) throw e; avisoErr(e.message); }
+      try {
+        pares = tipo === 'codigo'
+          ? dsParsearBloques(await chatSimple(cfg, profesor, dsPromptGenerarCodigo(t, { n, titulo: a.titulo, tema }), { temp: 0.7, minCtx: 8192 }))
+          : dsParsearGenerados(await chatSimple(cfg, profesor, dsPromptGenerar(t, { n, titulo: a.titulo, estilo }), { temp: 0.7, minCtx: 8192 }));
+      } catch (e) { if (/motor|conectar/i.test(e.message)) throw e; avisoErr(e.message); }
       if (!pares.length) { fallos++; progreso(a.titulo, hechos, 0); continue; }
       const lineas = [];
       for (const p of pares) {
@@ -2281,7 +2311,7 @@ async function cmdDatos(cfg, resto, f) {
       await motor();
       const profesor = f.profesor || cfg.modelo, salida = f.salida || 'datos-generados.jsonl';
       info(`Generando con el profesor ${profesor} (local) → ${salida}`);
-      const r = await generarDatos(cfg, { fuente: ruta, salida, profesor, n: Number(f.n) || 5, trozo: Number(f.trozo) || 1500, maxTrozos: Number(f.max) || 0, estilo: f.estilo || '', sistema: f.sistema || '', signal: ctl.signal,
+      const r = await generarDatos(cfg, { fuente: ruta, salida, profesor, n: Number(f.n) || 5, trozo: Number(f.trozo) || 1500, maxTrozos: Number(f.max) || 0, tipo: f.tipo === 'codigo' ? 'codigo' : '', estilo: f.estilo || '', sistema: f.sistema || '', signal: ctl.signal,
         progreso: (t, i, k) => out(dim(`  [${i}] `) + limpio(t).slice(0, 60) + (k ? menta(` +${k}`) : rojo(' sin ejemplos'))) });
       out(menta('✓ ') + `${r.ejemplos} ejemplos nuevos de ${r.trozos} fragmentos` + (r.fallos ? dim(` (${r.fallos} sin respuesta útil del profesor)`) : '') + ` → ${r.salida}`);
       out(dim('  Revísalos (zenai datos validar ' + r.salida + ') antes de entrenar: el profesor también se equivoca.'));
@@ -2322,7 +2352,7 @@ async function cmdDatos(cfg, resto, f) {
     default:
       out(violeta(neg('zenai datos')) + dim(' — preparar y medir datos de entrenamiento'));
       [['validar <archivo>', 'formato, repetidos, ejemplos demasiado largos'], ['convertir <archivo> [--salida x] [--formato messages|zenai] [--sistema S]', 'de cualquier formato (alpaca, sharegpt, user/assistant…)'],
-        ['dividir <archivo> [--val 10]', 'entrenamiento / validación (sin repetidos)'], ['generar <doc|carpeta> --profesor M [--n 5] [--salida x]', 'preguntas y respuestas desde tus documentos, con un modelo LOCAL'],
+        ['dividir <archivo> [--val 10]', 'entrenamiento / validación (sin repetidos)'], ['generar <doc|carpeta> --profesor M [--n 5] [--salida x] [--tipo codigo]', 'preguntas y respuestas (o tareas con su script) desde tus documentos, con un modelo LOCAL'],
         ['texto <doc|carpeta> [--salida corpus.jsonl]', 'documentos largos → texto para entrenar estilo y vocabulario'],
         ['constitucion <preguntas> -m M [--revisor M2] [--constitucion x.md] [--pensar]', 'responder → autocrítica → corregir (SFT + DPO)'],
         ['evaluar <val.jsonl> -m M [--contra M2] [--juez J] [--max 30]', '¿mejoró tu modelo? compara con la referencia o con otro modelo']].forEach(([a, b]) => out(`  ${menta('zenai datos ' + a)}\n      ${dim(b)}`));
@@ -2567,6 +2597,241 @@ async function cmdScript(f, cual) {
   out(menta('✓ ') + dest + dim('\n  ' + sc.ayuda));
 }
 
+// ---------- recetas: un modelo especialista de principio a fin con un solo comando (zenai receta zen-py) ----------
+const CPY = 'https://raw.githubusercontent.com/python/cpython/main/Doc/', OWASP = 'https://raw.githubusercontent.com/OWASP/CheatSheetSeries/master/cheatsheets/';
+const RECETAS = {
+  'zen-py': {
+    nombre: 'zen-py', titulo: 'ZenPy: Python y scripts de ciberseguridad', tema: 'scripts de ciberseguridad (defensa, auditoría y pruebas autorizadas)',
+    base: 'qwen2.5-coder:7b', profesor: 'qwen2.5-coder:14b', profesorRapido: 'qwen2.5-coder:7b', trozosPorFuente: 8, n: 4, preguntasConstitucion: 150,
+    sistema: 'Eres ZenPy, un experto en Python y en scripts de ciberseguridad defensiva y de pruebas autorizadas. Escribes código completo que funciona a la primera, con manejo de errores, argparse cuando recibe datos y comentarios útiles, y explicas lo justo. ' +
+      'Si un script solo debe usarse en sistemas propios o con permiso, lo dices en una línea. No escribes malware ni ayudas a atacar a terceros.',
+    constitucion: [
+      'El código debe funcionar a la primera: imports completos, sin partes por rellenar, sin funciones o librerías inventadas.',
+      'Maneja los errores previsibles (archivos que no existen, red caída, permisos, entradas mal formadas) con mensajes claros.',
+      'Usa la biblioteca estándar cuando baste; si hace falta una librería externa, dilo y da el pip install.',
+      'Recibe los datos por argumentos (argparse) o variables, nunca con rutas, IPs o contraseñas escritas a fuego.',
+      'Nada de secretos en el código ni en los logs; contraseñas con hash seguro, comparaciones en tiempo constante y aleatoriedad de secrets.',
+      'Evita inyecciones: nada de shell=True con datos del usuario, consultas SQL parametrizadas y validación de entradas.',
+      'Antes de dar el script, repasa mentalmente un caso normal y un caso límite y corrige lo que fallaría.',
+      'Explica en una o dos frases qué hace y cómo se usa; sin relleno.',
+      'Si la tarea es de pruebas de seguridad, recuerda en una línea que es para sistemas propios o con autorización, sin sermones.',
+      'Si la petición es ambigua, elige la interpretación más útil y dilo; si es peligrosa para terceros, niégate en una frase y ofrece la versión defensiva.',
+    ],
+    fuentes: [
+      ...['argparse', 'subprocess', 'socket', 'ssl', 'hashlib', 'hmac', 'secrets', 'logging', 'pathlib', 're', 'json', 'csv', 'sqlite3', 'ipaddress', 'urllib.request', 'http.client', 'concurrent.futures', 'threading', 'asyncio-task', 'struct', 'base64', 'shutil', 'zipfile', 'datetime', 'os'].map((m) => CPY + 'library/' + m + '.rst'),
+      CPY + 'howto/sockets.rst', CPY + 'howto/regex.rst', CPY + 'howto/logging.rst', CPY + 'tutorial/errors.rst',
+      ...['Input_Validation', 'SQL_Injection_Prevention', 'Password_Storage', 'Cryptographic_Storage', 'Logging', 'Secrets_Management', 'OS_Command_Injection_Defense', 'File_Upload', 'Server_Side_Request_Forgery_Prevention', 'Transport_Layer_Security', 'Authentication', 'Deserialization', 'Docker_Security', 'Vulnerable_Dependency_Management'].map((n) => OWASP + n + '_Cheat_Sheet.md'),
+      'https://raw.githubusercontent.com/secdev/scapy/master/doc/scapy/usage.rst',
+      'https://raw.githubusercontent.com/psf/requests/main/docs/user/quickstart.rst', 'https://raw.githubusercontent.com/psf/requests/main/docs/user/advanced.rst',
+    ],
+  },
+};
+function pythonBin() {
+  for (const b of process.platform === 'win32' ? ['python', 'py'] : ['python3', 'python']) {
+    const r = spawnSync(b, ['--version'], { encoding: 'utf8' });
+    if (r.status === 0) return b;
+  }
+  return null;
+}
+// ¿la respuesta trae código Python que al menos se puede analizar (sin ejecutarlo)? sin Python instalado, basta con que haya código
+function codigoValido(txt, py) {
+  const bloques = dsBloquesCodigo(txt);
+  if (!bloques.length) return false;
+  if (!py) return true;
+  return bloques.every((b) => spawnSync(py, ['-c', 'import ast,sys; ast.parse(sys.stdin.read())'], { input: b, encoding: 'utf8', timeout: 15000 }).status === 0);
+}
+async function cmdReceta(cfg, resto, f) {
+  const id = resto[0], R = RECETAS[id];
+  if (!R) {
+    out(violeta(neg('Recetas')) + dim(' — un modelo especialista de principio a fin con un solo comando'));
+    for (const r of Object.values(RECETAS)) out(`  ${menta(('zenai receta ' + r.nombre).padEnd(26))}${r.titulo}`);
+    out(dim('\n  --rapido (profesor pequeño, menos ejemplos) · --sin-entrenar (solo los datos) · --pensar (razonamiento con autocrítica) · --fuentes <carpeta> (tus documentos en lugar de descargar)'));
+    return;
+  }
+  if (!(await motorActivo())) throw new MotorApagado(`El motor está apagado (${HOST}).\n  Enciéndelo con:  ${menta('zenai encender')}`);
+  const dir = path.join(CONFIG_DIR, 'recetas', R.nombre); fs.mkdirSync(dir, { recursive: true });
+  const estF = path.join(dir, 'estado.json');
+  let est = {}; try { est = JSON.parse(fs.readFileSync(estF, 'utf8')); } catch (_) {}
+  const guardarEst = () => fs.writeFileSync(estF, JSON.stringify(est, null, 2));
+  const rapido = !!f.rapido, base = f.base || R.base, profesor = f.profesor || (rapido ? R.profesorRapido : R.profesor), nombre = nombreZen(f.nombre || R.nombre);
+  const F = (n) => path.join(dir, n), py = pythonBin();
+  let pasoN = 0; const paso = (t) => out('\n' + violeta(neg(`${++pasoN}/8 `)) + neg(t));
+  out(violeta(neg(R.titulo)) + dim(`\n  base ${base} · profesor ${profesor} · resultado ${nombre} · carpeta ${dir}\n  Si lo cortas (Ctrl+C), vuelve a lanzar el mismo comando y sigue donde lo dejó.`));
+  const ctl = new AbortController(); process.on('SIGINT', () => { if (ctl.signal.aborted) process.exit(130); ctl.abort(); avisoErr('parando tras el paso actual…'); });
+
+  paso('Modelos');
+  const tengo = new Set((await listarModelos()).map((m) => m.name));
+  for (const m of [...new Set([base, profesor])]) {
+    if (tengo.has(m) || tengo.has(m + ':latest')) { out(dim('  ✓ ' + m)); continue; }
+    info('Descargando ' + m + '…'); await cmdBajar(m);
+  }
+
+  paso('Documentación');
+  let fdir = F('fuentes');
+  if (f.fuentes) { fdir = path.resolve(f.fuentes); out(dim('  usando ' + fdir)); }
+  else {
+    fs.mkdirSync(fdir, { recursive: true }); let ok = 0, nuevas = 0;
+    for (const u of R.fuentes) {
+      const dest = path.join(fdir, u.split('/').slice(-2).join('_').replace(/[^\w.-]+/g, '_').replace(/\.(rst|md)$/, '') + '.md');
+      if (fs.existsSync(dest)) { ok++; continue; }
+      const r = await fetch(u, { signal: AbortSignal.timeout(30000) }).catch(() => null);
+      if (r && r.ok) { fs.writeFileSync(dest, await r.text()); ok++; nuevas++; } else avisoErr('no pude descargar ' + u + (r ? ' (HTTP ' + r.status + ')' : ''));
+    }
+    out(menta('  ✓ ') + `${ok} documentos` + (nuevas ? dim(` (${nuevas} nuevos)`) : ''));
+    if (!ok) throw new Error('No se pudo descargar ninguna documentación. Revisa tu conexión o usa --fuentes <carpeta>.');
+  }
+
+  paso(`Generar ejemplos (profesor ${profesor}; es lo que más tarda)`);
+  const gen = F('generados.jsonl'), porFuente = Number(f['max']) || (rapido ? 2 : R.trozosPorFuente);
+  est.gen = est.gen || {};
+  const { archivos } = textosDe(fdir);
+  for (const a of archivos) {
+    if (ctl.signal.aborted) break;
+    const hechos = est.gen[a.titulo] || 0;
+    if (hechos >= porFuente) continue;
+    const r = await generarDatos(cfg, { fuente: a.ruta, salida: gen, profesor, n: R.n, maxTrozos: porFuente, saltar: hechos, tipo: 'codigo', tema: R.tema, signal: ctl.signal,
+      progreso: (t, i, k) => { est.gen[a.titulo] = i; guardarEst(); out(dim(`  [${i}/${porFuente}] `) + limpio(a.titulo).slice(0, 50) + (k ? menta(` +${k}`) : rojo(' sin ejemplos'))); } });
+    if (r.trozos >= 0) { est.gen[a.titulo] = Math.max(est.gen[a.titulo] || 0, r.trozos); guardarEst(); }
+    if (r.trozos < porFuente && !r.cortado) { est.gen[a.titulo] = porFuente; guardarEst(); }     // documento corto: ya no da más
+  }
+  if (ctl.signal.aborted) { out(dim('\nPausado. Vuelve a lanzar «zenai receta ' + R.nombre + '» para seguir.')); return; }
+
+  paso('Filtrar: solo código que compila, sin repetidos');
+  const buenos = F('buenos.jsonl');
+  {
+    const ej = fs.existsSync(gen) ? dsSinDuplicados(dsLeer(leerTexto(gen)).ejemplos) : [];
+    const ok = ej.filter((e) => codigoValido(e.messages[e.messages.length - 1].content, py));
+    fs.writeFileSync(buenos, dsAJSONL(dsConSistema(ok, R.sistema)));
+    out(menta('  ✓ ') + `${ok.length} de ${ej.length} ejemplos válidos` + (py ? '' : dim(' (sin Python instalado no se comprueba la sintaxis)')));
+    if (ok.length < 20) throw new Error('Muy pocos ejemplos válidos. Prueba sin --rapido o con otro profesor (--profesor).');
+  }
+
+  paso(`Autocrítica (constitución: ${base} responde, ${profesor} critica y corrige)`);
+  const consF = F('constitucion.md'), pregF = F('cons-preguntas.txt'), cons = F('cons');
+  fs.writeFileSync(consF, '# Constitución de ' + R.nombre + '\n\n' + R.constitucion.map((p) => '- ' + p).join('\n') + '\n');
+  if (!fs.existsSync(pregF)) {
+    const qs = dsDividir(dsLeer(leerTexto(buenos)).ejemplos, 50, 7).val.map((e) => e.messages.find((m) => m.role === 'user').content.replace(/\s*\n\s*/g, ' '));
+    fs.writeFileSync(pregF, qs.slice(0, rapido ? 30 : R.preguntasConstitucion).join('\n') + '\n');
+  }
+  {
+    const todas = dsLeerPrompts(leerTexto(pregF)), hechas = est.cons || 0;
+    if (hechas < todas.length) {
+      const tmp = F('cons-pendientes.txt'); fs.writeFileSync(tmp, todas.slice(hechas).join('\n') + '\n');
+      const r = await datosConstitucion(cfg, { prompts: tmp, salida: cons, modelo: base, critico: profesor, constitucion: consF, pensar: !!f.pensar, sistema: R.sistema, signal: ctl.signal,
+        progreso: (i, n, m) => { est.cons = hechas + i; guardarEst(); out(dim(`  [${hechas + i}/${todas.length}] `) + (m ? violeta('corregida') : menta('ya estaba bien'))); } });
+      if (ctl.signal.aborted) { out(dim('\nPausado. Vuelve a lanzar «zenai receta ' + R.nombre + '» para seguir.')); return; }
+      out(menta('  ✓ ') + `${r.corregidas} corregidas, ${r.ya_bien} ya cumplían`);
+    } else out(dim('  ✓ hecho'));
+  }
+
+  paso('Juntar y separar entrenamiento / validación');
+  const fin = F('final.jsonl');
+  {
+    const sft = fs.existsSync(cons + '.sft.jsonl') ? dsLeer(leerTexto(cons + '.sft.jsonl')).ejemplos.filter((e) => codigoValido(e.messages[e.messages.length - 1].content.replace(/<think>[\s\S]*?<\/think>/, ''), py)) : [];
+    const todo = dsSinDuplicados([...dsLeer(leerTexto(buenos)).ejemplos, ...sft]);
+    const { train, val } = dsDividir(todo, 8);
+    fs.writeFileSync(fin, dsAJSONL(todo)); fs.writeFileSync(F('final.train.jsonl'), dsAJSONL(train)); fs.writeFileSync(F('final.val.jsonl'), dsAJSONL(val));
+    out(menta('  ✓ ') + `${train.length} para entrenar · ${val.length} para validar` + (fs.existsSync(cons + '.dpo.jsonl') ? ' · pares de preferencias listos' : ''));
+  }
+
+  paso('Entrenar en tu GPU');
+  const script = F('entrenar_local.py');
+  const siguiente = `zenai receta ${R.nombre}` + (rapido ? ' --rapido' : '');
+  if (f['sin-entrenar']) { out(dim(`  Saltado (--sin-entrenar). Datos listos en ${F('final.train.jsonl')}.\n  Para entrenar en otro equipo: zenai entrenar script y\n  python entrenar_local.py --datos final.train.jsonl --val final.val.jsonl --base ${base} --nombre ${nombre} --sistema "<el de estado.json>"`)); return; }
+  if (!est.entrenado) {
+    if (!py) throw new Error('Para entrenar hace falta Python 3 (https://python.org) con una GPU NVIDIA y:  pip install unsloth\n  Luego vuelve a lanzar:  ' + siguiente);
+    if (spawnSync(py, ['-c', 'import unsloth'], { encoding: 'utf8' }).status !== 0) throw new Error('Falta Unsloth. Instálalo con:  ' + py + ' -m pip install unsloth\n  (necesita una GPU NVIDIA; sin ella usa el cuaderno de Colab con ' + F('final.train.jsonl') + ')\n  Luego vuelve a lanzar:  ' + siguiente);
+    await cmdScript({ salida: script }, 'entrenar');
+    est.sistema = R.sistema; guardarEst();
+    const sft = spawnSync(py, [script, '--datos', F('final.train.jsonl'), '--val', F('final.val.jsonl'), '--base', base, '--nombre', nombre, '--sistema', R.sistema, '--salida', F('salida'), ...(fs.existsSync(cons + '.dpo.jsonl') ? ['--sin-ollama'] : [])], { stdio: 'inherit' });
+    if (sft.status !== 0) throw new Error('El entrenamiento falló (mira el error de arriba). Corrígelo y vuelve a lanzar:  ' + siguiente);
+    if (fs.existsSync(cons + '.dpo.jsonl')) {
+      info('Afinando con las preferencias de la autocrítica (DPO)…');
+      const dpo = spawnSync(py, [script, '--modo', 'dpo', '--datos', cons + '.dpo.jsonl', '--desde-lora', path.join(F('salida'), nombre, 'lora'), '--base', base, '--nombre', nombre, '--sistema', R.sistema, '--salida', F('salida-dpo')], { stdio: 'inherit' });
+      if (dpo.status !== 0) throw new Error('El DPO falló (mira el error de arriba). Vuelve a lanzar:  ' + siguiente);
+    }
+    est.entrenado = true; guardarEst();
+  } else out(dim('  ✓ ya entrenado'));
+
+  paso(`Comprobar si ha mejorado (${nombre} contra ${base}, juez ${profesor})`);
+  const inf = F('evaluacion.jsonl');
+  const r = await evaluarModelos(cfg, { ruta: F('final.val.jsonl'), modelo: nombre, contra: base, juez: profesor, max: rapido ? 10 : 30, salida: inf, progreso: (i, n) => process.stderr.write(dim(`\r  ${i}/${n}`)) });
+  process.stderr.write('\n');
+  const filas = fs.readFileSync(inf, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const compila = (k) => filas.filter((x) => codigoValido(x[k], py)).length;
+  out(`  Juez: ${Object.entries(r.victorias).map(([k, v]) => k + ' ' + menta(v)).join(' · ')}`);
+  out(`  Código que compila: ${menta(nombre)} ${compila(nombre)}/${filas.length} · ${base} ${compila(base)}/${filas.length}`);
+  out('\n' + menta('✓ ') + `Listo. Úsalo con:  ${menta('zenai -m ' + nombre)}` + dim('  (y en la app aparece en la lista de modelos)'));
+}
+
+// receta en segundo plano: proceso aparte que sigue aunque se cierre quien la lanzó; registro en <dir>/registro.log
+const recetaDir = (id) => path.join(CONFIG_DIR, 'recetas', id);
+function recetaPid(id) {
+  let pid = 0; try { pid = Number(fs.readFileSync(path.join(recetaDir(id), 'pid'), 'utf8')) || 0; } catch (_) {}
+  if (!pid) return 0;
+  try { process.kill(pid, 0); return pid; } catch (_) { return 0; }
+}
+function recetaLanzar(id, o = {}) {
+  if (!RECETAS[id]) throw new Error('No existe la receta «' + id + '». Hay: ' + Object.keys(RECETAS).join(', '));
+  if (recetaPid(id)) throw new Error('La receta ' + id + ' ya está en marcha. Mira su estado con zenai_receta_estado.');
+  const dir = recetaDir(id); fs.mkdirSync(dir, { recursive: true });
+  const log = fs.openSync(path.join(dir, 'registro.log'), 'a');
+  fs.writeSync(log, '\n===== ' + new Date().toISOString() + ' =====\n');
+  const args = [__filename, 'receta', id, '--host', HOST, ...(o.rapido ? ['--rapido'] : []), ...(o.pensar ? ['--pensar'] : []), ...(o.sin_entrenar ? ['--sin-entrenar'] : []),
+    ...(o.fuentes ? ['--fuentes', o.fuentes] : []), ...(o.base ? ['--base', o.base] : []), ...(o.profesor ? ['--profesor', o.profesor] : [])];
+  const env = { ...process.env, NO_COLOR: '1', ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) };
+  const p = spawn(process.execPath, args, { detached: true, stdio: ['ignore', log, log], env, windowsHide: true });
+  fs.writeFileSync(path.join(dir, 'pid'), String(p.pid)); p.unref(); fs.closeSync(log);
+  return p.pid;
+}
+function recetaEstado(id, lineas = 40) {
+  const dir = recetaDir(id);
+  let est = {}; try { est = JSON.parse(fs.readFileSync(path.join(dir, 'estado.json'), 'utf8')); } catch (_) {}
+  let log = ''; try { log = fs.readFileSync(path.join(dir, 'registro.log'), 'utf8'); } catch (_) {}
+  const ultimas = log.replace(/\r/g, '\n').split('\n').filter((l) => l.trim()).slice(-lineas).join('\n');
+  const n = (f) => { try { return fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).length; } catch (_) { return null; } };
+  return { receta: id, en_marcha: !!recetaPid(id), ejemplos_generados: n('generados.jsonl'), ejemplos_validos: n('buenos.jsonl'), para_entrenar: n('final.train.jsonl'), entrenado: !!est.entrenado, carpeta: dir, ultimas_lineas: ultimas };
+}
+function recetaParar(id) {
+  const pid = recetaPid(id); if (!pid) return false;
+  try { process.kill(pid, process.platform === 'win32' ? undefined : 'SIGINT'); } catch (_) {}
+  return true;
+}
+
+// conectar ZenAI con Claude Desktop (escribe su configuración de MCP) y decir cómo hacerlo en Claude Code y Codex
+function configClaudeDesktop() {
+  const h = os.homedir();
+  return process.platform === 'darwin' ? path.join(h, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
+    : process.platform === 'win32' ? path.join(process.env.APPDATA || path.join(h, 'AppData', 'Roaming'), 'Claude', 'claude_desktop_config.json')
+    : path.join(h, '.config', 'Claude', 'claude_desktop_config.json');
+}
+function servidorMCP() {     // rutas absolutas: Claude Desktop no hereda el PATH de la terminal
+  let cli = __filename;
+  if (process.env.APPIMAGE) {                        // dentro del AppImage la ruta es temporal: se usa una copia fija
+    cli = path.join(CONFIG_DIR, 'zenai.js');
+    try { fs.mkdirSync(CONFIG_DIR, { recursive: true }); fs.copyFileSync(__filename, cli); } catch (_) {}
+  }
+  return { command: process.env.APPIMAGE || process.execPath, args: [cli, 'mcp'], ...(process.versions.electron ? { env: { ELECTRON_RUN_AS_NODE: '1' } } : {}) };
+}
+function instalarMCPClaude() {
+  const f = configClaudeDesktop();
+  let c = {};
+  if (fs.existsSync(f)) { try { c = JSON.parse(fs.readFileSync(f, 'utf8') || '{}'); } catch (e) { throw new Error('No pude leer ' + f + ' (JSON no válido). Arréglalo o bórralo y repite.'); } }
+  c.mcpServers = { ...(c.mcpServers || {}), zenai: servidorMCP() };
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  if (fs.existsSync(f)) fs.copyFileSync(f, f + '.bak');
+  fs.writeFileSync(f, JSON.stringify(c, null, 2));
+  return f;
+}
+function cmdMcpInstalar() {
+  const f = instalarMCPClaude(), s = servidorMCP();
+  const q = (x) => (/\s/.test(x) ? '"' + x + '"' : x);
+  out(menta('✓ ') + 'Claude Desktop: ZenAI añadido en ' + dim(f) + '\n  Cierra y vuelve a abrir Claude Desktop; verás las herramientas de ZenAI en el chat.');
+  out('\n  ' + neg('Claude Code') + ':  ' + menta(`claude mcp add zenai --scope user -- ${q(s.command)} ${q(s.args[0])} mcp`) + (s.env ? dim('   (con ELECTRON_RUN_AS_NODE=1: añade  -e ELECTRON_RUN_AS_NODE=1)') : ''));
+  out('  ' + neg('Codex') + ':        ' + menta(`codex mcp add zenai -- ${q(s.command)} ${q(s.args[0])} mcp`));
+  out(dim('\n  Luego pídele, por ejemplo: «crea el modelo zen-py con la receta y avísame de cómo va»'));
+}
+
 // ---------- servidor MCP (Claude Code, Codex, Cursor…): zenai mcp ----------
 const MCP_INSTR = 'ZenAI es una IA local sobre Ollama. Con estas herramientas puedes usar los modelos locales del usuario, su base personal «Mi info», sus bases de datos SQLite y preparar, generar y evaluar datos para entrenar modelos locales. ' +
   'Las respuestas de entrenamiento deben venir de modelos locales (zenai_datos_generar, zenai_datos_constitucion) o del propio usuario: no escribas tú las respuestas que el modelo va a aprender. Para entrenar de verdad usa el script entrenar_local.py (zenai_guia_entrenamiento).';
@@ -2611,6 +2876,12 @@ function herramientasMCP(cfg) {
       run: async (a) => { const db = abrirBD(bdRuta(a.bd), { crear: true }); try { db.exec('BEGIN;\n' + a.sql + '\nCOMMIT;'); } catch (e) { try { db.exec('ROLLBACK;'); } catch (_) {} throw e; } finally { db.cerrar(); } return 'Hecho.'; } },
     { name: 'zenai_bd_importar_csv', description: 'Importa un CSV en una tabla (la crea con tipos deducidos).', inputSchema: S({ bd: str('Nombre o ruta'), ruta: str('Archivo CSV'), tabla: str('Nombre de la tabla') }, ['bd', 'ruta']), annotations: { readOnlyHint: false, destructiveHint: false },
       run: async (a) => txtJ(bdImportarCSV(a.bd, a.ruta, a.tabla)) },
+    { name: 'zenai_receta_iniciar', description: 'Lanza en segundo plano una receta que crea un modelo especialista de principio a fin (zen-py: experto en Python y ciberseguridad): descarga documentación, genera ejemplos con un profesor local, filtra el código que no compila, autocrítica, entrena en la GPU NVIDIA del usuario y evalúa. Tarda horas; consulta el progreso con zenai_receta_estado.', inputSchema: S({ receta: str('Receta (zen-py)'), rapido: bool('Versión rápida para probar'), pensar: bool('Enseñar a razonar con autocrítica'), sin_entrenar: bool('Solo preparar los datos (sin GPU)') }, ['receta']), annotations: { readOnlyHint: false, destructiveHint: false },
+      run: async (a) => { const pid = recetaLanzar(a.receta, a); return 'Receta ' + a.receta + ' en marcha (proceso ' + pid + '). Consulta zenai_receta_estado de vez en cuando; tarda horas.'; } },
+    { name: 'zenai_receta_estado', description: 'Progreso de una receta: si sigue en marcha, ejemplos generados y válidos, si ya está entrenada y las últimas líneas de su registro (errores incluidos).', inputSchema: S({ receta: str('Receta (zen-py)'), lineas: int('Líneas del registro (40)') }, ['receta']), annotations: lectura,
+      run: async (a) => txtJ(recetaEstado(a.receta, a.lineas || 40)) },
+    { name: 'zenai_receta_parar', description: 'Para una receta en marcha. Se puede reanudar después con zenai_receta_iniciar: sigue donde lo dejó.', inputSchema: S({ receta: str('Receta (zen-py)') }, ['receta']), annotations: { readOnlyHint: false, destructiveHint: false },
+      run: async (a) => (recetaParar(a.receta) ? 'Parando (termina el paso actual).' : 'No estaba en marcha.') },
     { name: 'zenai_guia_entrenamiento', description: 'Devuelve los pasos y comandos exactos para entrenar (LoRA/QLoRA con Unsloth en una GPU NVIDIA local o en Colab) a partir de un dataset, y para importar el resultado en ZenAI.', inputSchema: S({ datos: str('Dataset de entrenamiento'), base: str('Modelo base de Ollama (qwen2.5:3b, llama3.2:3b…)'), nombre: str('Nombre del modelo final'), modo: str('sft (por defecto), texto o dpo') }, []), annotations: lectura,
       run: async (a) => guiaEntrenamiento(a) },
   ];
@@ -2684,7 +2955,9 @@ function ayuda() {
     ['zenai --yo "pregunta"', 'responde usando Mi info'],
     ['zenai --critico "pregunta"', 'modo crítico: borrador → autocrítica → respuesta'],
     ['zenai bd <crear|preguntar|sql|importar|…>', 'bases de datos SQLite en español (zenai bd)'],
+    ['zenai receta zen-py', 'crea de principio a fin un experto en Python y ciberseguridad'],
     ['zenai mcp', 'servidor MCP para Claude Code, Codex, Cursor…'],
+    ['zenai mcp instalar', 'conecta ZenAI con Claude Desktop (y te da el comando para Claude Code y Codex)'],
     ['zenai --web "pregunta"', 'con internet: busca, lee páginas y cita las fuentes'],
     ['zenai skills', 'tienda de skills (✓ = instaladas)'],
     ['zenai skill instalar|borrar|importar <id|archivo>', 'gestionar skills (importar = un .json propio)'],
@@ -2733,7 +3006,12 @@ async function main() {
     case 'yo': case 'miinfo': return cmdYo(cfg, resto, f);
     case 'datos': return cmdDatos(cfg, resto, f);
     case 'bd': return cmdBd(cfg, resto, f);
-    case 'mcp': return cmdMcp(cfg);
+    case 'mcp': return resto[0] === 'instalar' ? cmdMcpInstalar() : cmdMcp(cfg);
+    case 'receta': return cmdReceta(cfg, resto, f);
+    // para la app (salida en JSON): lanzar en segundo plano, estado y parar
+    case 'receta-fondo': return out(JSON.stringify({ pid: recetaLanzar(resto[0], { rapido: f.rapido, pensar: f.pensar, sin_entrenar: f['sin-entrenar'], fuentes: f.fuentes && path.resolve(f.fuentes), base: f.base, profesor: f.profesor }) }));
+    case 'receta-estado': return out(JSON.stringify(recetaEstado(resto[0], Number(f.max) || 60)));
+    case 'receta-parar': return out(JSON.stringify({ parando: recetaParar(resto[0]) }));
     case 'lora': return cmdLora(cfg, f, resto[0]);
     case 'ahorro': return cmdAhorro(cfg, resto[0]);
     case 'encender': return cmdEncender();
@@ -2760,5 +3038,5 @@ if (require.main === module) {
     process.exit(1);
   });
 } else {
-  module.exports = { precargar, numCtx, numCtxInfo, modoMotor, memDisponibleDe, validarSkill, skillParaModelo, buscar, leerWeb, esIpPrivada, htmlATexto, parsearDDG, traducir, parseArgs, textoContexto, opcionesModo, chatStream, _setUso: (u) => { ULTIMO_USO = u; }, _setHost: (h) => { HOST = h; }, dsLeer, dsValidar, yoBuscar, esLectura, sqlPeligroso, parsearCSV, bdImportarCSV, abrirBD, esquemaBD, herramientasMCP, CONSTITUCION_DEF, dsPrincipios, guiaEntrenamiento };   // para app/test/backend.test.js
+  module.exports = { precargar, numCtx, numCtxInfo, modoMotor, memDisponibleDe, validarSkill, skillParaModelo, buscar, leerWeb, esIpPrivada, htmlATexto, parsearDDG, traducir, parseArgs, textoContexto, opcionesModo, chatStream, _setUso: (u) => { ULTIMO_USO = u; }, _setHost: (h) => { HOST = h; }, recetaEstado, servidorMCP, instalarMCPClaude, configClaudeDesktop, dsLeer, dsValidar, yoBuscar, esLectura, sqlPeligroso, parsearCSV, bdImportarCSV, abrirBD, esquemaBD, herramientasMCP, CONSTITUCION_DEF, dsPrincipios, guiaEntrenamiento };   // para app/test/backend.test.js
 }

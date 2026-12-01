@@ -143,6 +143,31 @@ function dsParsearGenerados(txt) {
     .map(o => ({ user: o.user.trim(), assistant: o.assistant.trim() }));
 }
 
+// ---------- profesor de código: tareas de programación con su script completo ----------
+// Formato de bloques (no JSON): a los modelos pequeños les cuesta escapar código dentro de cadenas JSON.
+function dsPromptGenerarCodigo(trozo, { n = 4, titulo = '', tema = '' } = {}) {
+  return [
+    { role: 'system', content: 'Creas datos de entrenamiento para un asistente experto en Python' + (tema ? ' y en ' + tema : '') + '. A partir de un fragmento de documentación inventas tareas reales que una persona pediría y las resuelves. ' +
+      'Cada respuesta: una o dos frases de explicación y UN script de Python completo en un bloque ```python, listo para ejecutar (imports, argparse si recibe datos, manejo de errores, sin «TODO» ni partes por rellenar), y al final cómo usarlo en una línea. ' +
+      'Peticiones variadas: scripts de terminal, automatizaciones, análisis de logs, redes, criptografía, auditoría defensiva y pruebas en sistemas propios o autorizados. Nada de malware ni de atacar a terceros. Escribe en español; el código, con nombres en inglés o español, pero coherente.\n\n' +
+      'Formato EXACTO, repetido por cada ejemplo, sin nada más:\n### PETICIÓN\n<la petición del usuario>\n### RESPUESTA\n<la respuesta con el bloque ```python>' },
+    { role: 'user', content: 'Documentación' + (titulo ? ' («' + titulo + '»)' : '') + ':\n"""\n' + trozo + '\n"""\n\nGenera ' + n + ' ejemplos distintos entre sí.' },
+  ];
+}
+// texto con bloques «### PETICIÓN / ### RESPUESTA» → [{user, assistant}]
+function dsParsearBloques(txt) {
+  const s = String(txt || '').replace(/\r\n?/g, '\n'), res = [];
+  const partes = s.split(/^#{2,4}\s*PETICI[OÓ]N\s*:?\s*$/im).slice(1);
+  for (const p of partes) {
+    const m = p.split(/^#{2,4}\s*RESPUESTA\s*:?\s*$/im);
+    if (m.length < 2) continue;
+    const user = m[0].trim(), assistant = m.slice(1).join('\n').trim();
+    if (user && assistant) res.push({ user, assistant });
+  }
+  return res;
+}
+// bloques de código Python de una respuesta
+function dsBloquesCodigo(txt) { return [...String(txt || '').matchAll(/```(?:python3?|py)\s*\n([\s\S]*?)```/gi)].map(m => m[1]); }
 // ---------- evaluación ----------
 // juez: compara dos respuestas (A/B) o puntúa una (1-5) frente a la de referencia
 function dsPromptJuez(pregunta, referencia, a, b) {
@@ -199,4 +224,4 @@ function dsSolape(a, b) {
 }
 // sync:datos>>
 
-module.exports = { dsNormalizar, dsLeer, dsValidar, dsSinDuplicados, dsDividir, dsAJSONL, dsConSistema, dsTrocearDoc, dsTextoJSONL, dsPromptGenerar, dsParsearGenerados, dsPromptJuez, dsParsearJuez, dsSolape, dsTokens, dsPrincipios, dsElegirPrincipios, dsPromptCritica, dsPromptRevision, dsSinCambios, dsLeerPrompts };
+module.exports = { dsNormalizar, dsLeer, dsValidar, dsSinDuplicados, dsDividir, dsAJSONL, dsConSistema, dsTrocearDoc, dsTextoJSONL, dsPromptGenerar, dsParsearGenerados, dsPromptJuez, dsParsearJuez, dsSolape, dsTokens, dsPrincipios, dsElegirPrincipios, dsPromptCritica, dsPromptRevision, dsSinCambios, dsLeerPrompts, dsPromptGenerarCodigo, dsParsearBloques, dsBloquesCodigo };

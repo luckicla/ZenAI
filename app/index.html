@@ -190,7 +190,26 @@
     <section id="p-train" class="page view" aria-label="Entrenar">
       <div class="vhead"><div class="vin"><button class="ibtn" data-go="chat" type="button" title="Volver al chat" aria-label="Volver al chat"><svg class="i"><use href="#i-back"/></svg></button><h1>Entrenar</h1><div class="grow"></div><button id="colab" class="btn sm" type="button">Guía fine-tuning (Colab)</button></div></div>
       <div class="vscroll"><div class="vcol">
-        <p class="note"><svg class="i"><use href="#i-info"/></svg><span>Aquí personalizas un modelo con instrucciones y ejemplos (no es fine-tuning real). Para entrenar de verdad usa la guía de Colab y luego importa el LoRA.</span></p>
+        <h3 class="gt">Receta: experto en Python y ciberseguridad</h3>
+        <div class="group">
+          <div class="rbody">
+          <p class="rdesc mut">Lo hace todo solo: descarga documentación, un modelo profesor escribe ejemplos, se quita el código que no compila, el modelo se autocorrige, se entrena en tu GPU NVIDIA y se compara con el original. Tarda horas y sigue aunque cierres esta ventana; si la paras, continúa donde lo dejó. El resultado se llama <b>zen-py</b>.</p>
+          <div class="ropts">
+            <label class="ropt"><span class="tgl"><input type="checkbox" role="switch" id="r-rapido"><i></i></span><span>Rápida, para probar <small class="mut">menos ejemplos y profesor pequeño</small></span></label>
+            <label class="ropt"><span class="tgl"><input type="checkbox" role="switch" id="r-pensar"><i></i></span><span>Razonar con autocrítica <small class="mut">piensa y revisa antes de responder</small></span></label>
+            <label class="ropt"><span class="tgl"><input type="checkbox" role="switch" id="r-sin"><i></i></span><span>Solo preparar los datos <small class="mut">si no tienes GPU NVIDIA</small></span></label>
+          </div>
+          <div id="r-prog" class="rprog" hidden></div>
+          <pre id="r-log" class="rlog" hidden></pre>
+          </div>
+          <div class="gfoot"><button id="r-start" class="btn pri" type="button">Empezar</button><button id="r-stop" class="btn" type="button" hidden>Parar</button><span id="r-status" class="mut grow" role="status"></span></div>
+        </div>
+        <h3 class="gt">Conectar con Claude</h3>
+        <div class="group">
+          <div class="rbody"><p class="rdesc mut">Añade ZenAI a Claude Desktop para pedirle a Claude que use tus modelos, Mi info y tus bases de datos, o que lance y vigile la receta por ti.</p></div>
+          <div class="gfoot"><button id="mcp-claude" class="btn" type="button">Conectar con Claude Desktop</button><span id="mcp-status" class="mut grow" role="status"></span></div>
+        </div>
+        <p class="note"><svg class="i"><use href="#i-info"/></svg><span>Abajo puedes personalizar un modelo con instrucciones y ejemplos (al instante, sin entrenar) o importar un LoRA entrenado fuera.</span></p>
         <h3 class="gt">Crear modelo personalizado</h3>
         <div class="group">
           <div class="fgrid">

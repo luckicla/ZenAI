@@ -11,6 +11,28 @@
 | Personalizar | Tu equipo | Modelo `zen-…` con instrucciones, temperatura y ejemplos. Instantáneo. |
 | Fine-tuning | GPU NVIDIA o Colab | Reentrena una parte del modelo (LoRA). Minutos u horas. |
 
+## 0. Lo rápido: una receta que lo hace todo
+
+```
+zenai receta zen-py
+```
+
+También desde la app: **Entrenar › Receta › Empezar** (verás el progreso y sigue aunque cierres la ventana), o pidiéndoselo a Claude si conectas ZenAI con **Conectar con Claude Desktop** (`zenai mcp instalar`): «lanza la receta zen-py y avísame de cómo va».
+
+Crea **ZenPy**, un experto en Python y scripts de ciberseguridad, de principio a fin y sin que tengas que aportar nada:
+
+1. Descarga los modelos (`qwen2.5-coder:7b` como base y `qwen2.5-coder:14b` como profesor).
+2. Descarga documentación abierta: módulos de Python (socket, ssl, hashlib, subprocess, argparse…), las guías OWASP de desarrollo seguro, Scapy y requests.
+3. El profesor local inventa tareas reales a partir de esa documentación y escribe el script completo de cada una.
+4. Se quedan solo los ejemplos cuyo código **compila** (se comprueba con Python, sin ejecutarlo) y sin repetidos.
+5. **Autocrítica:** el modelo base responde, el profesor lo critica con una constitución de programador (código que funciona a la primera, sin inyecciones ni secretos, manejo de errores…) y lo corrige.
+6. Entrena en tu GPU (SFT y después DPO con las correcciones) y lo deja en Ollama como `zen-py`.
+7. Lo compara con el modelo base: qué responde mejor según el juez y cuánto código compila de cada uno.
+
+Tarda horas (lo que más, generar los ejemplos): déjalo por la noche. Si lo cortas, vuelve a lanzar el mismo comando y sigue donde lo dejó. Opciones: `--rapido` (profesor de 7B y menos ejemplos, para probar), `--pensar` (aprende a razonar con autocrítica), `--sin-entrenar` (solo prepara los datos, por ejemplo para entrenar en Colab), `--fuentes <carpeta>` (tus documentos en lugar de los descargados). Todo queda en `~/.zenai/recetas/zen-py/`.
+
+Requisitos para entrenar: GPU NVIDIA y `pip install unsloth`. Sin GPU, usa `--sin-entrenar` y entrena `final.train.jsonl` con el cuaderno de Colab.
+
 ## 1. Personalizar (sin entrenar)
 Prepara un JSONL (mira `ejemplo.jsonl`). Valen varios formatos: `{"user","assistant"}`, `{"messages":[…]}`, ShareGPT y Alpaca.
 

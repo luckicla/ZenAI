@@ -576,3 +576,15 @@ html.gen.glass-live :is(.cbox,.pbox)::after{display:none}
 .chip .warm { font-size: .78em; opacity: .62; margin-left: .45em; font-variant-numeric: tabular-nums; white-space: nowrap }
 .chip .warm[data-s="listo"]::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; margin-right: .35em; vertical-align: middle; opacity: .8 }
 .chip .warm[hidden] { display: none }
+
+/* recetas (Entrenar) */
+.rbody{padding:16px}
+.rdesc{margin:0 0 14px;line-height:1.55}
+.rbody>.rdesc:last-child{margin:0}
+.rbody>:last-child{margin-bottom:0}
+.ropts{display:grid;gap:10px;margin:0 0 12px}
+.ropt{display:flex;align-items:center;gap:12px;cursor:pointer}
+.ropt small{display:block;font-size:12px}
+.rprog{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0 10px;font-size:13px}
+.rprog b{font-weight:600;color:var(--tx)}
+.rlog{max-height:240px;overflow:auto;margin:0 0 6px;padding:10px 12px;border-radius:10px;background:var(--hov);border:1px solid var(--line);font:12px/1.5 var(--mono,ui-monospace,monospace);white-space:pre-wrap;word-break:break-word}

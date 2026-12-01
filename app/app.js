@@ -22,6 +22,7 @@ const IDEAS = [
   ['Programar', 'Escribe una función en Python que lea un CSV y calcule la media de cada columna.'],
   ['Ideas', 'Dame 5 ideas originales para un fin de semana en casa sin pantallas.'],
 ];
+let recetaTimer = null;                       // refresco del progreso de la receta (pestaña Entrenar)
 const LOGOS = [['loto', 'Loto'], ['loto-pixel', 'Loto pixel'], ['enso', 'Ensō'], ['cairn', 'Cairn'], ['z-red', 'Z red'], ['recorte', 'Recorte']];
 const COLAB = 'https://github.com/luckicla/ZenAI/tree/main/training';
 const IS_MAC = ZAPI.platform === 'darwin';
@@ -283,6 +284,7 @@ function tab(t) {
   setTitle();
   if (t === 'models') { refreshModels(); loadCatalog(); }
   if (t === 'settings') renderSettings();
+  if (t === 'train') recetaRefrescar(); else clearTimeout(recetaTimer);
   if (t === 'skills' || t === 'plugins') window.ZSK && ZSK.show(t);
   document.dispatchEvent(new Event('zview'));
   syncBusy();
@@ -1232,6 +1234,36 @@ $('#t-create').onclick = () => {
   runCreate($('#t-status'), $('#t-create'), cb => startStream('/api/create', body, cb));
 };
 $('#l-pick').onclick = async () => { try { const f = await call('pick', 'gguf'); if (f) { loraFile = f.file; $('#l-file').textContent = f.name; } } catch (e) { toast(e.message); } };
+// ---------- receta zen-py (la ejecuta el comando zenai en segundo plano) ----------
+function recetaPintar(e) {
+  const run = !!(e && e.en_marcha);
+  $('#r-start').hidden = run; $('#r-stop').hidden = !run;
+  $('#r-start').textContent = e && (e.ejemplos_generados || e.entrenado) ? 'Continuar' : 'Empezar';
+  const p = $('#r-prog'), l = $('#r-log');
+  const datos = e && [['Generados', e.ejemplos_generados], ['Válidos', e.ejemplos_validos], ['Para entrenar', e.para_entrenar]].filter(([, v]) => v != null);
+  p.hidden = !datos || !datos.length;
+  if (!p.hidden) p.innerHTML = datos.map(([k, v]) => '<span>' + esc(k) + ' <b>' + v + '</b></span>').join('') + (e.entrenado ? '<span><b>Entrenado</b></span>' : '');
+  l.hidden = !(e && e.ultimas_lineas);
+  if (!l.hidden) { const abajo = l.scrollTop + l.clientHeight >= l.scrollHeight - 8; l.textContent = e.ultimas_lineas; if (abajo) l.scrollTop = l.scrollHeight; }
+  $('#r-status').textContent = run ? 'En marcha…' : e && e.entrenado ? 'Listo: elige zen-py en el chat.' : '';
+}
+async function recetaRefrescar() {
+  try { const e = await call('receta:estado', 'zen-py'); recetaPintar(e); clearTimeout(recetaTimer); if (e.en_marcha) recetaTimer = setTimeout(recetaRefrescar, 3000); }
+  catch (err) { $('#r-status').textContent = err.message; }
+}
+$('#r-start').onclick = async () => {
+  $('#r-start').disabled = true; $('#r-status').textContent = 'Arrancando…';
+  try { await call('receta:iniciar', 'zen-py', { rapido: $('#r-rapido').checked, pensar: $('#r-pensar').checked, sinEntrenar: $('#r-sin').checked }); setTimeout(recetaRefrescar, 800); }
+  catch (err) { $('#r-status').textContent = err.message; }
+  finally { $('#r-start').disabled = false; }
+};
+$('#r-stop').onclick = async () => { try { await call('receta:parar', 'zen-py'); $('#r-status').textContent = 'Parando tras el paso actual…'; setTimeout(recetaRefrescar, 1500); } catch (err) { $('#r-status').textContent = err.message; } };
+$('#mcp-claude').onclick = async () => {
+  const b = $('#mcp-claude'); b.disabled = true;
+  try { await call('mcp:claude'); $('#mcp-status').textContent = 'Hecho. Cierra y vuelve a abrir Claude Desktop.'; }
+  catch (err) { $('#mcp-status').textContent = err.message; }
+  finally { b.disabled = false; }
+};
 $('#l-create').onclick = () => {
   const name = slug($('#l-name').value), base = $('#l-base').value;
   if (!loraFile) return toast('Elige el adaptador .gguf.'); if (!name) return toast('Ponle un nombre.'); if (!base) return toast('Elige el modelo base.');

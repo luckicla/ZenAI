@@ -17,9 +17,10 @@ function vec(txt) {                                    // bolsa de palabras con 
   for (const w of String(txt).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{3,}/g) || []) { let h = 7; for (const ch of w) h = (h * 31 + ch.charCodeAt(0)) >>> 0; v[h % DIM] += 1; }
   return v;
 }
-const llamadas = [];
+const llamadas = []; let nCodigo = 0;
 function respuestaChat(msgs) {
   const sys = (msgs.find(m => m.role === 'system') || {}).content || '', u = (msgs.filter(m => m.role === 'user').pop() || {}).content || '';
+  if (/experto en Python/.test(sys) && /PETICIÓN/.test(sys)) { const k = ++nCodigo; return '### PETICIÓN\nEscribe un escáner de puertos ' + k + '\n### RESPUESTA\nAquí lo tienes:\n```python\nimport socket\nprint(' + k + ')\n```\n### PETICIÓN\nOtro script roto ' + k + '\n### RESPUESTA\n```python\ndef f(:\n```\n### PETICIÓN\nSin código ' + k + '\n### RESPUESTA\nNo hace falta código.'; }
   if (/Creas datos de entrenamiento/.test(sys)) return 'Aquí van:\n```json\n[{"user":"¿A qué hora abre la tienda?","assistant":"Abre a las 10."},{"user":"¿Cierra a mediodía?","assistant":"Sí, de 14 a 17."},]\n```';
   if (/arquitecto de bases de datos/.test(sys)) return '```sql\nCREATE TABLE productos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, precio_cent INTEGER NOT NULL);\nCREATE TABLE ventas (id INTEGER PRIMARY KEY, producto_id INTEGER REFERENCES productos(id), fecha TEXT NOT NULL, unidades INTEGER NOT NULL);\n```';
   if (/consultas SQLite de solo lectura/.test(sys)) return msgs.some(m => m.role === 'user' && /borra/.test(m.content)) ? '```sql\nDELETE FROM productos;\n```' : '```sql\nSELECT nombre, precio_cent FROM productos ORDER BY precio_cent DESC;\n```';
@@ -155,6 +156,13 @@ t('constitución: training/constitucion.md y la copia del CLI tienen los mismos 
   assert.deepStrictEqual(DS.dsLeerPrompts('{"user":"a","assistant":"b"}'), ['a']);
 });
 
+t('código: bloques PETICIÓN/RESPUESTA y bloques ```python', () => {
+  const r = DS.dsParsearBloques('basura\n### PETICIÓN\nHaz A\n### RESPUESTA\nVale\n```python\nprint(1)\n```\n#### Petición:\nHaz B\n### Respuesta\nB\n### PETICIÓN\nsin respuesta');
+  assert.deepStrictEqual(r.map(x => x.user), ['Haz A', 'Haz B']);
+  assert.deepStrictEqual(DS.dsBloquesCodigo(r[0].assistant), ['print(1)\n']);
+  assert.deepStrictEqual(DS.dsBloquesCodigo('```js\nx\n```'), []);
+});
+
 // ---------- SQL seguro ----------
 t('bd: solo lectura de verdad (una sentencia SELECT/WITH) y aviso en sentencias destructivas', () => {
   for (const s of ['SELECT 1', 'select * from t;', 'WITH x AS (SELECT 1) SELECT * FROM x', "SELECT 'drop table x' AS t", 'PRAGMA table_info(t)']) assert(CLI.esLectura(s), s);
@@ -220,6 +228,41 @@ t('CLI · zenai bd: crear con IA, importar CSV, preguntar en español y bloquear
   r = await zenai(['bd', 'crear', 'tienda', 'otra cosa', '--si']); assert.notStrictEqual(r.code, 0); assert(/Ya existe/.test(r.all));
 });
 
+t('CLI · zenai receta zen-py: documentos → ejemplos de código → filtro (compila) → autocrítica → train/val, y se reanuda', async () => {
+  const fu = path.join(HOME, 'fuentes'); fs.mkdirSync(fu, { recursive: true });
+  for (let i = 0; i < 11; i++) fs.writeFileSync(path.join(fu, 'doc' + i + '.md'), ('Sección ' + i + '. La función socket.connect abre una conexión.\n\n').repeat(140));
+  let r = await zenai(['receta', 'zen-py', '--fuentes', fu, '--rapido', '--sin-entrenar', '--base', 'prueba:3b', '--profesor', 'prueba:3b']);
+  assert.strictEqual(r.code, 0, r.all);
+  assert(/22 de 66 ejemplos válidos/.test(r.out), r.all);
+  assert(/Saltado \(--sin-entrenar\)/.test(r.out), r.out);
+  const dir = path.join(HOME, '.zenai', 'recetas', 'zen-py');
+  const fin = fs.readFileSync(path.join(dir, 'final.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert(fin.length >= 22 && fin.every(e => e.messages[0].role === 'system' && /ZenPy/.test(e.messages[0].content)));
+  assert(fs.existsSync(path.join(dir, 'final.train.jsonl')) && fs.existsSync(path.join(dir, 'cons.dpo.jsonl')));
+  const antes = llamadas.length;
+  r = await zenai(['receta', 'zen-py', '--fuentes', fu, '--rapido', '--sin-entrenar', '--base', 'prueba:3b', '--profesor', 'prueba:3b']);
+  assert.strictEqual(r.code, 0, r.all);
+  assert.strictEqual(llamadas.filter((l, i) => i >= antes && l.url === '/api/chat').length, 0, 'la segunda vez no repite trabajo');
+});
+
+t('app/MCP · receta en segundo plano (receta-fondo / receta-estado) y conexión con Claude Desktop', async () => {
+  const fu = path.join(HOME, 'fuentes');
+  fs.rmSync(path.join(HOME, '.zenai', 'recetas', 'zen-py'), { recursive: true, force: true });
+  let r = await zenai(['receta-fondo', 'no-existe']); assert.notStrictEqual(r.code, 0); assert(/No existe la receta/.test(r.all));
+  r = await zenai(['receta-fondo', 'zen-py', '--fuentes', fu, '--rapido', '--sin-entrenar', '--base', 'prueba:3b', '--profesor', 'prueba:3b']);
+  assert.strictEqual(r.code, 0, r.all); assert(JSON.parse(r.out).pid > 0);
+  r = await zenai(['receta-fondo', 'zen-py']); assert(/ya está en marcha/.test(r.all), r.all);
+  let e; for (let i = 0; i < 120; i++) { e = JSON.parse((await zenai(['receta-estado', 'zen-py'])).out); if (!e.en_marcha) break; await new Promise(ok => setTimeout(ok, 500)); }
+  assert(!e.en_marcha && e.para_entrenar > 0 && /Saltado \(--sin-entrenar\)/.test(e.ultimas_lineas), JSON.stringify(e));
+  r = await zenai(['mcp', 'instalar']); assert.strictEqual(r.code, 0, r.all);
+  const cf = CLI.configClaudeDesktop().replace(os.homedir(), HOME);
+  const conf = JSON.parse(fs.readFileSync(cf, 'utf8'));
+  assert.deepStrictEqual(conf.mcpServers.zenai.args, [CLIJS, 'mcp']); assert.strictEqual(conf.mcpServers.zenai.command, process.execPath);
+  fs.writeFileSync(cf, JSON.stringify({ mcpServers: { otro: { command: 'x' } }, preferencias: 1 }));
+  await zenai(['mcp', 'instalar']);
+  const c2 = JSON.parse(fs.readFileSync(cf, 'utf8')); assert(c2.mcpServers.otro && c2.mcpServers.zenai && c2.preferencias === 1, 'no pisa lo que ya había');
+});
+
 // ---------- MCP ----------
 function mcp() {
   const p = spawn(process.execPath, [CLIJS, 'mcp'], { env: env(), stdio: ['pipe', 'pipe', 'pipe'] });
@@ -235,7 +278,7 @@ t('MCP: initialize, tools/list con esquemas y anotaciones, y llamadas reales sin
   s.avisar('notifications/initialized');
   const l = await s.pedir('tools/list', {});
   const nombres = l.result.tools.map(x => x.name);
-  for (const n of ['zenai_modelos', 'zenai_preguntar', 'zenai_yo_buscar', 'zenai_datos_generar', 'zenai_datos_constitucion', 'zenai_evaluar', 'zenai_bd_consultar', 'zenai_bd_ejecutar', 'zenai_importar_lora', 'zenai_guia_entrenamiento']) assert(nombres.includes(n), n);
+  for (const n of ['zenai_receta_iniciar', 'zenai_receta_estado', 'zenai_receta_parar', 'zenai_modelos', 'zenai_preguntar', 'zenai_yo_buscar', 'zenai_datos_generar', 'zenai_datos_constitucion', 'zenai_evaluar', 'zenai_bd_consultar', 'zenai_bd_ejecutar', 'zenai_importar_lora', 'zenai_guia_entrenamiento']) assert(nombres.includes(n), n);
   assert(l.result.tools.every(x => x.inputSchema && x.inputSchema.type === 'object' && x.description && !('run' in x)));
   assert.strictEqual(l.result.tools.find(x => x.name === 'zenai_bd_ejecutar').annotations.destructiveHint, true);
   const llamar = async (name, args) => (await s.pedir('tools/call', { name, arguments: args })).result;
