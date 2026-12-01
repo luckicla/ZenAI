@@ -3,252 +3,670 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ZenAI · tu IA, en tu Mac y en Windows, sin nube</title>
-<meta name="description" content="ZenAI es una IA local y privada para Mac y Windows, también para Macs Intel viejos. App con chat, comando de terminal y modelos que entrenas tú, sobre Ollama. Gratis y de código abierto.">
+<title>ZenAI · IA sin límites. En tu ordenador. Sin nube.</title>
+<meta name="description" content="ZenAI es una IA local, privada y sin límites para Mac, Windows y Linux: modelos sin censura, sin cuentas, sin nube y sin filtros. Pensada para portátiles y para ciberseguridad. Gratis y de código abierto.">
+<link rel="canonical" href="https://luckicla.github.io/ZenAI/">
 <meta property="og:type" content="website">
-<meta property="og:title" content="ZenAI · Tu IA. En tu Mac y en Windows. Sin nube.">
-<meta property="og:description" content="IA privada que corre en tu Mac o PC con Windows, sin nube y sin cuentas. App, terminal y modelos entrenables. Gratis.">
+<meta property="og:url" content="https://luckicla.github.io/ZenAI/">
+<meta property="og:site_name" content="ZenAI">
+<meta property="og:title" content="ZenAI · IA sin límites. En tu ordenador. Sin nube.">
+<meta property="og:description" content="IA local sin cuentas, sin cuotas y sin filtros. Modelos sin censura, ciberseguridad y portátiles con RAM justa. Mac, Windows y Linux.">
 <meta property="og:image" content="https://luckicla.github.io/ZenAI/img/og.png">
-<meta name="twitter:card" content="summary_large_image">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
 <meta property="og:locale" content="es_ES">
-<meta name="theme-color" content="#0a0a0d">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ZenAI · IA sin límites. En tu ordenador. Sin nube.">
+<meta name="twitter:description" content="IA local, privada y sin censura para Mac, Windows y Linux.">
+<meta name="twitter:image" content="https://luckicla.github.io/ZenAI/img/og.png">
+<meta name="theme-color" content="#07060d">
+<meta name="color-scheme" content="dark">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/logo.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Plus+Jakarta+Sans:wght@400;500;700;800&family=Space+Mono:wght@400;700&display=swap">
-<link rel="stylesheet" href="css/site.css?v=1">
-<script>document.documentElement.classList.add("js")</script>
-<script src="js/site.js" defer></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap">
+<link rel="stylesheet" href="css/site.css?v=2">
+<script>
+document.documentElement.classList.add('js');
+try{ if (JSON.parse(localStorage.getItem('zenai:mode')) === 'cyber' || /[?&]modo=ciber/.test(location.search)) document.documentElement.dataset.mode = 'cyber'; }catch(e){}
+</script>
+<script src="js/site.js?v=2" defer></script>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"ZenAI","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS, Windows, Linux","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"description":"IA local, privada y sin límites para Mac, Windows y Linux.","url":"https://luckicla.github.io/ZenAI/","license":"https://opensource.org/licenses/MIT"}
+</script>
 </head>
 <body>
-<div class="bgfx" aria-hidden="true"></div>
-<div class="grain" aria-hidden="true"></div>
 
-<header class="nav" id="top">
-  <a class="brand" href="#inicio" aria-label="ZenAI, inicio"><img src="img/logo.svg" alt="" width="36" height="36"><b>Zen<em>AI</em></b></a>
-  <nav aria-label="Secciones">
+<!-- iconos -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14"/></symbol>
+    <symbol id="i-git" viewBox="0 0 24 24"><path d="M9 19c-4 1.2-4-2-6-2.5M15 21v-3.4a3 3 0 00-.8-2.3c2.800-.3 5.800-1.400 5.800-6.200a4.800 4.800 0 00-1.300-3.300 4.500 4.500 0 00-.1-3.300s-1.100-.3-3.500 1.300a12 12 0 00-6.200 0C6.500 2.200 5.400 2.500 5.400 2.500a4.500 4.500 0 00-.1 3.300A4.800 4.800 0 004 9.100c0 4.800 3 5.900 5.800 6.200A3 3 0 009 17.600V21"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9.500L5 20v-4H4z"/><path d="M8 9.500h8M8 12.500h5"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.800 5.200L19 10l-5.200 1.800L12 17l-1.800-5.200L5 10l5.200-1.800z"/><path d="M19 17v4M17 19h4"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11l-8.500 8.500a5 5 0 01-7-7L13 4a3.500 3.500 0 015 5l-8.500 8.500a2 2 0 01-3-3L14 7.500"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 01-12 0zM12 17v5"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.500"/><circle cx="18" cy="6" r="2.500"/><path d="M8.500 18H14a3 3 0 000-6h-4a3 3 0 010-6h5.500"/></symbol>
+    <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 100 18c1.500 0 2-1 1.500-2s0-2 1.500-2h2a3 3 0 003-3c0-6-4-11-8-11z"/><circle cx="8" cy="11" r="1"/><circle cx="12" cy="7.500" r="1"/><circle cx="16" cy="11" r="1"/></symbol>
+    <symbol id="i-lotus" viewBox="0 0 24 24"><path d="M12 20c-3.500-2-5.500-5.500-5-9.500 3 0 5 2 5 4.500 0-2.500 2-4.500 5-4.500.500 4-1.500 7.500-5 9.500z"/><path d="M12 15c-1.500-2-1.500-5 0-8 1.500 3 1.500 6 0 8zM3 12c1 4 4 7 9 8M21 12c-1 4-4 7-9 8"/></symbol>
+    <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3c4 5 6 8 6 11a6 6 0 01-12 0c0-3 2-6 6-11z"/><path d="M9.500 15a2.500 2.500 0 002.500 2.500"/></symbol>
+    <symbol id="i-type" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
+    <symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.500"/><path d="M7 10l3 2-3 2M12 15h5"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.500"/><circle cx="8" cy="16" r="2.500"/></symbol>
+    <symbol id="i-shield-ok" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="10" rx="1.500"/><path d="M3 19h18"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 017.500-2"/></symbol>
+    <symbol id="i-inf" viewBox="0 0 24 24"><path d="M6 8a4 4 0 100 8c4 0 8-8 12-8a4 4 0 110 8c-4 0-8-8-12-8z"/></symbol>
+    <symbol id="i-userx" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7M17 9l5 5M22 9l-5 5"/></symbol>
+    <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M3 3l18 18M10.600 6.200A9.500 9.500 0 0122 12a15 15 0 01-3.200 4M6.300 7.600A15 15 0 002 12s3.500 7 10 7a9 9 0 003.600-.8M9.900 9.900a3 3 0 004.200 4.200"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol>
+    <symbol id="i-cloudoff" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 000-8 6 6 0 00-11.500 1.500A3.500 3.500 0 007 18z"/><path d="M3 3l18 18"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2zM4 19a2 2 0 012-2h13"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="M16 16l5 5"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/></symbol>
+    <symbol id="i-brain" viewBox="0 0 24 24"><path d="M9 4a3 3 0 00-3 3 3 3 0 00-2 2.800A3 3 0 005 14a3 3 0 004 4 3 3 0 006 0 3 3 0 004-4 3 3 0 001-4.200A3 3 0 0018 7a3 3 0 00-3-3 3 3 0 00-3 1.500A3 3 0 009 4z"/><path d="M12 5.500v13"/></symbol>
+    <symbol id="i-dl-bg" viewBox="0 0 24 24"><path d="M12 3v10m0 0l-3.500-3.500M12 13l3.500-3.500"/><path d="M5 15v3a2 2 0 002 2h10a2 2 0 002-2v-3"/></symbol>
+  </defs>
+</svg>
+
+<div class="bg" aria-hidden="true"></div>
+<a class="skip" href="#que-es">Saltar al contenido</a>
+
+<!-- ============ NAV ============ -->
+<header class="nav glass" id="top">
+  <a class="brand" href="#inicio" aria-label="ZenAI, inicio"><img src="favicon.svg" alt="" width="32" height="32"><b>Zen<em>AI</em></b></a>
+  <nav class="links" aria-label="Secciones">
     <a href="#que-es">Qué es</a>
-    <a href="#app">App</a>
+    <a href="#sin-limites">Sin límites</a>
+    <a href="#modelos">Modelos</a>
+    <a href="#ciberseguridad">Ciberseguridad</a>
+    <a href="#skills">Skills</a>
     <a href="#terminal">Terminal</a>
-    <a href="#entrenar">Entrenar</a>
-    <a href="#temas">Temas</a>
     <a href="#faq">FAQ</a>
   </nav>
-  <a class="btn sm mint" href="#descargar">Descargar</a>
-  <button class="burger" type="button" aria-label="Menú" aria-expanded="false" aria-controls="menu"><span></span><span></span><span></span></button>
+  <div class="nav-r">
+    <button class="mode" id="mode" type="button" role="switch" aria-checked="false" aria-label="Estilo Ciberseguridad">
+      <svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>
+      <span class="mode-t">Ciber</span>
+      <span class="mode-k" aria-hidden="true"><i></i></span>
+    </button>
+    <a class="btn sm glass-mint" href="#descargar"><span>Descargar</span></a>
+    <button class="burger" type="button" aria-label="Menú" aria-expanded="false" aria-controls="menu"><span></span><span></span><span></span></button>
+  </div>
 </header>
-<div class="menu" id="menu" hidden>
-  <a href="#que-es">Qué es</a><a href="#app">La app</a><a href="#terminal">Terminal</a><a href="#entrenar">Entrenar</a><a href="#temas">Temas</a><a href="#descargar">Descargar</a><a href="#faq">Preguntas</a>
+<div class="menu glass" id="menu" hidden>
+  <a href="#que-es">Qué es</a><a href="#sin-limites">Sin límites</a><a href="#local">Por qué local</a><a href="#capturas">Capturas</a><a href="#modelos">Modelos</a><a href="#ciberseguridad">Ciberseguridad</a><a href="#skills">Skills y plugins</a><a href="#funciones">Funciones</a><a href="#memoria">Memoria</a><a href="#terminal">Terminal</a><a href="#entrenar">Entrenar</a><a href="#descargar">Descargar</a><a href="#faq">Preguntas</a>
 </div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<!-- ============ PORTADA ============ -->
+<!-- ============ HERO ============ -->
 <section class="hero" id="inicio">
-  <div class="hero-tx">
-    <p class="kicker"><span class="dot"></span> Local · privada · gratis</p>
-    <h1 class="title" aria-label="ZenAI">
-      <span class="ransom" aria-hidden="true"><i>Z</i><i>E</i><i>N</i></span><span class="aisq" aria-hidden="true">AI</span>
-    </h1>
-    <p class="slogan">Tu IA. En tu ordenador. <span class="hl">Sin nube.</span></p>
-    <p class="lead">Un asistente que corre <b>dentro de tu ordenador</b>, sin cuentas, sin suscripciones y sin que nada salga de casa. Pensado también para <b>Macs Intel viejos</b>, con un modo Ahorro que cuida la batería.</p>
-    <div class="hero-dl">
-      <a class="btn big mint" href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" data-download><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg><span data-download-label>Descargar ZenAI</span></a>
-      <a class="btn big ghost" href="https://github.com/luckicla/ZenAI" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-git"/></svg><span>Ver en GitHub</span></a>
-    </div>
-    <p class="mono-note pix">Mac (macOS 11+) y Windows 10/11 · MIT</p>
-  </div>
-
-  <div class="stage">
-    <div class="win glassy" id="demo-chat">
-      <div class="win-bar"><span class="lights" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="g"></i></span><span class="win-title">ZenAI · llama3.2:3b</span><span class="badge pix">Ahorro</span></div>
-      <div class="mock-app t-zen">
-        <aside class="mock-side" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></aside>
-        <div class="mock-main">
-          <div class="mock-msgs" aria-live="polite"></div>
-          <div class="mock-input" aria-hidden="true"><span>Escribe aquí…</span><i></i></div>
-        </div>
+  <div class="flies" id="flies" aria-hidden="true"></div>
+  <div class="wrap hero-in">
+    <div class="hero-tx">
+      <p class="eyebrow" data-cy="root@zenai:~# modo ciberseguridad"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>App nativa · Mac · Windows · Linux</span></p>
+      <h1 class="h1">
+        <span class="h1a">IA sin límites.</span>
+        <span class="h1b">En tu ordenador. <em>Sin nube.</em></span>
+      </h1>
+      <p class="lead">ZenAI corre modelos de IA <b>dentro de tu equipo</b>. Prioriza los <b>modelos sin censura</b>, no pide cuenta, no usa la nube y no pone filtros. También sirve para <b>ciberseguridad</b>. Y está pensada para <b>portátiles</b> con la RAM justa, incluso un MacBook Pro de 2017.</p>
+      <div class="hero-dl">
+        <a class="btn big glass-mint" href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" data-download><svg class="i" aria-hidden="true"><use href="#i-down"/></svg><span data-download-label>Descargar ZenAI</span></a>
+        <a class="btn big glass" href="#modelos"><span>Ver los modelos</span></a>
       </div>
+      <p class="altdl"><a href="#descargar" data-download-alt hidden>Otra versión</a></p>
+      <ul class="chips" aria-label="Resumen">
+        <li><svg class="i" aria-hidden="true"><use href="#i-cloudoff"/></svg>Sin nube</li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-userx"/></svg>Sin cuentas</li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-unlock"/></svg>Sin filtros</li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-git"/></svg>Código abierto · MIT</li>
+      </ul>
+      <p class="fine">Versión <b class="dl-version">…</b> · actualizaciones verificadas con sha256</p>
     </div>
-    <span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span>
-    <span class="sticker pix" aria-hidden="true">0 nube</span>
-    <span class="stamp" aria-hidden="true">Hecho por<br>luckicla</span>
+
+    <div class="hero-art" aria-hidden="false">
+      <div class="lotus-glow" aria-hidden="true"></div>
+      <svg class="lotus" viewBox="0 0 400 400" role="img" aria-label="Flor de loto violeta y menta que respira y brilla">
+        <defs>
+          <linearGradient id="gA" x1="0" y1="1" x2="0" y2="0"><stop offset="0" class="s a1"/><stop offset="1" class="s a2"/></linearGradient>
+          <linearGradient id="gB" x1="0" y1="1" x2="0" y2="0"><stop offset="0" class="s b1"/><stop offset="1" class="s b2"/></linearGradient>
+          <linearGradient id="gC" x1="0" y1="1" x2="0" y2="0"><stop offset="0" class="s c1"/><stop offset="1" class="s c2"/></linearGradient>
+          <linearGradient id="gD" x1="0" y1="1" x2="0" y2="0"><stop offset="0" class="s d1"/><stop offset="1" class="s d2"/></linearGradient>
+          <radialGradient id="gW" cx="50%" cy="50%" r="50%"><stop offset="0" class="s w1"/><stop offset="1" stop-color="transparent" stop-opacity="0"/></radialGradient>
+          <g id="pt"><path d="M0 0C-42 -40 -40 -115 0 -165C40 -115 42 -40 0 0Z"/><path class="vn" d="M0 -10C-3 -60 -2 -110 0 -140" fill="none"/></g>
+        </defs>
+        <ellipse cx="200" cy="322" rx="150" ry="20" fill="url(#gW)" class="water"/>
+        <g class="rip" fill="none">
+          <ellipse class="r r1" cx="200" cy="322" rx="90" ry="12"/>
+          <ellipse class="r r2" cx="200" cy="322" rx="90" ry="12"/>
+          <ellipse class="r r3" cx="200" cy="322" rx="90" ry="12"/>
+        </g>
+        <g transform="translate(200 314)">
+          <g class="ly ly1" fill="url(#gA)">
+            <use href="#pt" transform="rotate(-80) scale(.98)"/><use href="#pt" transform="rotate(80) scale(.98)"/>
+            <use href="#pt" transform="rotate(-57) scale(1)"/><use href="#pt" transform="rotate(57) scale(1)"/>
+            <use href="#pt" transform="rotate(-34) scale(1.02)"/><use href="#pt" transform="rotate(34) scale(1.02)"/>
+          </g>
+          <g class="ly ly2" fill="url(#gB)">
+            <use href="#pt" transform="rotate(-44) scale(.9)"/><use href="#pt" transform="rotate(44) scale(.9)"/>
+            <use href="#pt" transform="rotate(-22) scale(.94)"/><use href="#pt" transform="rotate(22) scale(.94)"/>
+            <use href="#pt" transform="scale(1.04)"/>
+          </g>
+          <g class="ly ly3" fill="url(#gC)">
+            <use href="#pt" transform="rotate(-27) scale(.7)"/><use href="#pt" transform="rotate(27) scale(.7)"/>
+            <use href="#pt" transform="rotate(-9) scale(.76)"/><use href="#pt" transform="rotate(9) scale(.76)"/>
+          </g>
+          <g class="ly ly4" fill="url(#gD)">
+            <use href="#pt" transform="rotate(-14) scale(.5)"/><use href="#pt" transform="rotate(14) scale(.5)"/>
+            <use href="#pt" transform="scale(.58)"/>
+          </g>
+        </g>
+        <path class="star" d="M200 70l5 15 15 5-15 5-5 15-5-15-15-5 15-5z"/>
+      </svg>
+      <span class="orb o1 glass" aria-hidden="true"><svg class="i"><use href="#i-lock"/></svg>100 % local</span>
+      <span class="orb o2 glass" aria-hidden="true"><svg class="i"><use href="#i-unlock"/></svg>Sin censura</span>
+      <span class="orb o3 glass" aria-hidden="true"><svg class="i"><use href="#i-laptop"/></svg>Hecha para portátiles</span>
+    </div>
   </div>
+  <a class="scroll" href="#que-es" aria-label="Bajar"><span></span></a>
 </section>
 
-<!-- cinta -->
-<div class="ticker" aria-hidden="true">
-  <div class="ticker-in">
-    <span>Privada</span><span>Sin nube</span><span>Gratis</span><span>Funciona en Macs viejos</span><span>Terminal</span><span>Entrena tus modelos</span><span>Modo Ahorro</span><span>Código abierto</span>
-    <span>Privada</span><span>Sin nube</span><span>Gratis</span><span>Funciona en Macs viejos</span><span>Terminal</span><span>Entrena tus modelos</span><span>Modo Ahorro</span><span>Código abierto</span>
-  </div>
+<!-- cinta (guiño Mix²) -->
+<div class="tape-wrap" aria-hidden="true">
+  <div class="tape"><div class="tape-in">
+    <span>0 nube</span><span>0 cuentas</span><span>0 cuotas</span><span>0 filtros</span><span>0 espías</span><span>100 % tuya</span>
+    <span>0 nube</span><span>0 cuentas</span><span>0 cuotas</span><span>0 filtros</span><span>0 espías</span><span>100 % tuya</span>
+    <span>0 nube</span><span>0 cuentas</span><span>0 cuotas</span><span>0 filtros</span><span>0 espías</span><span>100 % tuya</span>
+  </div></div>
 </div>
 
 <main>
 
 <!-- ============ QUÉ ES ============ -->
-<section id="que-es" class="sec">
-  <h2 class="label reveal">Qué es ZenAI</h2>
-  <p class="intro reveal">ZenAI pone una inteligencia artificial en tu Mac o tu PC con Windows usando <b>Ollama</b> como motor. Tú escribes, el modelo responde en tu propio procesador. No hay servidor de por medio.</p>
-  <div class="feat feat4">
-    <article class="fc reveal"><span class="ic pix">01</span><h3>Privada de verdad</h3><p>Tus chats no salen de tu equipo. No hay cuenta, ni registro, ni datos que alguien guarde por ti.</p></article>
-    <article class="fc reveal"><span class="ic pix">02</span><h3>Para Macs viejos</h3><p>Pensada para equipos como un MacBook Pro de 2017 con Intel. Empieza con un modelo pequeño (llama3.2:3b) que se mueve con soltura.</p></article>
-    <article class="fc reveal"><span class="ic pix">03</span><h3>Tres piezas</h3><p>App de escritorio con chat, comando <code>zenai</code> para la terminal, y herramientas para personalizar o entrenar tus modelos.</p></article>
-    <article class="fc reveal"><span class="ic pix">04</span><h3>Gasta poco</h3><p>El modo Ahorro, activado por defecto, usa menos hilos y menos contexto y descarga el modelo cuando no lo usas.</p></article>
-  </div>
-</section>
-
-<div class="hazard" aria-hidden="true"></div>
-
-<!-- ============ APP ============ -->
-<section id="app" class="sec">
-  <h2 class="label reveal">La app</h2>
-  <p class="intro reveal">Un chat limpio que se parece a tu escritorio y no a una web. Eliges modelo, conversas y cambias el aspecto a tu gusto.</p>
-  <div class="feat">
-    <article class="fc reveal"><span class="ic">▤</span><h3>Chat con streaming</h3><p>La respuesta aparece mientras se escribe. Historial de chats guardado solo en tu equipo.</p></article>
-    <article class="fc reveal"><span class="ic">⇩</span><h3>Modelos a un clic</h3><p>Descarga y borra modelos desde la app: Llama, Qwen, Dolphin, coder… Los instalados se ven al momento.</p></article>
-    <article class="fc reveal"><span class="ic">⚡</span><h3>Modo Ahorro</h3><p>Activado de serie: 2 hilos, contexto de 2048 y solo los últimos 10 mensajes. Lo apagas cuando quieras más potencia.</p></article>
-    <article class="fc reveal"><span class="ic">✎</span><h3>Tu personalidad</h3><p>Instrucciones de sistema y temperatura a tu gusto, compartidas con la terminal.</p></article>
-    <article class="fc reveal"><span class="ic">◐</span><h3>Cinco temas</h3><p>Zen, Sakura, Bosque, Noche y Papel, con transparencia y desenfoque ajustables.</p></article>
-    <article class="fc reveal"><span class="ic">⌂</span><h3>Aviso de versión nueva</h3><p>Te avisa cuando hay actualización. No se instala sola: decides tú.</p></article>
-  </div>
-</section>
-
-<div class="hazard rev" aria-hidden="true"></div>
-
-<!-- ============ TERMINAL ============ -->
-<section id="terminal" class="sec">
-  <h2 class="label reveal">Terminal</h2>
-  <p class="intro reveal">Si prefieres el teclado, el comando <code>zenai</code> hace lo mismo que la app y comparte su configuración (<code>~/.zenai/config.json</code>).</p>
-  <div class="term-grid">
-    <div class="term reveal" id="demo-term">
-      <div class="win-bar"><span class="lights" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="g"></i></span><span class="win-title">zenai — zsh</span></div>
-      <div class="term-body" aria-live="polite"></div>
+<section class="sec" id="que-es">
+  <div class="wrap">
+    <div class="split">
+      <div class="reveal">
+        <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Qué es</span></p>
+        <h2 class="h2">Una IA que es tuya. <span class="grad">De verdad.</span></h2>
+        <p class="p">ZenAI es una <b>app nativa</b> que ejecuta modelos de IA en tu propio ordenador. Escribes, el modelo responde con tu procesador y tu memoria. No hay servidor en medio, ni cuenta, ni nadie al otro lado.</p>
+        <p class="p">Trae el chat, un <b>comando de terminal</b> (<code>zenai</code>), un catálogo con <b>119 modelos</b> (52 sin censura), <b>skills</b> y <b>plugins</b>, y herramientas para <b>personalizar y entrenar</b> tus propios modelos. Los modelos sin censura van primero.</p>
+        <ul class="ticks">
+          <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Para Mac, Windows y Linux</li>
+          <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Pensada para portátiles y equipos viejos</li>
+          <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Se actualiza sola, con cada archivo verificado</li>
+        </ul>
+      </div>
+      <figure class="shot reveal">
+        <span class="tp t1" aria-hidden="true"></span>
+        <img src="img/capturas/inicio.webp" width="1180" height="760" alt="Pantalla de inicio de ZenAI con sugerencias, skills y el medidor de contexto" loading="lazy" decoding="async">
+        <span class="tp t2" aria-hidden="true"></span>
+      </figure>
     </div>
-    <div class="tablewrap reveal">
-      <table class="cmd">
-        <caption class="sr">Comandos de zenai</caption>
-        <thead><tr><th scope="col">Comando</th><th scope="col">Qué hace</th><th scope="col"><span class="sr">Copiar</span></th></tr></thead>
+  </div>
+</section>
+
+<!-- ============ SIN LÍMITES ============ -->
+<section class="sec alt" id="sin-limites">
+  <div class="wrap">
+    <header class="sec-h reveal">
+      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>El mensaje</span></p>
+      <h2 class="h2">«Sin límites» significa <span class="grad">cuatro cosas</span></h2>
+      <p class="p c">Sin letra pequeña. Esto es lo que quitamos y lo que no.</p>
+    </header>
+    <div class="grid g4">
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-unlock"/></svg></span><h3>Sin censura</h3><p>Priorizamos modelos a los que se les quitó el rechazo. Responden a casi todo, sin sermones ni «no puedo ayudarte con eso».</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-inf"/></svg></span><h3>Sin cuotas</h3><p>Ni suscripción, ni límite de mensajes, ni «vuelve en 3 horas». Usas el modelo tanto como aguante tu equipo.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-userx"/></svg></span><h3>Sin cuentas</h3><p>No te registras, no inicias sesión, no das correo. Descargas, abres y escribes.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-eyeoff"/></svg></span><h3>Sin que nadie lea tus chats</h3><p>Tus conversaciones se guardan en tu equipo. No hay nube a la que se envíen ni nadie que las revise.</p></article>
+    </div>
+    <aside class="resp reveal" aria-labelledby="resp-t">
+      <svg class="i big" aria-hidden="true"><use href="#i-warn"/></svg>
+      <div>
+        <h3 id="resp-t">Sin límites no es sin responsabilidad</h3>
+        <p>Un modelo sin censura contesta incluso a cosas que no deberías hacer. ZenAI no te vigila ni te frena: lo que preguntas y lo que haces con la respuesta es cosa tuya, y la ley sigue aplicando. Además, los modelos locales se equivocan e inventan datos. Comprueba lo importante.</p>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ============ POR QUÉ LOCAL ============ -->
+<section class="sec" id="local">
+  <div class="wrap">
+    <header class="sec-h reveal">
+      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Por qué local</span></p>
+      <h2 class="h2">Tu IA, <span class="grad">en tu casa</span></h2>
+      <p class="p c">Un modelo local no depende de nadie: ni de su servidor, ni de sus normas, ni de su factura.</p>
+    </header>
+
+    <div class="grid g3 reveal">
+      <article class="card"><h3>Tus datos no salen</h3><p>Contraseñas, facturas, código, ideas a medias. Lo que escribes se queda en tu máquina, también si no tienes internet.</p></article>
+      <article class="card"><h3>Tú pones las reglas</h3><p>Eliges modelo, instrucciones, skills y plugins. Nadie cambia el comportamiento de tu IA de un día para otro.</p></article>
+      <article class="card"><h3>Coste marginal cero</h3><p>Pagas la electricidad que ya pagas. Preguntar mil veces cuesta lo mismo que preguntar una.</p></article>
+    </div>
+
+    <div class="cmp-wrap reveal">
+      <table class="cmp">
+        <caption>ZenAI frente a las IAs en la nube</caption>
+        <thead><tr><th scope="col"><span class="sr">Aspecto</span></th><th scope="col" class="us">ZenAI (local)</th><th scope="col">IAs en la nube</th></tr></thead>
         <tbody>
-          <tr><td><code>zenai</code></td><td>Chat interactivo con streaming</td><td><button class="copy" type="button" data-copy="zenai" aria-label="Copiar: zenai">copiar</button></td></tr>
-          <tr><td><code>zenai "pregunta"</code></td><td>Respuesta rápida</td><td><button class="copy" type="button" data-copy="zenai &quot;pregunta&quot;" aria-label="Copiar: zenai pregunta">copiar</button></td></tr>
-          <tr><td><code>zenai -m qwen2.5:7b</code></td><td>Elegir modelo</td><td><button class="copy" type="button" data-copy="zenai -m qwen2.5:7b" aria-label="Copiar: zenai -m qwen2.5:7b">copiar</button></td></tr>
-          <tr><td><code>zenai modelos</code></td><td>Listar los instalados</td><td><button class="copy" type="button" data-copy="zenai modelos" aria-label="Copiar: zenai modelos">copiar</button></td></tr>
-          <tr><td><code>zenai bajar &lt;modelo&gt;</code></td><td>Descargar un modelo</td><td><button class="copy" type="button" data-copy="zenai bajar qwen2.5:3b" aria-label="Copiar: zenai bajar qwen2.5:3b">copiar</button></td></tr>
-          <tr><td><code>zenai borrar &lt;modelo&gt;</code></td><td>Borrar un modelo</td><td><button class="copy" type="button" data-copy="zenai borrar qwen2.5:3b" aria-label="Copiar: zenai borrar qwen2.5:3b">copiar</button></td></tr>
-          <tr><td><code>zenai entrenar</code></td><td>Asistente para crear un modelo zen-…</td><td><button class="copy" type="button" data-copy="zenai entrenar" aria-label="Copiar: zenai entrenar">copiar</button></td></tr>
-          <tr><td><code>zenai entrenar --datos ejemplos.jsonl --base llama3.2:3b --nombre zen-tienda</code></td><td>Crear modelo desde tus ejemplos</td><td><button class="copy" type="button" data-copy="zenai entrenar --datos ejemplos.jsonl --base llama3.2:3b --nombre zen-tienda" aria-label="Copiar comando entrenar con datos">copiar</button></td></tr>
-          <tr><td><code>zenai lora adaptador.gguf --base llama3.2:3b --nombre zen-lora</code></td><td>Importar un LoRA</td><td><button class="copy" type="button" data-copy="zenai lora adaptador.gguf --base llama3.2:3b --nombre zen-lora" aria-label="Copiar comando lora">copiar</button></td></tr>
-          <tr><td><code>zenai ahorro on|off</code></td><td>Modo ahorro</td><td><button class="copy" type="button" data-copy="zenai ahorro on" aria-label="Copiar: zenai ahorro on">copiar</button></td></tr>
-          <tr><td><code>zenai --host http://IP:11434</code></td><td>Conectar con otro equipo</td><td><button class="copy" type="button" data-copy="zenai --host http://IP:11434" aria-label="Copiar: zenai --host">copiar</button></td></tr>
-          <tr><td><code>zenai encender</code> · <code>zenai apagar</code></td><td>Encender o apagar el motor</td><td><button class="copy" type="button" data-copy="zenai encender" aria-label="Copiar: zenai encender">copiar</button></td></tr>
+          <tr><th scope="row">Privacidad</th><td class="us"><span class="y"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><b>Alta.</b></span> Los chats se quedan en tu equipo.</td><td><span class="n"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg><b>Depende.</b></span> Tus mensajes viajan a servidores de un tercero y se rigen por sus políticas.</td></tr>
+          <tr><th scope="row">Coste</th><td class="us"><span class="y"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><b>Gratis.</b></span> Sin cuotas ni suscripción.</td><td><span class="n"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg><b>Variable.</b></span> Plan gratuito limitado; el uso intenso suele ser de pago.</td></tr>
+          <tr><th scope="row">Censura</th><td class="us"><span class="y"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><b>La eliges tú.</b></span> Modelos sin censura primero.</td><td><span class="n"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg><b>La fija el proveedor.</b></span> Filtros y rechazos que no controlas.</td></tr>
+          <tr><th scope="row">Sin internet</th><td class="us"><span class="y"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><b>Sí.</b></span> Con el modelo descargado, funciona offline.</td><td><span class="n"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg><b>No.</b></span> Necesitan conexión siempre.</td></tr>
+          <tr><th scope="row">Potencia</th><td class="us"><span class="n"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg><b>Limitada por tu equipo.</b></span> Modelos más pequeños.</td><td><span class="y"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><b>Mayor.</b></span> Modelos enormes, mejores en tareas muy difíciles.</td></tr>
         </tbody>
       </table>
-      <p class="fine pad">Dentro del chat: <code>/modelo</code> <code>/nuevo</code> <code>/ahorro</code> <code>/sistema</code> <code>/salir</code></p>
+      <p class="fine c">La última fila va en serio: un modelo de 3B en un portátil no iguala a uno gigante en un centro de datos. Para el día a día, escribir, programar o estudiar, rinde de sobra.</p>
+    </div>
+
+    <header class="sec-h reveal sub">
+      <h3 class="h3">¿Para quién es?</h3>
+    </header>
+    <div class="grid g5">
+      <article class="card sm reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg></span><h3>Portátiles</h3><p>RAM justa, batería y equipos viejos. Modo Ahorro incluido.</p></article>
+      <article class="card sm reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></span><h3>Curiosos</h3><p>Prueba modelos, compara respuestas y mira cómo piensan.</p></article>
+      <article class="card sm reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></span><h3>Ciberseguridad</h3><p>12 skills de seguridad, modelos sin filtros y un estilo propio.</p></article>
+      <article class="card sm reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-book"/></svg></span><h3>Estudiantes</h3><p>Resumir, practicar y entender. Sin cuota y sin que te corten a mitad.</p></article>
+      <article class="card sm reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-code"/></svg></span><h3>Programadores</h3><p>Código privado que no sale de tu máquina, y terminal para automatizar.</p></article>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CAPTURAS ============ -->
+<section class="sec alt" id="capturas">
+  <div class="wrap">
+    <header class="sec-h reveal">
+      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>La app</span></p>
+      <h2 class="h2">Así se ve <span class="grad">por dentro</span></h2>
+      <p class="p c">Capturas reales de la app, sin retocar.</p>
+    </header>
+    <div class="car reveal" id="car" role="region" aria-roledescription="carrusel" aria-label="Capturas de ZenAI">
+      <div class="car-track" id="car-track" tabindex="0">
+        <figure class="slide" id="s1"><img src="img/capturas/internet.webp" width="1180" height="760" alt="Chat con búsqueda en internet y fuentes citadas" loading="lazy" decoding="async"><figcaption><b>Internet con fuentes.</b> Busca, lee páginas y cita de dónde sale cada dato.</figcaption></figure>
+        <figure class="slide" id="s2"><img src="img/capturas/pensando.webp" width="1180" height="760" alt="Respuesta con el pensamiento del modelo desplegado aparte" loading="lazy" decoding="async"><figcaption><b>Pensamiento aparte.</b> El razonamiento del modelo va en un bloque que abres o cierras.</figcaption></figure>
+        <figure class="slide" id="s3"><img src="img/capturas/adjuntos.webp" width="1180" height="760" alt="Mensaje con fotos, un vídeo y un PDF adjuntos" loading="lazy" decoding="async"><figcaption><b>Adjuntos.</b> Fotos, vídeos y PDF; con un modelo de visión, los entiende.</figcaption></figure>
+        <figure class="slide" id="s4"><img src="img/capturas/skills.webp" width="1180" height="760" alt="Tienda de skills con filtros por categoría" loading="lazy" decoding="async"><figcaption><b>Skills.</b> 37 especialistas listos para activar, 12 de ciberseguridad.</figcaption></figure>
+        <figure class="slide" id="s5"><img src="img/capturas/plugins.webp" width="1180" height="760" alt="Tienda de plugins con permisos visibles" loading="lazy" decoding="async"><figcaption><b>Plugins.</b> Herramientas que el modelo puede usar, con permisos a la vista.</figcaption></figure>
+        <figure class="slide" id="s6"><img src="img/capturas/contexto.webp" width="1180" height="760" alt="Medidor de contexto con tokens y porcentaje" loading="lazy" decoding="async"><figcaption><b>Memoria inteligente.</b> Medidor de tokens y porcentaje, con opción de compactar.</figcaption></figure>
+        <figure class="slide" id="s7"><img src="img/capturas/apariencia.webp" width="1180" height="760" alt="Ajustes de apariencia: estilos, logos y color" loading="lazy" decoding="async"><figcaption><b>Tu aspecto.</b> Estilos, seis logos, color propio y cristal líquido.</figcaption></figure>
+        <figure class="slide" id="s8"><img src="img/capturas/descargas.webp" width="1180" height="760" alt="Descarga de modelos en segundo plano en la barra lateral" loading="lazy" decoding="async"><figcaption><b>Descargas en segundo plano.</b> Sigues chateando mientras baja el siguiente modelo.</figcaption></figure>
+        <figure class="slide" id="s9"><img src="img/capturas/windows.webp" width="1180" height="760" alt="ZenAI en Windows con controles de ventana nativos" loading="lazy" decoding="async"><figcaption><b>Nativa en Windows.</b> Y en Mac y Linux, con su propia ventana.</figcaption></figure>
+      </div>
+      <div class="car-ctl">
+        <button class="cbtn glass" type="button" id="car-prev" aria-label="Captura anterior"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg></button>
+        <div class="dots" id="car-dots" role="group" aria-label="Elegir captura"></div>
+        <button class="cbtn glass" type="button" id="car-next" aria-label="Captura siguiente"><svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button>
+      </div>
+    </div>
+
+    <header class="sec-h reveal sub">
+      <h3 class="h3">Tres estilos, un clic</h3>
+      <p class="p c">Normal, Pixel art y Ciberseguridad. Cambias todo el aspecto desde Ajustes, y esta web también se lo sabe.</p>
+    </header>
+    <div class="grid g3 styles">
+      <figure class="shot sm reveal"><img src="img/capturas/claro.webp" width="1180" height="760" alt="Estilo Normal en modo claro" loading="lazy" decoding="async"><figcaption><b>Normal.</b> Limpio, con cristal líquido.</figcaption></figure>
+      <figure class="shot sm reveal"><img src="img/capturas/pixel.webp" width="1180" height="760" alt="Estilo Pixel art con títulos pixelados" loading="lazy" decoding="async"><figcaption><b>Pixel art.</b> Esquinas rectas y títulos con aire retro.</figcaption></figure>
+      <figure class="shot sm reveal"><img src="img/capturas/cyber-vacio.webp" width="1180" height="760" alt="Estilo Ciberseguridad en verde fósforo" loading="lazy" decoding="async"><figcaption><b>Ciberseguridad.</b> Verde fósforo sobre negro, modo terminal.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<!-- ============ MODELOS ============ -->
+<section class="sec" id="modelos">
+  <div class="wrap">
+    <header class="sec-h reveal">
+      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Catálogo</span></p>
+      <h2 class="h2">Modelos <span class="grad">sin censura</span>, primero</h2>
+      <p class="p c">El catálogo que usa la app, con el filtro «sin censura» activado de serie. Dime cuánta RAM tienes y te digo qué te cabe.</p>
+    </header>
+
+    <div class="mx-ctl glass-card reveal">
+      <div class="f f-ram">
+        <label for="ram">Tu RAM <output id="ram-out" for="ram">16 GB</output></label>
+        <input type="range" id="ram" min="4" max="64" step="2" value="16" aria-describedby="ram-help">
+        <div class="presets" role="group" aria-label="RAM habitual">
+          <button type="button" data-ram="4">4</button><button type="button" data-ram="8">8</button><button type="button" data-ram="16">16</button><button type="button" data-ram="32">32</button><button type="button" data-ram="64">64</button>
+        </div>
+      </div>
+      <div class="f">
+        <label for="f-q">Buscar</label>
+        <input type="search" id="f-q" placeholder="llama, qwen, dolphin…" autocomplete="off">
+      </div>
+      <div class="f">
+        <label for="f-t">Tipo</label>
+        <select id="f-t"><option value="">Todos</option></select>
+      </div>
+      <div class="f f-sw">
+        <label class="sw"><input type="checkbox" id="f-unc" checked><span class="sw-ui" aria-hidden="true"></span><span>Solo sin censura</span></label>
+        <label class="sw"><input type="checkbox" id="f-fit"><span class="sw-ui" aria-hidden="true"></span><span>Ocultar los que no caben</span></label>
+      </div>
+    </div>
+    <p class="legend" id="ram-help"><span class="st st-cabe">Cabe</span> corre con holgura · <span class="st st-justo">Justo</span> funciona, cierra otras apps · <span class="st st-lento">Lento</span> usará disco; muy lento o no arranca</p>
+
+    <p class="sum" id="mx-sum" aria-live="polite">Cargando el catálogo…</p>
+    <div class="mx-grid" id="mx-grid"></div>
+    <p class="center"><button class="btn glass" type="button" id="mx-more" hidden><span>Ver más modelos</span></button></p>
+    <p class="fine c">«Sin censura» aquí significa que al modelo se le quitó el rechazo (abliterated, o entrenado sin él). Responde a casi todo; úsalo con cabeza. La RAM es una estimación: depende del contexto y de lo que tengas abierto.</p>
+  </div>
+</section>
+
+<!-- ============ CIBERSEGURIDAD ============ -->
+<section class="sec alt cyber-sec" id="ciberseguridad">
+  <div class="wrap">
+    <div class="split rev">
+      <div class="reveal">
+        <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span>Ciberseguridad</span></p>
+        <h2 class="h2">Una IA que no te pone <span class="grad">un cartel de «no»</span></h2>
+        <p class="p">Preguntar por un CVE, leer un log sospechoso o montar un laboratorio de CTF no debería chocar con un filtro pensado para otra cosa. ZenAI trae <b>12 skills de seguridad</b>, modelos sin filtros y un estilo Ciberseguridad con aspecto de terminal.</p>
+        <button class="btn glass-mint" type="button" id="mode-demo"><svg class="i" aria-hidden="true"><use href="#i-term"/></svg><span id="mode-demo-t">Probar el estilo en esta web</span></button>
+      </div>
+      <figure class="shot reveal">
+        <span class="tp t1" aria-hidden="true"></span>
+        <img src="img/capturas/cyber-skills.webp" width="1180" height="760" alt="Tienda de skills filtrada por ciberseguridad, en estilo Ciberseguridad" loading="lazy" decoding="async">
+        <span class="tp t2" aria-hidden="true"></span>
+      </figure>
+    </div>
+
+    <h3 class="h3 reveal">Las 12 skills de seguridad</h3>
+    <div class="grid g4 cy-grid" id="cy-grid" aria-live="polite"></div>
+
+    <aside class="resp reveal" aria-labelledby="uso-t">
+      <svg class="i big" aria-hidden="true"><use href="#i-shield-ok"/></svg>
+      <div>
+        <h3 id="uso-t">Uso responsable</h3>
+        <p>Usa estas herramientas solo en sistemas tuyos o con autorización por escrito. Probar la seguridad de algo que no es tuyo, sin permiso, es delito en casi todas partes. La IA no cambia eso y ZenAI no lo comprueba por ti. Aprende, practica en laboratorios y protege.</p>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ============ SKILLS Y PLUGINS ============ -->
+<section class="sec" id="skills">
+  <div class="wrap">
+    <header class="sec-h reveal">
+      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Tienda</span></p>
+      <h2 class="h2">Skills y plugins, <span class="grad">tuyos o de la comunidad</span></h2>
+      <p class="p c">Una <b>skill</b> es solo datos: instrucciones y ejemplos para que el modelo sea un especialista. Un <b>plugin</b> da herramientas al modelo, con permisos que ves antes de instalar. Esto sale del mismo catálogo que usa la app.</p>
+    </header>
+
+    <div class="tabs reveal" role="tablist" aria-label="Skills o plugins" id="st-tabs">
+      <button role="tab" id="tab-sk" aria-controls="pan-sk" aria-selected="true" type="button">Skills <span class="cnt" id="cnt-sk"></span></button>
+      <button role="tab" id="tab-pl" aria-controls="pan-pl" aria-selected="false" tabindex="-1" type="button">Plugins <span class="cnt" id="cnt-pl"></span></button>
+    </div>
+
+    <div id="pan-sk" role="tabpanel" aria-labelledby="tab-sk">
+      <div class="catchips" id="sk-cats" role="group" aria-label="Filtrar por categoría"></div>
+      <div class="grid g3 sk-grid" id="sk-grid" aria-live="polite"></div>
+    </div>
+    <div id="pan-pl" role="tabpanel" aria-labelledby="tab-pl" hidden>
+      <div class="grid g3 sk-grid" id="pl-grid"></div>
+    </div>
+
+    <div class="contrib reveal">
+      <div>
+        <h3>¿Tienes una idea? Súbela.</h3>
+        <p>Las skills son un <code>.json</code> y los plugins una carpeta pequeña. Abre una Pull Request y entra en la tienda.</p>
+      </div>
+      <div class="cbtns">
+        <a class="btn glass" href="https://github.com/luckicla/ZenAI/blob/main/skills/CONTRIBUIR.md" rel="noopener"><span>Crear una skill</span><svg class="i" aria-hidden="true"><use href="#i-ext"/></svg></a>
+        <a class="btn glass" href="https://github.com/luckicla/ZenAI/blob/main/plugins/CONTRIBUIR.md" rel="noopener"><span>Crear un plugin</span><svg class="i" aria-hidden="true"><use href="#i-ext"/></svg></a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FUNCIONES ============ -->
+<section class="sec alt" id="funciones">
+  <div class="wrap">
+    <header class="sec-h reveal">
+      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Funciones</span></p>
+      <h2 class="h2">Todo lo que trae, <span class="grad">sin pagar extras</span></h2>
+    </header>
+    <div class="grid g4 fx">
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><h3>Chat con pensamiento aparte</h3><p>Ves la respuesta limpia y abres el razonamiento solo si quieres.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg></span><h3>Internet con fuentes</h3><p>Activable por chat. Busca, lee y enlaza las fuentes de cada dato.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg></span><h3>Fotos, vídeos y PDF</h3><p>Adjunta, previsualiza y pregunta. Te avisa si el modelo no tiene visión.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg></span><h3>37 skills</h3><p>Especialistas en un clic, 12 de ellos de ciberseguridad. Crea o importa las tuyas.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-plug"/></svg></span><h3>Plugins con tienda</h3><p>Calculadora, fecha y hora, el tiempo, Wikipedia, portapapeles. Con permisos claros.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-route"/></svg></span><h3>Agentes <span class="soon">en camino</span></h3><p>Tareas de varios pasos que el modelo lleva solo. Aún no están; vienen.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-chip"/></svg></span><h3>Memoria inteligente</h3><p>Contexto ajustado a tu RAM, medidor de tokens y compactación.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-dl-bg"/></svg></span><h3>Descargas en segundo plano</h3><p>Baja modelos grandes sin parar de trabajar. Progreso en la barra lateral.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-palette"/></svg></span><h3>3 estilos</h3><p>Normal, Pixel art y Ciberseguridad, en claro u oscuro, con color propio.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg></span><h3>6 logos</h3><p>Loto, loto pixel, Eneó, Cairn, Z red y Recorte. Cambia el icono del Dock.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-drop"/></svg></span><h3>Cristal líquido</h3><p>Refracción y desenfoque ajustables. Si tu equipo va justo, se apaga.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-type"/></svg></span><h3>Tipografías</h3><p>Cinco para elegir, tamaño de letra y fuente pixel en títulos.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-term"/></svg></span><h3>Comando <code>zenai</code></h3><p>El mismo chat desde la terminal, con la misma configuración.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></span><h3>Entrenar y personalizar</h3><p>Crea modelos <code>zen-…</code>, importa LoRA o haz fine-tuning en Colab.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-shield-ok"/></svg></span><h3>Actualizaciones verificadas</h3><p>Automáticas, y cada archivo se comprueba con su suma sha256.</p></article>
+      <article class="card reveal"><span class="ic"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg></span><h3>App nativa</h3><p>Mac, Windows y Linux. No es una web empaquetada para un servidor.</p></article>
+    </div>
+  </div>
+</section>
+
+<!-- ============ MEMORIA Y PORTÁTILES ============ -->
+<section class="sec" id="memoria">
+  <div class="wrap">
+    <div class="split">
+      <div class="reveal">
+        <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Memoria y portátiles</span></p>
+        <h2 class="h2">Hecha para <span class="grad">RAM justa</span></h2>
+        <p class="p">La memoria de un modelo es limitada: cuanto más texto «recuerda», más RAM gasta. ZenAI ajusta el <b>contexto según la RAM de tu equipo</b>, te enseña cuánto llevas gastado y te deja <b>compactar</b> la conversación antes de que se llene.</p>
+        <ul class="ticks">
+          <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Medidor de tokens y porcentaje en cada chat</li>
+          <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Compactar o seguir en un chat nuevo con resumen</li>
+          <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Modo Ahorro: menos hilos y contexto, para la batería</li>
+          <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Descarga el modelo de memoria cuando no lo usas</li>
+          <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Pensada para equipos como un MacBook Pro de 2017 con Intel</li>
+        </ul>
+      </div>
+      <div class="meter glass-card reveal" id="meter">
+        <p class="m-t">Contexto de este chat <span class="m-s">demo</span></p>
+        <p class="m-n"><b id="m-tok">3.214</b> <span>/ 8.192 tokens · <span id="m-pct">39</span> %</span></p>
+        <div class="m-bar" role="progressbar" aria-label="Contexto usado" aria-valuemin="0" aria-valuemax="100" aria-valuenow="39" id="m-barr"><i id="m-fill"></i></div>
+        <p class="m-h" id="m-hint">Va sobrado.</p>
+        <div class="m-b">
+          <button class="btn sm glass" type="button" id="m-add"><span>Chatear más</span></button>
+          <button class="btn sm glass-mint" type="button" id="m-cmp"><span>Compactar ahora</span></button>
+        </div>
+        <img class="m-img" src="img/capturas/contexto.webp" width="1180" height="760" alt="Medidor de contexto real de la app" loading="lazy" decoding="async">
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ TERMINAL ============ -->
+<section class="sec alt" id="terminal">
+  <div class="wrap">
+    <header class="sec-h reveal">
+      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-term"/></svg><span>Terminal</span></p>
+      <h2 class="h2">El comando <span class="grad mono">zenai</span></h2>
+      <p class="p c">Lo mismo que la app, desde el teclado, con la misma configuración. Sirve también para automatizar.</p>
+    </header>
+    <div class="term-grid">
+      <div class="term reveal" id="demo-term">
+        <div class="term-bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-t">zenai · demostración animada</span></div>
+        <div class="term-body" aria-live="off" aria-label="Demostración de comandos de zenai"></div>
+      </div>
+      <div class="cmd-wrap reveal">
+        <table class="cmd">
+          <caption class="sr">Comandos de zenai</caption>
+          <thead><tr><th scope="col">Comando</th><th scope="col">Qué hace</th><th scope="col"><span class="sr">Copiar</span></th></tr></thead>
+          <tbody>
+            <tr><td><code>zenai</code></td><td>Chat interactivo</td><td><button class="copy" type="button" data-copy="zenai" aria-label="Copiar: zenai"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></td></tr>
+            <tr><td><code>zenai "pregunta"</code></td><td>Respuesta rápida</td><td><button class="copy" type="button" data-copy="zenai &quot;pregunta&quot;" aria-label="Copiar: zenai pregunta"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></td></tr>
+            <tr><td><code>zenai bajar &lt;modelo&gt;</code></td><td>Descargar un modelo</td><td><button class="copy" type="button" data-copy="zenai bajar huihui_ai/llama3.2-abliterate:3b" aria-label="Copiar: zenai bajar"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></td></tr>
+            <tr><td><code>zenai modelos</code></td><td>Listar los instalados</td><td><button class="copy" type="button" data-copy="zenai modelos" aria-label="Copiar: zenai modelos"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></td></tr>
+            <tr><td><code>zenai -m &lt;modelo&gt;</code></td><td>Elegir modelo</td><td><button class="copy" type="button" data-copy="zenai -m huihui_ai/llama3.2-abliterate:3b" aria-label="Copiar: zenai -m"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></td></tr>
+            <tr><td><code>zenai -s &lt;skill&gt; "…"</code></td><td>Usar una skill</td><td><button class="copy" type="button" data-copy="zenai -s resumidor &quot;texto&quot;" aria-label="Copiar: zenai -s"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></td></tr>
+            <tr><td><code>zenai entrenar</code></td><td>Crear un modelo <code>zen-…</code></td><td><button class="copy" type="button" data-copy="zenai entrenar" aria-label="Copiar: zenai entrenar"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></td></tr>
+            <tr><td><code>zenai lora &lt;archivo&gt;</code></td><td>Importar un LoRA</td><td><button class="copy" type="button" data-copy="zenai lora adaptador.gguf --base llama3.2:3b --nombre zen-lora" aria-label="Copiar: zenai lora"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></td></tr>
+            <tr><td><code>zenai ahorro on|off</code></td><td>Modo Ahorro</td><td><button class="copy" type="button" data-copy="zenai ahorro on" aria-label="Copiar: zenai ahorro on"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></td></tr>
+            <tr><td><code>zenai encender</code> · <code>apagar</code></td><td>Encender o apagar el motor</td><td><button class="copy" type="button" data-copy="zenai apagar" aria-label="Copiar: zenai apagar"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></td></tr>
+            <tr><td><code>zenai --host http://IP:11434</code></td><td>Usar la IA de otro equipo</td><td><button class="copy" type="button" data-copy="zenai --host http://IP:11434" aria-label="Copiar: zenai --host"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></td></tr>
+          </tbody>
+        </table>
+        <p class="fine">Todos los comandos: <code>zenai ayuda</code>. Dentro del chat: <code>/modelo</code> <code>/nuevo</code> <code>/ahorro</code> <code>/sistema</code> <code>/salir</code></p>
+      </div>
     </div>
   </div>
 </section>
 
 <!-- ============ ENTRENAR ============ -->
-<section id="entrenar" class="sec">
-  <h2 class="label reveal">Entrena tus modelos</h2>
-  <p class="intro reveal">Seamos claros: un Mac Intel sin GPU <b>no puede hacer fine-tuning de verdad</b>. Por eso ZenAI te da tres caminos, del más fácil al más serio.</p>
-  <ol class="paths">
-    <li class="path reveal"><span class="num">1</span><h3>Personalizar</h3><p>Crea un modelo propio (prefijo <code>zen-</code>) a partir de uno base, con tus instrucciones, su temperatura y ejemplos de pregunta y respuesta. No reentrena nada, pero cambia mucho cómo responde. Funciona en cualquier Mac o PC.</p><span class="tagp pix">Instantáneo</span></li>
-    <li class="path reveal"><span class="num">2</span><h3>Importar un LoRA</h3><p>Si has entrenado un adaptador fuera, ZenAI lo importa (<code>.gguf</code>) y lo une a un modelo base, desde la app o con <code>zenai lora</code>.</p><span class="tagp pix">Un minuto</span></li>
-    <li class="path reveal"><span class="num">3</span><h3>Fine-tuning en Colab</h3><p>Un cuaderno de Google Colab gratuito (Unsloth, GPU T4) entrena tu LoRA con tus datos y lo exporta en GGUF. Necesita una cuenta de Google y tarda un rato; el entrenamiento ocurre en la nube de Google, no en tu equipo.</p><span class="tagp pix">Real, con paciencia</span></li>
-  </ol>
-  <p class="fine reveal">Tus ejemplos van en un archivo JSONL, una línea por ejemplo: <code>{"user":"pregunta","assistant":"respuesta"}</code></p>
-</section>
-
-<div class="hazard" aria-hidden="true"></div>
-
-<!-- ============ TEMAS ============ -->
-<section id="temas" class="sec">
-  <h2 class="label reveal">Temas y cristal</h2>
-  <p class="intro reveal">Cinco temas y una transparencia que se nota. Prueba aquí abajo: lo que ves es la misma ventana de la app.</p>
-  <div class="theme-demo reveal" id="theme-demo">
-    <div class="td-ctl">
-      <div class="td-themes" role="group" aria-label="Tema">
-        <button type="button" data-theme="zen" class="on" aria-pressed="true"><i style="--s:#7cffc4"></i>Zen</button>
-        <button type="button" data-theme="sakura" aria-pressed="false"><i style="--s:#ff8fc0"></i>Sakura</button>
-        <button type="button" data-theme="bosque" aria-pressed="false"><i style="--s:#6fdc7a"></i>Bosque</button>
-        <button type="button" data-theme="noche" aria-pressed="false"><i style="--s:#6fa8ff"></i>Noche</button>
-        <button type="button" data-theme="papel" aria-pressed="false"><i style="--s:#ece6d6"></i>Papel</button>
-      </div>
-      <label class="td-range" for="glass-range"><span class="pix">Cristal: <b data-glass-value>65%</b></span><input type="range" id="glass-range" min="0" max="100" value="65" aria-label="Opacidad del cristal"></label>
+<section class="sec" id="entrenar">
+  <div class="wrap">
+    <header class="sec-h reveal">
+      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg><span>Entrenar</span></p>
+      <h2 class="h2">Haz que escriba <span class="grad">como tú</span></h2>
+      <p class="p c">Dos caminos, y te contamos cuál es cuál sin humo.</p>
+    </header>
+    <div class="grid g3 steps">
+      <article class="card reveal"><span class="n1">1</span><h3>Personalizar</h3><p>En tu equipo y al instante. Creas un modelo <code>zen-…</code> con instrucciones, temperatura y ejemplos. <b>No cambia los pesos</b>: el modelo imita tu estilo, no aprende de verdad.</p></article>
+      <article class="card reveal"><span class="n1">2</span><h3>Fine-tuning en Colab</h3><p>Entrenamiento real y gratis con la GPU de Google Colab y el cuaderno que trae el repositorio. Para esto hacen falta 100 ejemplos o más.</p></article>
+      <article class="card reveal"><span class="n1">3</span><h3>Importar el LoRA</h3><p>Traes el adaptador resultante con <code>zenai lora</code> o desde la app. Solo funciona sobre el mismo modelo base con el que se entrenó.</p></article>
     </div>
-    <div class="mock-app t-zen small" aria-label="Maqueta de la app que reacciona al tema">
-      <aside class="mock-side" aria-hidden="true"><i class="on"></i><i></i><i></i></aside>
-      <div class="mock-main">
-        <div class="mock-static">
-          <p class="m me">¿Qué tema me va mejor de noche?</p>
-          <p class="m ai">Noche o Zen: cansan menos la vista.</p>
-        </div>
-        <div class="mock-input" aria-hidden="true"><span>Escribe aquí…</span><i></i></div>
+    <div class="train reveal">
+      <div class="code">
+        <p class="code-t"><span>ejemplos.jsonl</span><button class="copy" type="button" data-copy="zenai entrenar --datos ejemplos.jsonl --base llama3.2:3b --nombre zen-tienda" aria-label="Copiar el comando de entrenar"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></p>
+<pre><code>{"user":"¿Cuánto tardáis en cambiar una batería?",
+ "assistant":"Normalmente, menos de una hora."}
+{"user":"Mi móvil se ha mojado, ¿qué hago?",
+ "assistant":"Apágalo ya y tráelo cuanto antes."}
+
+$ zenai entrenar --datos ejemplos.jsonl \
+    --base llama3.2:3b --nombre zen-tienda</code></pre>
       </div>
+      <p class="fine">Honestidad: un Mac Intel como el de 2017 no puede hacer fine-tuning real (sin GPU potente). Personalizar sí, y el entrenamiento de verdad se hace en Colab. Con 10-30 ejemplos buenos y variados ya se nota.</p>
     </div>
   </div>
 </section>
-
-<div class="hazard rev" aria-hidden="true"></div>
 
 <!-- ============ DESCARGAR ============ -->
-<section id="descargar" class="sec">
-  <h2 class="label reveal">Descargar</h2>
-  <p class="intro reveal">Gratis, sin registro y de código abierto. Para Mac, Windows y Linux. Si no sabes cuál es el tuyo, el botón grande lo detecta.</p>
-  <div class="dl-box reveal">
-    <div class="dl-main">
-      <a class="btn huge mint" href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" data-download><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg><span data-download-label>Descargar ZenAI</span></a>
-      <a class="btn ghost sm" href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" data-download-alt hidden>Otra versión de Mac</a>
-      <p class="mono dl-ver">Versión <b id="dl-version">…</b></p>
-      <ul class="req" aria-label="Requisitos">
-        <li><b>macOS 11</b> o más nuevo (Intel o Apple Silicon)</li>
-        <li><b>Windows 10/11</b> (x64)</li>
-        <li><b>Linux</b> (x64): AppImage o .deb</li>
-        <li><b>8 GB</b> de RAM mínimo, <b>16 GB</b> recomendado</li>
-      </ul>
+<section class="sec alt" id="descargar">
+  <div class="wrap">
+    <header class="sec-h reveal">
+      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Descargar</span></p>
+      <h2 class="h2">Llévatela a <span class="grad">tu ordenador</span></h2>
+      <p class="p c">Versión <b class="dl-version">…</b>. Gratis, sin registro. Hemos detectado tu sistema; cambia de pestaña si buscas otro.</p>
+    </header>
+
+    <div class="dl glass-card reveal">
+      <div class="tabs" role="tablist" aria-label="Sistema operativo" id="os-tabs">
+        <button role="tab" id="t-mac" aria-controls="p-mac" aria-selected="true" type="button">Mac</button>
+        <button role="tab" id="t-win" aria-controls="p-win" aria-selected="false" tabindex="-1" type="button">Windows</button>
+        <button role="tab" id="t-linux" aria-controls="p-linux" aria-selected="false" tabindex="-1" type="button">Linux</button>
+      </div>
+
+      <div id="p-mac" role="tabpanel" aria-labelledby="t-mac" class="dl-p">
+        <div class="dl-btns">
+          <a class="btn big glass-mint" href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" data-download="mac-arm64"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg><span data-download-label>Mac (Apple Silicon)</span></a>
+          <a class="btn big glass" href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" data-download="mac-x64"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg><span data-download-label>Mac (Intel)</span></a>
+          <a class="btn big glass" href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" data-download="installer-mac"><span data-download-label>Instalador para Mac</span></a>
+        </div>
+        <ol class="steps-l">
+          <li>Abre el <code>.dmg</code> y arrastra ZenAI a Aplicaciones.</li>
+          <li>La primera vez, <b>clic derecho › Abrir › Abrir</b>. macOS lo pide porque la app no está firmada por Apple.</li>
+          <li>Si dice que está «dañada», ejecuta en la terminal: <span class="cp"><code>xattr -cr /Applications/ZenAI.app</code><button class="copy" type="button" data-copy="xattr -cr /Applications/ZenAI.app" aria-label="Copiar el comando xattr"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></span></li>
+        </ol>
+        <p class="fine">¿Intel o Apple Silicon? Menú  › Acerca de este Mac. Un MacBook Pro de 2017 es Intel. El instalador deja también el motor, un modelo pequeño y el comando <code>zenai</code>.</p>
+      </div>
+
+      <div id="p-win" role="tabpanel" aria-labelledby="t-win" class="dl-p" hidden>
+        <div class="dl-btns">
+          <a class="btn big glass-mint" href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" data-download="win"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg><span data-download-label>Descargar para Windows</span></a>
+          <a class="btn big glass" href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" data-download="installer-win"><span data-download-label>Instalador para Windows</span></a>
+        </div>
+        <ol class="steps-l">
+          <li>Ejecuta el <code>.exe</code> descargado.</li>
+          <li>Si SmartScreen avisa («Windows protegió su PC»), pulsa <b>Más información › Ejecutar de todas formas</b>. Pasa porque el archivo no está firmado.</li>
+          <li>Con el instalador, descomprime el zip y haz doble clic en <b>Instalar ZenAI (Windows).bat</b>.</li>
+        </ol>
+        <p class="fine">Windows 10 y 11 (64 bits). Para apagar el motor y ahorrar batería: <b>Apagar ZenAI (Windows).bat</b> o <code>zenai apagar</code>.</p>
+      </div>
+
+      <div id="p-linux" role="tabpanel" aria-labelledby="t-linux" class="dl-p" hidden>
+        <div class="dl-btns">
+          <a class="btn big glass-mint" href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" data-download="linux-appimage"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg><span data-download-label>AppImage</span></a>
+          <a class="btn big glass" href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" data-download="linux-deb"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg><span data-download-label>.deb</span></a>
+          <a class="btn big glass" href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" data-download="installer-linux"><span data-download-label>Instalador para Linux</span></a>
+        </div>
+        <ol class="steps-l">
+          <li>AppImage: dale permiso y ejecútalo. <span class="cp"><code>chmod +x ZenAI-linux-x86_64.AppImage</code><button class="copy" type="button" data-copy="chmod +x ZenAI-linux-x86_64.AppImage" aria-label="Copiar el comando chmod"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></span></li>
+          <li>Debian o Ubuntu: <span class="cp"><code>sudo apt install ./ZenAI-linux-amd64.deb</code><button class="copy" type="button" data-copy="sudo apt install ./ZenAI-linux-amd64.deb" aria-label="Copiar el comando apt"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button></span></li>
+          <li>Instalador (motor, modelo y comando): descomprime y ejecuta <code>bash instalar-linux.sh</code>.</li>
+        </ol>
+        <p class="fine">Linux de 64 bits. La AppImage se actualiza sola.</p>
+      </div>
+      <p class="altdl"><a href="#descargar" data-download-alt hidden>Otra versión</a></p>
     </div>
-    <div class="dl-all">
-      <h3>Todos los archivos</h3>
-      <ul id="dl-list" class="dl-list"><li class="fine">Cargando versión…</li></ul>
-    </div>
+
+    <details class="all reveal">
+      <summary>Todos los archivos y cómo verificarlos</summary>
+      <ul class="dl-list" id="dl-list"></ul>
+      <p class="fine">Cada archivo lleva su suma en <code>SHA256SUMS.txt</code>. Comprueba la descarga con <code>shasum -a 256 -c SHA256SUMS.txt --ignore-missing</code> (Mac) o <code>sha256sum -c SHA256SUMS.txt --ignore-missing</code> (Linux).</p>
+    </details>
   </div>
-  <ol class="steps reveal">
-    <li><b>Un clic con el instalador.</b> En Mac, baja <code>ZenAI-Instalador-Mac.zip</code> y ejecuta «Instalar ZenAI.command». En Windows, baja <code>ZenAI-Instalador-Windows.zip</code> y ejecuta «Instalar ZenAI (Windows).bat». En Linux, baja <code>ZenAI-Instalador-Linux.zip</code> y ejecuta <code>bash instalar-linux.sh</code>. Pone Ollama y el comando <code>zenai</code> y baja el modelo inicial.</li>
-    <li><b>Comprueba lo que bajas.</b> Los enlaces no cambian nunca y todos los archivos llevan su suma sha256 en <code>SHA256SUMS.txt</code> (en Mac y Linux: <code>shasum -a 256 -c</code> o <code>sha256sum -c</code>; en Windows: <code>Get-FileHash</code>). La app se actualiza sola y comprueba esa suma antes de instalar.</li>
-    <li><b>Abre ZenAI.</b> En Mac, desde Aplicaciones: la primera vez, clic derecho en la app y <i>Abrir</i>. En Windows, si SmartScreen avisa, pulsa <i>Más información</i> y <i>Ejecutar de todas formas</i>. Ocurre porque la app no está firmada con certificado de pago.</li>
-    <li><b>Escribe <code>zenai</code></b> en la terminal si quieres el chat sin ventanas. También puedes copiar el comando: <button class="copy" type="button" data-copy="zenai" aria-label="Copiar: zenai">copiar</button></li>
-  </ol>
 </section>
 
 <!-- ============ FAQ ============ -->
-<section id="faq" class="sec">
-  <h2 class="label reveal">Preguntas</h2>
-  <div class="faq">
-    <details class="reveal"><summary>¿Es gratis?</summary><p>Sí. ZenAI es gratis y de código abierto con licencia MIT. Los modelos que usa los publican sus autores y también se descargan gratis.</p></details>
-    <details class="reveal"><summary>¿Mis datos salen de mi equipo?</summary><p>No. El modelo se ejecuta en tu equipo y las conversaciones se quedan en él. Solo hay tráfico de red al descargar modelos o al consultar si hay versión nueva. Si tú lo configuras para usar otro equipo con <code>--host</code>, ahí sí viajan por tu red.</p></details>
-    <details class="reveal"><summary>¿Funciona en Windows? ¿Y en mi Mac de 2017?</summary><p>Sí a las dos. Funciona en Windows 10/11 (x64) igual que en Mac, y los Macs viejos son el caso para el que está pensada. Con un Intel i7 y 16 GB va bien con modelos de 3B. Los de 7B u 8B funcionan, pero más despacio. Con 8 GB, quédate en los pequeños.</p></details>
-    <details class="reveal"><summary>¿Y la batería?</summary><p>El modo Ahorro viene activado: menos hilos, menos contexto y el modelo se descarga de la memoria al minuto. Aun así, una IA local usa el procesador mientras responde, así que en un portátil viejo notarás consumo si chateas mucho sin enchufe.</p></details>
-    <details class="reveal"><summary>¿Hay modelos sin filtros?</summary><p>Puedes bajar los que quieras de Ollama, incluidos algunos de la familia Dolphin con menos restricciones. Los elige y los usa quien los descarga, y tú eres responsable de lo que hagas con ellos.</p></details>
-    <details class="reveal"><summary>¿Se puede entrenar de verdad?</summary><p>Con matices. En tu equipo puedes personalizar un modelo (instrucciones y ejemplos) e importar adaptadores LoRA. El entrenamiento real se hace en Google Colab con el cuaderno incluido, y luego importas el resultado.</p></details>
+<section class="sec" id="faq">
+  <div class="wrap narrow">
+    <header class="sec-h reveal">
+      <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#i-lotus"/></svg><span>Preguntas</span></p>
+      <h2 class="h2">Lo que <span class="grad">suelen preguntar</span></h2>
+    </header>
+    <div class="faq reveal">
+      <details><summary>¿Es gratis de verdad?</summary><p>Sí. Es de código abierto con licencia MIT. No hay planes de pago ni cuotas. Pones tu equipo y tu electricidad.</p></details>
+      <details><summary>¿Qué quiere decir «sin censura»?</summary><p>Que priorizamos modelos a los que se les ha quitado el rechazo. Contestan a casi todo, también a temas incómodos. Eso no los hace más listos ni más fiables, y qué haces con las respuestas es responsabilidad tuya. Si prefieres un modelo con filtros, el catálogo también los tiene: quita el filtro «solo sin censura».</p></details>
+      <details><summary>¿Es legal?</summary><p>Usar la app, sí. Lo que hagas con ella tiene que cumplir la ley de tu país: ZenAI no te impide nada, y por eso mismo te toca a ti. Para seguridad informática, solo con autorización.</p></details>
+      <details><summary>¿Alguien ve mis chats?</summary><p>No. Se guardan en tu equipo y no hay servidor de ZenAI al que se envíen. La app solo sale a internet cuando tú lo activas (buscar en la web), para descargar modelos o para comprobar actualizaciones.</p></details>
+      <details><summary>¿Funciona sin internet?</summary><p>Sí, una vez descargado el modelo. Internet solo hace falta para bajar modelos y para la búsqueda web, que activas por chat.</p></details>
+      <details><summary>¿Cuánta RAM necesito?</summary><p>Con 8 GB van bien modelos de 1B a 3B, y con 16 GB los de 7B-8B. Usa la calculadora de arriba: te dice si un modelo <i>cabe</i>, va <i>justo</i> o irá <i>lento</i>. Funciona en equipos viejos, como un MacBook Pro de 2017.</p></details>
+      <details><summary>¿Es tan buena como las IAs de la nube?</summary><p>No en todo. Los modelos más grandes en un centro de datos razonan mejor y tienen más conocimiento. Los locales brillan en privacidad, libertad y coste, y para el día a día rinden de sobra. Es un intercambio, y preferimos decírtelo.</p></details>
+      <details><summary>¿Por qué dice que la app «no está firmada»?</summary><p>Firmar con Apple y Microsoft cuesta dinero cada año y es un proyecto independiente. Por eso verás el aviso de macOS o SmartScreen. Abajo de la sección de descargas tienes las sumas sha256 para comprobar que el archivo es el original.</p></details>
+      <details><summary>¿Cómo se actualiza?</summary><p>La app avisa y se actualiza sola. Cada actualización se verifica con su suma sha256 antes de instalarse.</p></details>
+      <details><summary>¿Qué son los agentes?</summary><p>Tareas de varios pasos que el modelo hace solo. Están en camino, todavía no forman parte de la app.</p></details>
+      <details><summary>Quiero ayudar o he encontrado un fallo</summary><p>Abre un issue o una Pull Request en <a href="https://github.com/luckicla/ZenAI" rel="noopener">GitHub</a>. Skills y plugins nuevos son especialmente bienvenidos.</p></details>
+    </div>
   </div>
 </section>
 
 </main>
 
-<footer>
-  <div class="foot-brand"><img src="img/logo.svg" alt="" width="40" height="40"><b>Zen<em>AI</em></b><span class="pix">Tu IA. En tu ordenador.</span></div>
-  <nav aria-label="Enlaces">
-    <a href="https://github.com/luckicla/ZenAI" rel="noopener">GitHub</a>
-    <a href="https://github.com/luckicla/ZenAI/releases" rel="noopener">Releases</a>
-    <a href="https://github.com/luckicla/ZenAI/blob/main/LICENSE" rel="noopener">Licencia MIT</a>
-    <a href="https://github.com/luckicla/ZenAI/issues" rel="noopener">Avisar de un fallo</a>
-  </nav>
-  <small>© 2026 Lluc Puga · luckicla · MIT</small>
+<!-- ============ FOOTER ============ -->
+<footer class="foot">
+  <div class="wrap foot-in">
+    <div class="foot-b">
+      <a class="brand" href="#inicio" aria-label="ZenAI, subir"><img src="favicon.svg" alt="" width="32" height="32"><b>Zen<em>AI</em></b></a>
+      <p data-cy="// tu máquina, tus reglas, tu responsabilidad">IA sin límites. En tu ordenador. Sin nube.</p>
+    </div>
+    <nav class="foot-l" aria-label="Enlaces">
+      <a href="https://github.com/luckicla/ZenAI" rel="noopener">GitHub</a>
+      <a href="https://github.com/luckicla/ZenAI/releases/tag/app-latest" rel="noopener">Descargas</a>
+      <a href="https://github.com/luckicla/ZenAI/blob/main/skills/CONTRIBUIR.md" rel="noopener">Crear una skill</a>
+      <a href="https://github.com/luckicla/ZenAI/blob/main/plugins/CONTRIBUIR.md" rel="noopener">Crear un plugin</a>
+      <a href="https://github.com/luckicla/ZenAI/issues" rel="noopener">Reportar un fallo</a>
+      <a href="https://github.com/luckicla/ZenAI/blob/main/LICENSE" rel="noopener">Licencia MIT</a>
+    </nav>
+  </div>
+  <div class="wrap foot-s">
+    <p>© 2026 ZenAI · Hecho por <a href="https://github.com/luckicla" rel="noopener">luckicla</a> · Funciona con <a href="https://ollama.com" rel="noopener">Ollama</a></p>
+    <p>Los modelos pueden equivocarse. Lo que hagas con ellos es cosa tuya.</p>
+  </div>
 </footer>
 
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="i-down" viewBox="0 0 24 24"><path d="M11 3h2v10l3.5-3.5L18 11l-6 6-6-6 1.5-1.5L11 13zM4 19h16v2H4z" fill="currentColor"/></symbol>
-  <symbol id="i-git" viewBox="0 0 24 24"><path d="M9 3h2v10.2A3 3 0 1 1 9 13.2zM13 8h2a4 4 0 0 1 4 4v1.200a3 3 0 1 1-2 0V12a2 2 0 0 0-2-2h-2z" fill="currentColor"/></symbol>
-</svg>
 </body>
 </html>

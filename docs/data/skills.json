@@ -9,7 +9,8 @@
     "creatividad",
     "vision",
     "utilidades",
-    "sin-censura"
+    "sin-censura",
+    "ciberseguridad"
   ],
   "skills": [
     {
@@ -512,6 +513,246 @@
         "dolphin-mistral:7b"
       ],
       "min_params": "7B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "ctf-asistente",
+      "nombre": "Asistente de CTF",
+      "autor": "luckicla",
+      "icono": "🚩",
+      "categoria": "ciberseguridad",
+      "desc": "Entiende retos de CTF y las técnicas detrás: pistas graduales, herramientas y práctica.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "huihui_ai/qwen3-abliterated:8b",
+        "huihui_ai/qwen2.5-abliterate:7b",
+        "qwen2.5:7b"
+      ],
+      "min_params": "7B",
+      "sin_censura": true,
+      "descargas": 0
+    },
+    {
+      "id": "pentest-autorizado",
+      "nombre": "Pentesting con autorización",
+      "autor": "luckicla",
+      "icono": "🎯",
+      "categoria": "ciberseguridad",
+      "desc": "Metodología, reconocimiento, interpretar nmap/nikto/Burp y redactar el informe, siempre con alcance acordado.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "huihui_ai/qwen3-abliterated:8b",
+        "huihui_ai/qwen2.5-abliterate:7b",
+        "dolphin3:8b"
+      ],
+      "min_params": "7B",
+      "sin_censura": true,
+      "descargas": 0
+    },
+    {
+      "id": "codigo-seguro-owasp",
+      "nombre": "Revisión de código seguro (OWASP)",
+      "autor": "luckicla",
+      "icono": "🔐",
+      "categoria": "ciberseguridad",
+      "desc": "Busca vulnerabilidades en tu código según OWASP y CWE y te da el arreglo concreto.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5-coder:7b",
+        "huihui_ai/qwen2.5-coder-abliterate:7b",
+        "huihui_ai/qwen3-abliterated:8b"
+      ],
+      "min_params": "7B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "logs-incidentes",
+      "nombre": "Análisis de logs y respuesta a incidentes",
+      "autor": "luckicla",
+      "icono": "📜",
+      "categoria": "ciberseguridad",
+      "desc": "Blue team: lee logs, arma la línea temporal, saca IOCs y guía contención y recuperación.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "huihui_ai/qwen3-abliterated:8b",
+        "qwen2.5:7b",
+        "huihui_ai/deepseek-r1-abliterated:8b"
+      ],
+      "min_params": "7B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "hardening-sistemas",
+      "nombre": "Hardening de Linux, Windows y macOS",
+      "autor": "luckicla",
+      "icono": "🧱",
+      "categoria": "ciberseguridad",
+      "desc": "Bastionado paso a paso con comandos, cómo comprobarlo y cómo deshacerlo.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "huihui_ai/qwen3-abliterated:8b",
+        "llama3.1:8b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "forense-basico",
+      "nombre": "Análisis forense básico",
+      "autor": "luckicla",
+      "icono": "🔬",
+      "categoria": "ciberseguridad",
+      "desc": "Preservar evidencias, imagen y hash, línea temporal y artefactos de Windows, Linux y macOS.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "huihui_ai/qwen3-abliterated:8b",
+        "huihui_ai/qwen2.5-abliterate:7b",
+        "qwen2.5:7b"
+      ],
+      "min_params": "7B",
+      "sin_censura": true,
+      "descargas": 0
+    },
+    {
+      "id": "osint-organizacion",
+      "nombre": "OSINT ético sobre tu organización",
+      "autor": "luckicla",
+      "icono": "🛰️",
+      "categoria": "ciberseguridad",
+      "desc": "Mira la exposición pública de tu propia empresa como la vería un atacante y corrígela.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "huihui_ai/qwen3-abliterated:8b",
+        "huihui_ai/qwen2.5-abliterate:7b",
+        "qwen2.5:7b"
+      ],
+      "min_params": "7B",
+      "sin_censura": true,
+      "descargas": 0
+    },
+    {
+      "id": "explicador-cves",
+      "nombre": "Explicador de CVEs y parches",
+      "autor": "luckicla",
+      "icono": "🩹",
+      "categoria": "ciberseguridad",
+      "desc": "Traduce un CVE o aviso de seguridad: qué es, si te afecta, cómo parchear y qué priorizar.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "huihui_ai/qwen3-abliterated:8b",
+        "qwen2.5:7b",
+        "huihui_ai/deepseek-r1-abliterated:8b"
+      ],
+      "min_params": "7B",
+      "sin_censura": true,
+      "descargas": 0
+    },
+    {
+      "id": "reglas-deteccion",
+      "nombre": "Reglas de detección (Sigma, YARA, Suricata)",
+      "autor": "luckicla",
+      "icono": "🕵️",
+      "categoria": "ciberseguridad",
+      "desc": "Escribe, explica y ajusta reglas defensivas con sus falsos positivos y cómo probarlas.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "huihui_ai/qwen2.5-coder-abliterate:7b",
+        "qwen2.5-coder:7b",
+        "huihui_ai/qwen3-abliterated:8b"
+      ],
+      "min_params": "7B",
+      "sin_censura": true,
+      "descargas": 0
+    },
+    {
+      "id": "analisis-phishing",
+      "nombre": "Análisis de phishing (cabeceras de correo)",
+      "autor": "luckicla",
+      "icono": "🎣",
+      "categoria": "ciberseguridad",
+      "desc": "Lee las cabeceras (SPF, DKIM, DMARC, Received), valora el correo y te dice qué hacer.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "huihui_ai/qwen3-abliterated:8b",
+        "qwen2.5:7b",
+        "huihui_ai/qwen2.5-abliterate:7b"
+      ],
+      "min_params": "3B",
+      "sin_censura": true,
+      "descargas": 0
+    },
+    {
+      "id": "redes-firewall",
+      "nombre": "Redes y firewall",
+      "autor": "luckicla",
+      "icono": "🔥",
+      "categoria": "ciberseguridad",
+      "desc": "Diseño de redes, reglas de cortafuegos seguras, VPN y diagnóstico con tcpdump y Wireshark.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "huihui_ai/qwen3-abliterated:8b",
+        "llama3.1:8b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "certificaciones-seguridad",
+      "nombre": "Preparación de certificaciones (Security+, eJPT, OSCP)",
+      "autor": "luckicla",
+      "icono": "🏅",
+      "categoria": "ciberseguridad",
+      "desc": "Plan de estudio, explicaciones, tests tipo examen y flashcards para tu certificación de seguridad.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5:7b",
+        "huihui_ai/qwen3-abliterated:8b",
+        "llama3.1:8b"
+      ],
+      "min_params": "3B",
       "sin_censura": false,
       "descargas": 0
     }
