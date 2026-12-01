@@ -96,6 +96,7 @@ SQLite en `~/.zenai/bd/`. Al preguntar en español, la consulta se abre en solo 
 `zenai mcp` es un servidor MCP: tu agente puede usar tus modelos locales, buscar en Mi info, consultar tus bases de datos y preparar, generar y evaluar datos de entrenamiento.
 
 ```bash
+zenai mcp instalar                                 # Claude Desktop (o el botón «Conectar con Claude Desktop» en Entrenar)
 claude mcp add zenai --scope user -- zenai mcp      # Claude Code
 codex mcp add zenai -- zenai mcp                    # Codex
 ```

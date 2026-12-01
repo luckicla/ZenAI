@@ -17,6 +17,8 @@
 zenai receta zen-py
 ```
 
+También desde la app: **Entrenar › Receta › Empezar** (verás el progreso y sigue aunque cierres la ventana), o pidiéndoselo a Claude si conectas ZenAI con **Conectar con Claude Desktop** (`zenai mcp instalar`): «lanza la receta zen-py y avísame de cómo va».
+
 Crea **ZenPy**, un experto en Python y scripts de ciberseguridad, de principio a fin y sin que tengas que aportar nada:
 
 1. Descarga los modelos (`qwen2.5-coder:7b` como base y `qwen2.5-coder:14b` como profesor).

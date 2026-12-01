@@ -245,6 +245,24 @@ t('CLI · zenai receta zen-py: documentos → ejemplos de código → filtro (co
   assert.strictEqual(llamadas.filter((l, i) => i >= antes && l.url === '/api/chat').length, 0, 'la segunda vez no repite trabajo');
 });
 
+t('app/MCP · receta en segundo plano (receta-fondo / receta-estado) y conexión con Claude Desktop', async () => {
+  const fu = path.join(HOME, 'fuentes');
+  fs.rmSync(path.join(HOME, '.zenai', 'recetas', 'zen-py'), { recursive: true, force: true });
+  let r = await zenai(['receta-fondo', 'no-existe']); assert.notStrictEqual(r.code, 0); assert(/No existe la receta/.test(r.all));
+  r = await zenai(['receta-fondo', 'zen-py', '--fuentes', fu, '--rapido', '--sin-entrenar', '--base', 'prueba:3b', '--profesor', 'prueba:3b']);
+  assert.strictEqual(r.code, 0, r.all); assert(JSON.parse(r.out).pid > 0);
+  r = await zenai(['receta-fondo', 'zen-py']); assert(/ya está en marcha/.test(r.all), r.all);
+  let e; for (let i = 0; i < 120; i++) { e = JSON.parse((await zenai(['receta-estado', 'zen-py'])).out); if (!e.en_marcha) break; await new Promise(ok => setTimeout(ok, 500)); }
+  assert(!e.en_marcha && e.para_entrenar > 0 && /Saltado \(--sin-entrenar\)/.test(e.ultimas_lineas), JSON.stringify(e));
+  r = await zenai(['mcp', 'instalar']); assert.strictEqual(r.code, 0, r.all);
+  const cf = CLI.configClaudeDesktop().replace(os.homedir(), HOME);
+  const conf = JSON.parse(fs.readFileSync(cf, 'utf8'));
+  assert.deepStrictEqual(conf.mcpServers.zenai.args, [CLIJS, 'mcp']); assert.strictEqual(conf.mcpServers.zenai.command, process.execPath);
+  fs.writeFileSync(cf, JSON.stringify({ mcpServers: { otro: { command: 'x' } }, preferencias: 1 }));
+  await zenai(['mcp', 'instalar']);
+  const c2 = JSON.parse(fs.readFileSync(cf, 'utf8')); assert(c2.mcpServers.otro && c2.mcpServers.zenai && c2.preferencias === 1, 'no pisa lo que ya había');
+});
+
 // ---------- MCP ----------
 function mcp() {
   const p = spawn(process.execPath, [CLIJS, 'mcp'], { env: env(), stdio: ['pipe', 'pipe', 'pipe'] });
@@ -260,7 +278,7 @@ t('MCP: initialize, tools/list con esquemas y anotaciones, y llamadas reales sin
   s.avisar('notifications/initialized');
   const l = await s.pedir('tools/list', {});
   const nombres = l.result.tools.map(x => x.name);
-  for (const n of ['zenai_modelos', 'zenai_preguntar', 'zenai_yo_buscar', 'zenai_datos_generar', 'zenai_datos_constitucion', 'zenai_evaluar', 'zenai_bd_consultar', 'zenai_bd_ejecutar', 'zenai_importar_lora', 'zenai_guia_entrenamiento']) assert(nombres.includes(n), n);
+  for (const n of ['zenai_receta_iniciar', 'zenai_receta_estado', 'zenai_receta_parar', 'zenai_modelos', 'zenai_preguntar', 'zenai_yo_buscar', 'zenai_datos_generar', 'zenai_datos_constitucion', 'zenai_evaluar', 'zenai_bd_consultar', 'zenai_bd_ejecutar', 'zenai_importar_lora', 'zenai_guia_entrenamiento']) assert(nombres.includes(n), n);
   assert(l.result.tools.every(x => x.inputSchema && x.inputSchema.type === 'object' && x.description && !('run' in x)));
   assert.strictEqual(l.result.tools.find(x => x.name === 'zenai_bd_ejecutar').annotations.destructiveHint, true);
   const llamar = async (name, args) => (await s.pedir('tools/call', { name, arguments: args })).result;

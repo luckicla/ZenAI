@@ -2764,6 +2764,74 @@ async function cmdReceta(cfg, resto, f) {
   out('\n' + menta('✓ ') + `Listo. Úsalo con:  ${menta('zenai -m ' + nombre)}` + dim('  (y en la app aparece en la lista de modelos)'));
 }
 
+// receta en segundo plano: proceso aparte que sigue aunque se cierre quien la lanzó; registro en <dir>/registro.log
+const recetaDir = (id) => path.join(CONFIG_DIR, 'recetas', id);
+function recetaPid(id) {
+  let pid = 0; try { pid = Number(fs.readFileSync(path.join(recetaDir(id), 'pid'), 'utf8')) || 0; } catch (_) {}
+  if (!pid) return 0;
+  try { process.kill(pid, 0); return pid; } catch (_) { return 0; }
+}
+function recetaLanzar(id, o = {}) {
+  if (!RECETAS[id]) throw new Error('No existe la receta «' + id + '». Hay: ' + Object.keys(RECETAS).join(', '));
+  if (recetaPid(id)) throw new Error('La receta ' + id + ' ya está en marcha. Mira su estado con zenai_receta_estado.');
+  const dir = recetaDir(id); fs.mkdirSync(dir, { recursive: true });
+  const log = fs.openSync(path.join(dir, 'registro.log'), 'a');
+  fs.writeSync(log, '\n===== ' + new Date().toISOString() + ' =====\n');
+  const args = [__filename, 'receta', id, '--host', HOST, ...(o.rapido ? ['--rapido'] : []), ...(o.pensar ? ['--pensar'] : []), ...(o.sin_entrenar ? ['--sin-entrenar'] : []),
+    ...(o.fuentes ? ['--fuentes', o.fuentes] : []), ...(o.base ? ['--base', o.base] : []), ...(o.profesor ? ['--profesor', o.profesor] : [])];
+  const env = { ...process.env, NO_COLOR: '1', ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) };
+  const p = spawn(process.execPath, args, { detached: true, stdio: ['ignore', log, log], env, windowsHide: true });
+  fs.writeFileSync(path.join(dir, 'pid'), String(p.pid)); p.unref(); fs.closeSync(log);
+  return p.pid;
+}
+function recetaEstado(id, lineas = 40) {
+  const dir = recetaDir(id);
+  let est = {}; try { est = JSON.parse(fs.readFileSync(path.join(dir, 'estado.json'), 'utf8')); } catch (_) {}
+  let log = ''; try { log = fs.readFileSync(path.join(dir, 'registro.log'), 'utf8'); } catch (_) {}
+  const ultimas = log.replace(/\r/g, '\n').split('\n').filter((l) => l.trim()).slice(-lineas).join('\n');
+  const n = (f) => { try { return fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).length; } catch (_) { return null; } };
+  return { receta: id, en_marcha: !!recetaPid(id), ejemplos_generados: n('generados.jsonl'), ejemplos_validos: n('buenos.jsonl'), para_entrenar: n('final.train.jsonl'), entrenado: !!est.entrenado, carpeta: dir, ultimas_lineas: ultimas };
+}
+function recetaParar(id) {
+  const pid = recetaPid(id); if (!pid) return false;
+  try { process.kill(pid, process.platform === 'win32' ? undefined : 'SIGINT'); } catch (_) {}
+  return true;
+}
+
+// conectar ZenAI con Claude Desktop (escribe su configuración de MCP) y decir cómo hacerlo en Claude Code y Codex
+function configClaudeDesktop() {
+  const h = os.homedir();
+  return process.platform === 'darwin' ? path.join(h, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
+    : process.platform === 'win32' ? path.join(process.env.APPDATA || path.join(h, 'AppData', 'Roaming'), 'Claude', 'claude_desktop_config.json')
+    : path.join(h, '.config', 'Claude', 'claude_desktop_config.json');
+}
+function servidorMCP() {     // rutas absolutas: Claude Desktop no hereda el PATH de la terminal
+  let cli = __filename;
+  if (process.env.APPIMAGE) {                        // dentro del AppImage la ruta es temporal: se usa una copia fija
+    cli = path.join(CONFIG_DIR, 'zenai.js');
+    try { fs.mkdirSync(CONFIG_DIR, { recursive: true }); fs.copyFileSync(__filename, cli); } catch (_) {}
+  }
+  return { command: process.env.APPIMAGE || process.execPath, args: [cli, 'mcp'], ...(process.versions.electron ? { env: { ELECTRON_RUN_AS_NODE: '1' } } : {}) };
+}
+function instalarMCPClaude() {
+  const f = configClaudeDesktop();
+  let c = {};
+  if (fs.existsSync(f)) { try { c = JSON.parse(fs.readFileSync(f, 'utf8') || '{}'); } catch (e) { throw new Error('No pude leer ' + f + ' (JSON no válido). Arréglalo o bórralo y repite.'); } }
+  c.mcpServers = { ...(c.mcpServers || {}), zenai: servidorMCP() };
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  if (fs.existsSync(f)) fs.copyFileSync(f, f + '.bak');
+  fs.writeFileSync(f, JSON.stringify(c, null, 2));
+  return f;
+}
+function cmdMcpInstalar() {
+  const f = instalarMCPClaude(), s = servidorMCP();
+  const q = (x) => (/\s/.test(x) ? '"' + x + '"' : x);
+  out(menta('✓ ') + 'Claude Desktop: ZenAI añadido en ' + dim(f) + '\n  Cierra y vuelve a abrir Claude Desktop; verás las herramientas de ZenAI en el chat.');
+  out('\n  ' + neg('Claude Code') + ':  ' + menta(`claude mcp add zenai --scope user -- ${q(s.command)} ${q(s.args[0])} mcp`) + (s.env ? dim('   (con ELECTRON_RUN_AS_NODE=1: añade  -e ELECTRON_RUN_AS_NODE=1)') : ''));
+  out('  ' + neg('Codex') + ':        ' + menta(`codex mcp add zenai -- ${q(s.command)} ${q(s.args[0])} mcp`));
+  out(dim('\n  Luego pídele, por ejemplo: «crea el modelo zen-py con la receta y avísame de cómo va»'));
+}
+
 // ---------- servidor MCP (Claude Code, Codex, Cursor…): zenai mcp ----------
 const MCP_INSTR = 'ZenAI es una IA local sobre Ollama. Con estas herramientas puedes usar los modelos locales del usuario, su base personal «Mi info», sus bases de datos SQLite y preparar, generar y evaluar datos para entrenar modelos locales. ' +
   'Las respuestas de entrenamiento deben venir de modelos locales (zenai_datos_generar, zenai_datos_constitucion) o del propio usuario: no escribas tú las respuestas que el modelo va a aprender. Para entrenar de verdad usa el script entrenar_local.py (zenai_guia_entrenamiento).';
@@ -2808,6 +2876,12 @@ function herramientasMCP(cfg) {
       run: async (a) => { const db = abrirBD(bdRuta(a.bd), { crear: true }); try { db.exec('BEGIN;\n' + a.sql + '\nCOMMIT;'); } catch (e) { try { db.exec('ROLLBACK;'); } catch (_) {} throw e; } finally { db.cerrar(); } return 'Hecho.'; } },
     { name: 'zenai_bd_importar_csv', description: 'Importa un CSV en una tabla (la crea con tipos deducidos).', inputSchema: S({ bd: str('Nombre o ruta'), ruta: str('Archivo CSV'), tabla: str('Nombre de la tabla') }, ['bd', 'ruta']), annotations: { readOnlyHint: false, destructiveHint: false },
       run: async (a) => txtJ(bdImportarCSV(a.bd, a.ruta, a.tabla)) },
+    { name: 'zenai_receta_iniciar', description: 'Lanza en segundo plano una receta que crea un modelo especialista de principio a fin (zen-py: experto en Python y ciberseguridad): descarga documentación, genera ejemplos con un profesor local, filtra el código que no compila, autocrítica, entrena en la GPU NVIDIA del usuario y evalúa. Tarda horas; consulta el progreso con zenai_receta_estado.', inputSchema: S({ receta: str('Receta (zen-py)'), rapido: bool('Versión rápida para probar'), pensar: bool('Enseñar a razonar con autocrítica'), sin_entrenar: bool('Solo preparar los datos (sin GPU)') }, ['receta']), annotations: { readOnlyHint: false, destructiveHint: false },
+      run: async (a) => { const pid = recetaLanzar(a.receta, a); return 'Receta ' + a.receta + ' en marcha (proceso ' + pid + '). Consulta zenai_receta_estado de vez en cuando; tarda horas.'; } },
+    { name: 'zenai_receta_estado', description: 'Progreso de una receta: si sigue en marcha, ejemplos generados y válidos, si ya está entrenada y las últimas líneas de su registro (errores incluidos).', inputSchema: S({ receta: str('Receta (zen-py)'), lineas: int('Líneas del registro (40)') }, ['receta']), annotations: lectura,
+      run: async (a) => txtJ(recetaEstado(a.receta, a.lineas || 40)) },
+    { name: 'zenai_receta_parar', description: 'Para una receta en marcha. Se puede reanudar después con zenai_receta_iniciar: sigue donde lo dejó.', inputSchema: S({ receta: str('Receta (zen-py)') }, ['receta']), annotations: { readOnlyHint: false, destructiveHint: false },
+      run: async (a) => (recetaParar(a.receta) ? 'Parando (termina el paso actual).' : 'No estaba en marcha.') },
     { name: 'zenai_guia_entrenamiento', description: 'Devuelve los pasos y comandos exactos para entrenar (LoRA/QLoRA con Unsloth en una GPU NVIDIA local o en Colab) a partir de un dataset, y para importar el resultado en ZenAI.', inputSchema: S({ datos: str('Dataset de entrenamiento'), base: str('Modelo base de Ollama (qwen2.5:3b, llama3.2:3b…)'), nombre: str('Nombre del modelo final'), modo: str('sft (por defecto), texto o dpo') }, []), annotations: lectura,
       run: async (a) => guiaEntrenamiento(a) },
   ];
@@ -2883,6 +2957,7 @@ function ayuda() {
     ['zenai bd <crear|preguntar|sql|importar|…>', 'bases de datos SQLite en español (zenai bd)'],
     ['zenai receta zen-py', 'crea de principio a fin un experto en Python y ciberseguridad'],
     ['zenai mcp', 'servidor MCP para Claude Code, Codex, Cursor…'],
+    ['zenai mcp instalar', 'conecta ZenAI con Claude Desktop (y te da el comando para Claude Code y Codex)'],
     ['zenai --web "pregunta"', 'con internet: busca, lee páginas y cita las fuentes'],
     ['zenai skills', 'tienda de skills (✓ = instaladas)'],
     ['zenai skill instalar|borrar|importar <id|archivo>', 'gestionar skills (importar = un .json propio)'],
@@ -2931,8 +3006,12 @@ async function main() {
     case 'yo': case 'miinfo': return cmdYo(cfg, resto, f);
     case 'datos': return cmdDatos(cfg, resto, f);
     case 'bd': return cmdBd(cfg, resto, f);
-    case 'mcp': return cmdMcp(cfg);
+    case 'mcp': return resto[0] === 'instalar' ? cmdMcpInstalar() : cmdMcp(cfg);
     case 'receta': return cmdReceta(cfg, resto, f);
+    // para la app (salida en JSON): lanzar en segundo plano, estado y parar
+    case 'receta-fondo': return out(JSON.stringify({ pid: recetaLanzar(resto[0], { rapido: f.rapido, pensar: f.pensar, sin_entrenar: f['sin-entrenar'], fuentes: f.fuentes && path.resolve(f.fuentes), base: f.base, profesor: f.profesor }) }));
+    case 'receta-estado': return out(JSON.stringify(recetaEstado(resto[0], Number(f.max) || 60)));
+    case 'receta-parar': return out(JSON.stringify({ parando: recetaParar(resto[0]) }));
     case 'lora': return cmdLora(cfg, f, resto[0]);
     case 'ahorro': return cmdAhorro(cfg, resto[0]);
     case 'encender': return cmdEncender();
@@ -2959,5 +3038,5 @@ if (require.main === module) {
     process.exit(1);
   });
 } else {
-  module.exports = { precargar, numCtx, numCtxInfo, modoMotor, memDisponibleDe, validarSkill, skillParaModelo, buscar, leerWeb, esIpPrivada, htmlATexto, parsearDDG, traducir, parseArgs, textoContexto, opcionesModo, chatStream, _setUso: (u) => { ULTIMO_USO = u; }, _setHost: (h) => { HOST = h; }, dsLeer, dsValidar, yoBuscar, esLectura, sqlPeligroso, parsearCSV, bdImportarCSV, abrirBD, esquemaBD, herramientasMCP, CONSTITUCION_DEF, dsPrincipios, guiaEntrenamiento };   // para app/test/backend.test.js
+  module.exports = { precargar, numCtx, numCtxInfo, modoMotor, memDisponibleDe, validarSkill, skillParaModelo, buscar, leerWeb, esIpPrivada, htmlATexto, parsearDDG, traducir, parseArgs, textoContexto, opcionesModo, chatStream, _setUso: (u) => { ULTIMO_USO = u; }, _setHost: (h) => { HOST = h; }, recetaEstado, servidorMCP, instalarMCPClaude, configClaudeDesktop, dsLeer, dsValidar, yoBuscar, esLectura, sqlPeligroso, parsearCSV, bdImportarCSV, abrirBD, esquemaBD, herramientasMCP, CONSTITUCION_DEF, dsPrincipios, guiaEntrenamiento };   // para app/test/backend.test.js
 }

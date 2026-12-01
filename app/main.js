@@ -746,6 +746,21 @@ function warmModel(name, cap) {                  // → Promise<{ok, omitido?, m
   return w.p;
 }
 // ---------- IPC ----------
+// ---------- recetas y conexión con Claude: la app llama al comando zenai (mismo código que la terminal) ----------
+function runCli(args, timeout = 60000) {
+  return new Promise((ok, ko) => {
+    const src = cliPath();
+    if (!fs.existsSync(src)) return ko(new Error('No encuentro el comando (cli/zenai.js).'));
+    execFile(process.execPath, [src, ...args, '--host', hostOf()], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NO_COLOR: '1' }, windowsHide: true, timeout, maxBuffer: 8 * 1024 * 1024 },
+      (e, so, se) => {
+        if (e) return ko(new Error(String(se || e.message).replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').filter(Boolean).slice(-2).join(' ') || 'El comando zenai falló.'));
+        ok(so);
+      });
+  });
+}
+const RECETA_OK = /^[a-z0-9-]{1,40}$/;
+const recetaFlags = o => [...(o && o.rapido ? ['--rapido'] : []), ...(o && o.pensar ? ['--pensar'] : []), ...(o && o.sinEntrenar ? ['--sin-entrenar'] : [])];
+
 const H = {
   version: () => VERSION,
   'cfg:get': () => getCfg(),
@@ -790,6 +805,10 @@ const H = {
   'lora': (e, id, o) => { importLora(e.sender, id, o || {}).catch(err => e.sender.send('stream', { id, items: [], done: true, error: err.message })); return true; },
   'copy': (_e, t) => { clipboard.writeText(String(t || '').slice(0, 1e6)); return true; },
   'cli:install': () => installCli(),
+  'receta:iniciar': async (_e, id, o) => { if (!RECETA_OK.test(String(id))) throw new Error('Receta no válida'); await ensureEngine(); return JSON.parse(await runCli(['receta-fondo', id, ...recetaFlags(o)])); },
+  'receta:estado': async (_e, id) => { if (!RECETA_OK.test(String(id))) throw new Error('Receta no válida'); return JSON.parse(await runCli(['receta-estado', id, '--max', '80'])); },
+  'receta:parar': async (_e, id) => { if (!RECETA_OK.test(String(id))) throw new Error('Receta no válida'); return JSON.parse(await runCli(['receta-parar', id])); },
+  'mcp:claude': async () => (await runCli(['mcp', 'instalar'])).replace(/\x1b\[[0-9;]*m/g, ''),
   'open': (_e, url) => {
     let u; try { u = new URL(url); } catch { return false; }
     if (!(u.protocol === 'https:' || u.protocol === 'http:')) return false;
