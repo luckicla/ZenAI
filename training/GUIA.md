@@ -1,52 +1,114 @@
 # Personalizar y entrenar con ZenAI
 
 ## La verdad primero
-Un Mac Intel (p. ej. MacBook Pro 2017, sin GPU potente) **no puede hacer fine-tuning real**: es demasiado lento y no hay memoria de GPU. Lo que sí puedes hacer en tu Mac es **personalizar** un modelo (instrucciones + ejemplos). El fine-tuning real se hace gratis en Google Colab y luego importas el resultado.
+- **Personalizar** (instrucciones + ejemplos) funciona en cualquier ordenador y es instantáneo, pero no cambia los pesos del modelo.
+- **Fine-tuning real** (LoRA/QLoRA) necesita una GPU: una **NVIDIA** en casa (8 GB bastan para modelos de hasta ~8B) o **Google Colab** gratis. Un Mac Intel o un portátil sin GPU no sirven para esto.
+- Para que el modelo **sepa cosas tuyas** (horarios, productos, notas) no hace falta entrenar: usa **Mi info** (`zenai yo añadir`). Entrenar sirve para el **estilo, el formato y el comportamiento**.
 
 | Opción | Dónde | Qué hace |
 |---|---|---|
-| Personalizar | Tu Mac (app o CLI) | Crea un modelo `zen-…` con instrucciones, temperatura y ejemplos. No cambia los pesos. Instantáneo. |
-| Fine-tuning (LoRA) | Google Colab (GPU T4 gratis) | Re-entrena de verdad una parte del modelo. Tarda minutos. |
+| Mi info | Tu equipo | Tus documentos y datos, buscados en cada respuesta (RAG). Siempre al día, sin entrenar. |
+| Personalizar | Tu equipo | Modelo `zen-…` con instrucciones, temperatura y ejemplos. Instantáneo. |
+| Fine-tuning | GPU NVIDIA o Colab | Reentrena una parte del modelo (LoRA). Minutos u horas. |
 
 ## 1. Personalizar (sin entrenar)
-Prepara un JSONL, una línea por ejemplo (mira `ejemplo.jsonl`):
-
-```
-{"user":"pregunta","assistant":"respuesta ideal"}
-```
-
-Con la app: pestaña de entrenar, «Crear modelo personalizado».
-Con la terminal:
+Prepara un JSONL (mira `ejemplo.jsonl`). Valen varios formatos: `{"user","assistant"}`, `{"messages":[…]}`, ShareGPT y Alpaca.
 
 ```
 zenai entrenar                      # asistente paso a paso
-zenai entrenar --datos ejemplo.jsonl --base llama3.2:3b --nombre zen-tienda
-zenai -m zen-tienda                 # a chatear
+zenai entrenar --datos ejemplo.jsonl --base qwen2.5:3b --nombre zen-tienda
+zenai -m zen-tienda
 ```
 
-Consejos: 10-30 ejemplos buenos y variados valen más que 200 flojos. Escribe respuestas con el tono que quieres. Si no sabes algo, que el ejemplo diga que no lo sabe en lugar de inventarlo.
+10-30 ejemplos buenos y variados valen más que 200 flojos. Si el modelo no sabe algo, que el ejemplo diga que no lo sabe en lugar de inventarlo.
 
-## 2. Fine-tuning real en Colab (gratis)
-1. Entra en <https://colab.research.google.com> y elige **Archivo > Subir cuaderno** con `ZenAI_finetune.ipynb`.
-2. **Entorno de ejecución > Cambiar tipo de entorno > GPU T4**.
-3. Ejecuta la primera celda (instala Unsloth, un par de minutos).
-4. En la celda de datos, sube tu `.jsonl` (mismo formato). Hacen falta bastantes más ejemplos que para personalizar: 100 o más.
-5. Ejecuta el entrenamiento (unos minutos con un modelo 3B).
-6. Ejecuta la exportación: genera el adaptador LoRA en GGUF (`zenai-lora.gguf`) y, opcional, el modelo completo `q4_k_m`. Se descargan al terminar.
-7. Si Colab no descarga solo, mira el panel de archivos de la izquierda y descarga desde ahí.
-
-## 3. Importar el LoRA en tu Mac
-El adaptador solo funciona sobre **el mismo modelo base** con el que se entrenó. El cuaderno usa Llama 3.2 3B Instruct, que equivale a `llama3.2:3b` en Ollama.
+## 2. Preparar los datos
 
 ```
-zenai bajar llama3.2:3b
-zenai lora zenai-lora.gguf --base llama3.2:3b --nombre zen-lora
-zenai -m zen-lora
+zenai datos validar datos.jsonl         # errores, repetidos, ejemplos demasiado largos, prompts de sistema distintos
+zenai datos convertir otro.json --salida datos.jsonl --sistema "Eres el asistente de mi tienda."
+zenai datos dividir datos.jsonl         # datos.train.jsonl (90 %) y datos.val.jsonl (10 %), sin repetidos
 ```
 
-Si prefieres el modelo completo (`.gguf` q4_k_m), crea un archivo `Modelfile` con `FROM ./modelo.gguf` y ejecuta `ollama create zen-completo -f Modelfile`.
+### Desde tus documentos (también muy largos)
+Un modelo **profesor local**, cuanto más grande mejor (`qwen2.5:14b`, `qwen2.5:32b` si te cabe), lee tus documentos por fragmentos y escribe preguntas y respuestas basadas en ellos:
+
+```
+zenai datos generar ~/manuales --profesor qwen2.5:14b --n 5 --salida datos.jsonl --sistema "Eres el asistente de mi tienda."
+```
+
+Un libro de 400 páginas se trocea solo en cientos de fragmentos (`--trozo 1500` tokens por fragmento). Si lo cortas con Ctrl+C, lo generado se conserva y al repetir no se duplican preguntas. **Revisa** el resultado: el profesor también se equivoca.
+
+Para que el modelo absorba el **estilo y el vocabulario** de documentos largos (un manual técnico, tus textos), usa el modo texto:
+
+```
+zenai datos texto ~/libros --salida corpus.jsonl
+python entrenar_local.py --modo texto --datos corpus.jsonl --base qwen2.5:3b --nombre zen-manual --largo 4096
+```
+
+Después conviene un SFT normal encima (`--desde-lora salida/zen-manual/lora`) para que siga conversando bien.
+
+## 3. Constitución, pensamiento crítico y autocrítica
+Es el método publicado por Anthropic (*Constitutional AI*, Bai et al., 2022), con modelos locales:
+
+1. Tu modelo responde a una lista de preguntas.
+2. Un revisor (el mismo modelo u otro más grande) critica cada respuesta según 2 principios de la constitución.
+3. El revisor reescribe la respuesta corregida.
+4. Se entrena con las respuestas corregidas (**SFT**) y con los pares «corregida mejor que original» (**DPO**).
+
+```
+zenai datos constitucion preguntas.txt -m zen-tienda --revisor qwen2.5:14b --salida cons --pensar
+python entrenar_local.py --datos cons.sft.jsonl --base qwen2.5:3b --nombre zen-tienda --sistema "…"
+python entrenar_local.py --modo dpo --datos cons.dpo.jsonl --desde-lora salida/zen-tienda/lora --base qwen2.5:3b --nombre zen-tienda-v2 --sistema "…"
+```
+
+- **`training/constitucion.md`** tiene los principios (utilidad, honestidad, pensamiento crítico, autocrítica, trato humano, seguridad). Escribe la tuya y pásala con `--constitucion mia.md`.
+- **`--pensar`** enseña al modelo a razonar antes de responder: borrador y autocrítica dentro de `<think>…</think>` y después la respuesta corregida. La app muestra ese razonamiento plegado.
+- **Preguntas:** una por línea. Mezcla de todo: fáciles, con trampa (supuestos falsos), de opinión, temas delicados, cálculos. Con 200-500 se nota.
+- **Lo que de verdad funciona:** la autocrítica de un modelo pequeño "a ciegas" ayuda poco. Ayuda mucho más un **revisor más grande** que el alumno, y responder **con pruebas delante** (Mi info, internet). Para eso, al usar el modelo, está el **modo crítico** (`zenai --critico`, `/critico on`).
+
+## 4. Entrenar
+
+### En tu GPU NVIDIA (recomendado)
+```
+pip install unsloth
+zenai entrenar script                   # crea entrenar_local.py
+python entrenar_local.py --datos datos.train.jsonl --val datos.val.jsonl --base qwen2.5:3b --nombre zen-tienda --sistema "Eres el asistente de mi tienda."
+```
+
+Qué hace por ti:
+- **QLoRA en 4 bits** y *gradient checkpointing*: un 8B cabe en 8 GB, y `--largo 4096`/`8192` permite ejemplos largos (gasta más VRAM; si falla, baja `--lote 1`).
+- **Épocas en vez de pasos fijos** (2 por defecto), validación por época y **aprende solo de las respuestas** del asistente.
+- **Exporta el modelo fusionado y cuantizado** (`--cuant q4_k_m`, por defecto): sin adaptador que aplicar, responde igual de rápido que el modelo base. `q8_0` es más fiel y el doble de grande.
+- **Lo crea en Ollama** con el mismo prompt de sistema (`SYSTEM`) que usaste al entrenar.
+
+Bases admitidas: `llama3.2:1b`, `llama3.2:3b`, `llama3.1:8b`, `qwen2.5:0.5b` a `qwen2.5:7b`, `qwen2.5-coder:7b` (Qwen suele ir mejor en español).
+
+### En Google Colab (gratis, sin GPU propia)
+1. <https://colab.research.google.com> › **Archivo › Subir cuaderno** › `ZenAI_finetune.ipynb`.
+2. **Entorno de ejecución › Cambiar tipo de entorno › GPU T4**.
+3. Toca solo la celda **Configuración** (base, prompt de sistema, épocas) y ejecuta todo en orden.
+4. Se descargan el **modelo completo** (`.gguf` cuantizado, lo más rápido) y el **adaptador LoRA** (`zenai-lora.gguf`, pequeño).
+
+## 5. Importar y medir
+
+```
+# modelo completo: Modelfile con  FROM ./modelo.gguf  y  SYSTEM """tu prompt"""
+ollama create zen-tienda -f Modelfile
+# o solo el LoRA, sobre el MISMO modelo base y con el MISMO prompt de sistema:
+zenai lora zenai-lora.gguf --base qwen2.5:3b --nombre zen-tienda --sistema "Eres el asistente de mi tienda."
+
+zenai datos evaluar datos.val.jsonl -m zen-tienda --contra qwen2.5:3b --juez qwen2.5:14b
+```
+
+`evaluar` mide el parecido con las respuestas de referencia y, con `--juez`, qué modelo responde mejor (alterna el orden para que el juez no favorezca siempre al primero). Si tu modelo no gana al base, faltan datos o sobran épocas.
+
+## 6. Con Claude Code o Codex
+Conecta ZenAI como servidor MCP (`claude mcp add zenai --scope user -- zenai mcp`) y pídele al agente, por ejemplo: «valida mis datos, genera 200 ejemplos de ~/manuales con qwen2.5:14b, divídelos, dame el comando para entrenar y luego evalúa el resultado contra el modelo base». El agente orquesta; las respuestas que el modelo aprende las escriben tus modelos locales o tú.
 
 ## Problemas típicos
-- «Error al importar»: el base no coincide con el del entrenamiento.
-- Colab se queda sin GPU: espera un rato o prueba más tarde; el plan gratis tiene cupo.
-- El modelo repite o inventa: más ejemplos, más variados, y menos pasos de entrenamiento.
+- **«Error al importar»:** el modelo base no coincide con el del entrenamiento. Exporta el modelo completo.
+- **Sin VRAM (CUDA out of memory):** `--lote 1`, baja `--largo` o usa una base más pequeña.
+- **Repite o inventa:** más ejemplos, más variados, menos épocas (`--epocas 1`), y revisa los datos con `zenai datos validar`.
+- **Habla raro o mezcla idiomas:** el prompt de sistema del uso no es el del entrenamiento; impórtalo con `--sistema`.
+- **Colab se queda sin GPU:** espera un rato; el plan gratis tiene cupo.

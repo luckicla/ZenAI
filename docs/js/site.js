@@ -20,6 +20,8 @@ const mb = b => b >= 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ',') 
   : Math.max(1, Math.round(b / 1024)) + ' KB';
 const num = (n, d = 1) => { let s = Number(n).toFixed(d); if (s.includes('.')) s = s.replace(/\.?0+$/, ''); const [i, f] = s.split('.'); return i.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (f ? ',' + f : ''); };
 // pequeño constructor de nodos (todo con textContent: nada de innerHTML con datos)
+// icono de línea de una skill o plugin (img/iconos/<id>.svg), pintado con el color del tema mediante una máscara
+const glifo = id => h('span', { class: 'emo', 'aria-hidden': 'true' }, h('i', { class: 'gl', style: '--u:url("' + new URL('img/iconos/' + String(id).replace(/[^a-z0-9-]/g, '') + '.svg', document.baseURI).href + '")' }));   // URL absoluta: dentro de var() se resolvería desde la hoja de estilos
 function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -397,7 +399,7 @@ async function loadJSON(path) {
     const cy = skills.filter(s => s.categoria === 'ciberseguridad');
     cyGrid.textContent = '';
     if (!cy.length) cyGrid.append(h('p', { class: 'fine' }, 'No se pudo cargar la lista de skills.'));
-    cy.forEach(s => cyGrid.append(h('article', { class: 'cy' }, h('span', { class: 'emo', 'aria-hidden': 'true' }, s.icono || '🛡️'), h('h4', {}, s.nombre), h('p', {}, s.desc), h('span', { class: 'cod' }, s.sin_censura ? 'sin censura · ' : '', 'desde ' + (s.min_params || '3B')))));
+    cy.forEach(s => cyGrid.append(h('article', { class: 'cy' }, glifo(s.id), h('h4', {}, s.nombre), h('p', {}, s.desc), h('span', { class: 'cod' }, s.sin_censura ? 'Sin censura, desde ' : 'Desde ', (s.min_params || '3B')))));
   }
 
   if (skGrid) {
@@ -411,7 +413,7 @@ async function loadJSON(path) {
       skGrid.textContent = '';
       const list = skills.filter(s => cur === 'todas' || s.categoria === cur);
       list.slice(0, shown).forEach(s => skGrid.append(h('article', { class: 'sk' },
-        h('div', { class: 'sk-h' }, h('span', { class: 'emo', 'aria-hidden': 'true' }, s.icono || '✨'), h('div', {}, h('h4', {}, s.nombre), h('span', { class: 'au' }, (s.autor || '') + ' · v' + (s.version || '1')))),
+        h('div', { class: 'sk-h' }, glifo(s.id), h('div', {}, h('h4', {}, s.nombre), h('span', { class: 'au' }, 'de ' + (s.autor || 'la comunidad')))),
         h('p', {}, s.desc),
         h('div', { class: 'tags' }, h('span', { class: 'tag' }, CATS[s.categoria] || s.categoria), s.sin_censura ? h('span', { class: 'tag u' }, 'Sin censura') : null, h('span', { class: 'tag' }, 'desde ' + (s.min_params || '3B'))))));
       moreBtn.remove();
@@ -433,7 +435,7 @@ async function loadJSON(path) {
     plugins.forEach(p => {
       const perms = p.permisos || [];
       plGrid.append(h('article', { class: 'sk' },
-        h('div', { class: 'sk-h' }, h('span', { class: 'emo', 'aria-hidden': 'true' }, p.icono || '🔌'), h('div', {}, h('h4', {}, p.nombre), h('span', { class: 'au' }, (p.autor || '') + ' · v' + (p.version || '1')))),
+        h('div', { class: 'sk-h' }, glifo('plugin-' + p.id), h('div', {}, h('h4', {}, p.nombre), h('span', { class: 'au' }, 'de ' + (p.autor || 'la comunidad')))),
         h('p', {}, p.desc),
         h('div', { class: 'tags' }, (p.herramientas || []).map(t => h('span', { class: 'tag' }, t))),
         h('p', { class: 'perm' }, perms.length ? 'Permisos: ' + perms.map(x => x.replace(/^red:/, 'red → ')).join(', ') : 'Sin permisos: solo cálculo local')));

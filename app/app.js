@@ -1484,14 +1484,14 @@ function palItems(q) {
   const themeIt = (k, pre) => { const t = T[k]; return { g: 'Temas', sw: [scn === 'light' ? t.accL : t.acc, t.acc2], t: (pre || '') + t.name, sub: t.desc, on: u.theme === k, run: () => setTheme(k) }; };
   const modelIt = (m, pre) => ({ g: 'Modelos', i: 'layers', t: (pre || '') + m.name, sub: fmtGB(m.size), on: m.name === $('#model').value, run: () => useModel(m.name) });
   if (pal.mode === 'model') return models.map(m => modelIt(m)).filter(x => hit(x.t));
-  if (pal.mode === 'skill') return (window.ZSK ? ZSK.installedSync() : []).map(x => ({ g: 'Skills instaladas', em: x.icono || '✨', img: ZSK.iconUrl(x), t: x.nombre, sub: x.categoria || '', on: !!(cur && cur.skill && cur.skill.id === x.id), run: () => ZSK.use(x.id) })).filter(x => hit(x.t + ' ' + x.sub)).concat(hit('tienda explorar') ? [{ g: 'Más', i: 'sparkle', t: 'Explorar la tienda de Skills', run: () => tab('skills') }] : []);
+  if (pal.mode === 'skill') return (window.ZSK ? ZSK.installedSync() : []).map(x => ({ g: 'Skills instaladas', em: x.icono || '', i: 'sparkle', img: ZSK.iconUrl(x), t: x.nombre, sub: x.categoria || '', on: !!(cur && cur.skill && cur.skill.id === x.id), run: () => ZSK.use(x.id) })).filter(x => hit(x.t + ' ' + x.sub)).concat(hit('tienda explorar') ? [{ g: 'Más', i: 'sparkle', t: 'Explorar la tienda de Skills', run: () => tab('skills') }] : []);
   if (pal.mode === 'theme') return Object.keys(T).map(k => themeIt(k)).filter(x => hit(x.t + ' ' + x.sub));
   const chatIt = (c, g) => ({ g, i: 'chat', t: c.title, sub: dayGroup(c.ts), on: c === cur, run: () => openChat(c.id) });
   const cmds = palCmds().filter(c => hit(c.t + ' ' + (c.kw || '')));
   if (!toks.length) return cmds.concat(sortedChats().filter(c => c.msgs.length).slice(0, 5).map(c => chatIt(c, 'Chats recientes')));
   return cmds
     .concat(models.map(m => modelIt(m, 'Usar ')).filter(x => hit(x.t + ' modelo')))
-    .concat((window.ZSK ? ZSK.installedSync() : []).map(x => ({ g: 'Skills', em: x.icono || '✨', img: ZSK.iconUrl(x), t: 'Skill: ' + x.nombre, sub: x.categoria || '', on: !!(cur && cur.skill && cur.skill.id === x.id), run: () => ZSK.use(x.id) })).filter(x => hit(x.t + ' skill ' + x.sub)))
+    .concat((window.ZSK ? ZSK.installedSync() : []).map(x => ({ g: 'Skills', em: x.icono || '', i: 'sparkle', img: ZSK.iconUrl(x), t: 'Skill: ' + x.nombre, sub: x.categoria || '', on: !!(cur && cur.skill && cur.skill.id === x.id), run: () => ZSK.use(x.id) })).filter(x => hit(x.t + ' skill ' + x.sub)))
     .concat(Object.keys(T).map(k => themeIt(k, 'Tema ')).filter(x => hit(x.t)))
     .concat(sortedChats().filter(c => hit(c.title + ' ' + c.msgs.map(m => m.content).join(' '))).slice(0, 8).map(c => chatIt(c, 'Chats')));
 }
@@ -1501,7 +1501,7 @@ function palRender(keep) {
   items.forEach((it, i) => {
     if (it.g !== g) { g = it.g; h += '<div class="pg" role="presentation">' + esc(g) + '</div>'; }
     h += '<div class="pi" role="option" id="pal-i-' + i + '" data-i="' + i + '" aria-selected="' + (i === pal.sel) + '">' +
-      (it.sw ? '<span class="sw" style="--a:' + it.sw[0] + ';--a2:' + it.sw[1] + '"></span>' : it.img ? '<span class="pem"><img class="zic" alt="" draggable="false" src="' + esc(it.img) + '"></span>' : it.em ? '<span class="pem">' + esc(it.em) + '</span>' : ic(it.i)) + '<span class="pt">' + esc(it.t) + '</span>' +
+      (it.sw ? '<span class="sw" style="--a:' + it.sw[0] + ';--a2:' + it.sw[1] + '"></span>' : it.img ? '<span class="pem">' + (window.ZSK ? ZSK.imgTag(it.img) : '<img class="zic" alt="" draggable="false" src="' + esc(it.img) + '">') + '</span>' : it.em ? '<span class="pem">' + esc(it.em) + '</span>' : ic(it.i)) + '<span class="pt">' + esc(it.t) + '</span>' +
       (it.sub ? '<span class="ps">' + esc(it.sub) + '</span>' : '') + (it.on ? ic('check', 'ok') : '') + (it.k ? it.k.map(x => '<kbd>' + esc(x) + '</kbd>').join('') : '') + '</div>';
   });
   pal.list.innerHTML = h || '<div class="pempty">' + (pal.mode === 'model' && !models.length ? 'No hay modelos instalados' : 'Sin resultados') + '</div>';

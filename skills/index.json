@@ -1,5 +1,5 @@
 {
-  "actualizado": "2026-11-30",
+  "actualizado": "2026-12-01",
   "categorias": [
     "escritura",
     "codigo",
@@ -788,6 +788,26 @@
         "qwen2.5:7b",
         "huihui_ai/qwen3-abliterated:8b",
         "llama3.1:8b"
+      ],
+      "min_params": "3B",
+      "sin_censura": false,
+      "descargas": 0
+    },
+    {
+      "id": "arquitecto-bd",
+      "nombre": "Arquitecto de bases de datos",
+      "autor": "luckicla",
+      "icono": "🗄️",
+      "icono_svg": "iconos/arquitecto-bd.svg",
+      "categoria": "codigo",
+      "desc": "Diseña bases de datos (SQLite, PostgreSQL) a partir de lo que necesitas y escribe las consultas por ti.",
+      "version": "1.0.0",
+      "tipos_entrada": [
+        "texto"
+      ],
+      "modelos_recomendados": [
+        "qwen2.5-coder:7b",
+        "qwen2.5:7b"
       ],
       "min_params": "3B",
       "sin_censura": false,
