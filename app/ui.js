@@ -66,7 +66,7 @@ const ZUI = (() => {
   }
 
   // ---------- menús contextuales ----------
-  // items: { t, i (icono), k (atajo), run, off, danger, check, sub:[…], sep:true, head:'texto', d:'subtítulo', tags:[…], cls }
+  // items: { t, i (icono), img (data URL de icono propio), k (atajo), run, off, danger, check, sub:[…], sep:true, head:'texto', d:'subtítulo', tags:[…], cls }
   let stack = [], mOpener = null, mOnClose = null, typeBuf = '', typeT = 0, subT = 0;
   const closeOne = (m, quick) => {
     if (!m || m.gone) return; m.gone = true;
@@ -103,7 +103,7 @@ const ZUI = (() => {
       if (it.head) return '<div class="mh" role="presentation">' + escH(it.head) + '</div>';
       const tags = (it.tags || []).map(t => '<span class="mtg' + (t.cls ? ' ' + t.cls : '') + '">' + escH(t.t || t) + '</span>').join('');
       return '<button type="button" role="menuitem" class="mi' + (it.danger ? ' danger' : '') + (it.cls ? ' ' + it.cls : '') + '" data-n="' + n + '"' + (it.off ? ' disabled' : '') + (it.sub ? ' aria-haspopup="menu"' : '') + (it.check != null ? ' role="menuitemcheckbox" aria-checked="' + !!it.check + '"' : '') + '>' +
-        '<span class="mic">' + (it.check ? ico('check') : it.i ? ico(it.i) : '') + '</span><span class="mt"><span class="ml">' + escH(it.t) + '</span>' + (it.d ? '<small>' + escH(it.d) + '</small>' : '') + '</span>' + tags +
+        '<span class="mic' + (it.img ? ' img' : '') + '">' + (it.img ? '<img class="zic" alt="" draggable="false" src="' + escH(it.img) + '">' : it.check ? ico('check') : it.i ? ico(it.i) : '') + '</span><span class="mt"><span class="ml">' + escH(it.t) + '</span>' + (it.d ? '<small>' + escH(it.d) + '</small>' : '') + '</span>' + tags +
         (it.k ? '<kbd>' + escH(it.k) + '</kbd>' : '') + (it.sub ? '<span class="msub">' + ico('chev') + '</span>' : '') + '</button>';
     }).join('');
     return el;

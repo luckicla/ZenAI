@@ -109,6 +109,101 @@ function skillParaModelo(skill, modelo, valores = {}) {
 }
 // sync:skill>>
 
+// ---------- iconos (SVG 64×64 saneado → data URL) ----------
+// Fuera del bloque «sync:skill» a propósito: el CLI no pinta iconos. Una skill puede traer icono_svg («iconos/<id>.svg»),
+// o, si es propia, icono_img (data URL PNG/JPEG/WebP/SVG de hasta 64 KB). El SVG se reconstruye con una lista blanca.
+const ICO_MAX = 8 * 1024, IMG_MAX = 64 * 1024;
+const SVG_EL = { svg: 'svg', g: 'g', defs: 'defs', path: 'path', circle: 'circle', ellipse: 'ellipse', rect: 'rect', line: 'line', polyline: 'polyline', polygon: 'polygon', lineargradient: 'linearGradient', radialgradient: 'radialGradient', stop: 'stop', clippath: 'clipPath', use: 'use' };
+const SVG_AT = Object.fromEntries(['id', 'd', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'fx', 'fy', 'width', 'height', 'points', 'transform', 'fill', 'fill-opacity', 'fill-rule', 'clip-rule', 'stroke', 'stroke-width', 'stroke-opacity',
+  'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'opacity', 'offset', 'stop-color', 'stop-opacity', 'gradientUnits', 'gradientTransform', 'spreadMethod', 'clip-path', 'clipPathUnits', 'viewBox', 'preserveAspectRatio', 'xmlns', 'href', 'xlink:href']
+  .map(k => [k.toLowerCase(), k]));
+const svgAtOk = (k, v) => {
+  if (v.length > (k === 'd' || k === 'points' ? 6000 : 400) || /[<&\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v) || /javascript|expression|data:/i.test(v)) return false;
+  if (/url\s*\(/i.test(v)) { const n = (v.match(/url\s*\(/gi) || []).length; return (v.match(/url\(\s*#[\w.-]+\s*\)/g) || []).length === n; }   // solo referencias internas
+  if (k === 'href' || k === 'xlink:href') return /^#[\w.-]+$/.test(v);
+  if (k === 'transform' || k === 'gradientTransform') return /^[\w\s.,()+\-]*$/.test(v);
+  return true;
+};
+// Devuelve el SVG reconstruido (solo etiquetas y atributos de la lista blanca: sin script, on*, style, foreignObject, enlaces ni imágenes externas) o null si no sirve.
+function sanearSvg(txt) {
+  if (typeof txt !== 'string' || txt.length > ICO_MAX) return null;
+  let t = txt.replace(/^﻿/, '').replace(/<\?xml[^>]*\?>/i, '').replace(/<!--[\s\S]*?-->/g, '');
+  if (/<!|<\?/.test(t)) return null;                                     // DOCTYPE, ENTITY, CDATA e instrucciones: fuera
+  const re = /<(\/?)([A-Za-z][\w:.-]*)((?:\s+[^\s=\/>"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*(\/?)>/g;
+  const out = [], pila = []; let m, pos = 0, skip = '', skipN = 0, n = 0, raiz = false, cerrada = false;
+  while ((m = re.exec(t))) {
+    if (!skip && t.slice(pos, m.index).includes('<')) return null;
+    pos = re.lastIndex;
+    const cierra = m[1] === '/', low = m[2].toLowerCase(), auto = m[4] === '/';
+    if (skip) { if (low === skip) { if (cierra) skipN--; else if (!auto) skipN++; if (skipN <= 0) skip = ''; } continue; }
+    const el = SVG_EL[low];
+    if (!el) { if (!cierra && !auto) { skip = low; skipN = 1; } continue; }   // etiqueta no permitida: se descarta con su contenido
+    if (cierra) { if (!pila.length || pila[pila.length - 1] !== el) return null; pila.pop(); out.push('</' + el + '>'); if (!pila.length) cerrada = true; continue; }
+    if (cerrada || (!raiz && el !== 'svg') || (raiz && el === 'svg') || ++n > 400) return null;
+    raiz = true;
+    const at = []; let ns = false;
+    for (const a of m[3].matchAll(/([^\s=\/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) {
+      const k = SVG_AT[a[1].toLowerCase()]; if (!k) continue;                  // on*, style, class… no están en la lista
+      const v = a[2] != null ? a[2] : a[3] != null ? a[3] : a[4] != null ? a[4] : ''; if (!svgAtOk(k, v)) continue;
+      if ((k === 'href' || k === 'xlink:href') && el !== 'use') continue;
+      if (k === 'xmlns') { ns = true; continue; }
+      at.push(k + '="' + v.replace(/"/g, '&quot;') + '"');
+    }
+    if (el === 'use' && !at.some(x => /^(xlink:)?href=/.test(x))) { if (!auto) { skip = low; skipN = 1; } continue; }   // use sin referencia interna: fuera
+    if (el === 'svg') at.unshift('xmlns="http://www.w3.org/2000/svg"', 'xmlns:xlink="http://www.w3.org/1999/xlink"');
+    void ns;
+    out.push('<' + el + (at.length ? ' ' + at.join(' ') : '') + (auto ? '/>' : '>')); if (!auto) pila.push(el); else if (el === 'svg') cerrada = true;
+  }
+  if (!skip && t.slice(pos).includes('<')) return null;
+  if (!raiz || pila.length || skip) return null;
+  const r = out.join('');
+  return /^<svg [^>]*(viewBox|width)=/.test(r) && r.length <= ICO_MAX ? r : null;
+}
+const svgUrl = s => 'data:image/svg+xml;base64,' + Buffer.from(s, 'utf8').toString('base64');
+// data URL de imagen propia (icono_img) → data URL saneado o null. PNG/JPEG/WebP por su firma (≤ 1024 px) y SVG por sanearSvg; máx. 64 KB.
+function validarImg(u) {
+  const m = typeof u === 'string' && u.length <= 100000 ? /^data:image\/(png|jpeg|webp|svg\+xml);base64,([A-Za-z0-9+\/]+={0,2})$/.exec(u) : null;
+  if (!m) return null;
+  const b = Buffer.from(m[2], 'base64'); if (!b.length || b.length > IMG_MAX) return null;
+  if (m[1] === 'svg+xml') { const s = sanearSvg(b.toString('utf8')); return s ? svgUrl(s) : null; }
+  if (m[1] === 'png') { if (b.length < 24 || b.readUInt32BE(0) !== 0x89504e47 || b.readUInt32BE(16) > 1024 || b.readUInt32BE(20) > 1024) return null; }
+  else if (m[1] === 'jpeg') { if (b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff) return null; }
+  else if (b.length < 12 || b.toString('latin1', 0, 4) !== 'RIFF' || b.toString('latin1', 8, 12) !== 'WEBP') return null;
+  return 'data:image/' + m[1] + ';base64,' + m[2];
+}
+const REL_ICONO = { skills: id => new RegExp('^iconos/' + id + '\\.svg$'), plugins: () => /^icono\.svg$/ };
+// Skill validada + campos de icono (icono_svg si es la ruta esperada; icono_img si es un data URL válido)
+function validarSkillUI(s) {
+  const v = validarSkill(s); if (!v.ok) return v;
+  if (s && typeof s.icono_svg === 'string' && REL_ICONO.skills(v.skill.id).test(s.icono_svg)) v.skill.icono_svg = s.icono_svg;
+  if (s && s.icono_img != null && s.icono_img !== '') { const u = validarImg(s.icono_img); if (!u) return { ok: false, error: 'El icono propio no es válido (PNG, JPEG, WebP o SVG de hasta 64 KB).' }; v.skill.icono_img = u; }
+  return v;
+}
+function leerSvgUrl(f) {
+  try { const st = fs.statSync(f); if (!st.isFile() || st.size > ICO_MAX) return null; const s = sanearSvg(fs.readFileSync(f, 'utf8')); return s ? svgUrl(s) : null; } catch { return null; }
+}
+const relIcono = (tipo, id) => (tipo === 'skills' ? 'iconos/' + id + '.svg' : id + '/icono.svg');
+const fIconoCache = (ctx, tipo, id) => path.join(ctx.userData, 'cache', 'iconos', tipo, id + '.svg');
+const fIconoRes = (ctx, tipo, id) => (tipo === 'skills' ? path.join(ctx.resDir, 'iconos', id + '.svg') : path.join(ctx.resDir, id, 'icono.svg'));
+// icono de la TIENDA: caché → copia incluida (síncrono)
+const iconoTiendaSync = (ctx, tipo, id) => leerSvgUrl(fIconoCache(ctx, tipo, id)) || leerSvgUrl(fIconoRes(ctx, tipo, id));
+// … y si no está, se baja de raw GitHub y se guarda en la caché
+async function iconoTienda(ctx, tipo, id) {
+  const l = iconoTiendaSync(ctx, tipo, id); if (l) return l;
+  try {
+    const r = await (ctx.fetchFn || fetch)((ctx.base || RAW) + tipo + '/' + relIcono(tipo, id), { headers: { 'User-Agent': 'ZenAI' }, signal: AbortSignal.timeout(ctx.timeout || 4000) });
+    if (!r.ok) return null;
+    const t = await r.text(), s = sanearSvg(t); if (!s) return null;
+    try { escribir(fIconoCache(ctx, tipo, id), s); } catch {}
+    return svgUrl(s);
+  } catch { return null; }
+}
+// índice de la tienda con icono_url en cada entrada que tenga icono_svg válido (copia: no toca el índice en memoria)
+function conIconos(ctx, tipo, idx) {
+  if (!idx || !Array.isArray(idx[tipo])) return idx;
+  return { ...idx, [tipo]: idx[tipo].map(e => { const u = typeof e.icono_svg === 'string' && REL_ICONO[tipo](e.id).test(e.icono_svg) ? iconoTiendaSync(ctx, tipo, e.id) : null; return u ? { ...e, icono_url: u } : e; }) };
+}
+
 // ---------- índice y archivos: vivo → caché → copia incluida ----------
 // ctx = { userData, resDir (resources/skills o ../skills), fetchFn?, base? (para pruebas), timeout? }
 const leerJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
@@ -144,24 +239,26 @@ async function indice(ctx, tipo, force) {
 
 // ---------- skills instaladas ----------
 const dirSkills = ctx => path.join(ctx.userData, 'skills');
+const fIconoInst = (ctx, id) => path.join(dirSkills(ctx), 'iconos', id + '.svg');
+const urlIcono = (ctx, s, propia) => s.icono_img || leerSvgUrl(fIconoInst(ctx, s.id)) || (propia ? null : iconoTiendaSync(ctx, 'skills', s.id));
 const fSkill = (ctx, id) => path.join(dirSkills(ctx), id + '.json');
 function idOk(id) { if (typeof id !== 'string' || !SK_ID.test(id)) throw new Error('El id de la skill no es válido.'); return id; }
 function listar(ctx) {
   let fs_ = []; try { fs_ = fs.readdirSync(dirSkills(ctx)).filter(n => n.endsWith('.json')); } catch {}
   const out = [];
   for (const n of fs_) {
-    const j = leerJson(path.join(dirSkills(ctx), n)), v = j && validarSkill(j);
-    if (v && v.ok && v.skill.id + '.json' === n) out.push({ ...v.skill, propia: j.propia === true });
+    const j = leerJson(path.join(dirSkills(ctx), n)), v = j && validarSkillUI(j);
+    if (v && v.ok && v.skill.id + '.json' === n) { const u = urlIcono(ctx, v.skill, j.propia === true); out.push({ ...v.skill, propia: j.propia === true, ...(u ? { icono_url: u } : {}) }); }
   }
   return out.sort((a, b) => a.nombre.localeCompare(b.nombre));
 }
 // instalada → o la de la tienda (viva → copia incluida)
 async function obtener(ctx, id) {
   idOk(id);
-  const j = leerJson(fSkill(ctx, id)), v = j && validarSkill(j);
-  if (v && v.ok) return { ...v.skill, propia: j.propia === true, instalada: true };
-  const t = await deTienda(ctx, id);
-  return { ...t, propia: false, instalada: false };
+  const j = leerJson(fSkill(ctx, id)), v = j && validarSkillUI(j);
+  if (v && v.ok) { const u = urlIcono(ctx, v.skill, j.propia === true); return { ...v.skill, propia: j.propia === true, instalada: true, ...(u ? { icono_url: u } : {}) }; }
+  const t = await deTienda(ctx, id), u = await iconoTienda(ctx, 'skills', id);
+  return { ...t, propia: false, instalada: false, ...(u ? { icono_url: u } : {}) };
 }
 async function deTienda(ctx, id) {
   idOk(id);
@@ -169,7 +266,7 @@ async function deTienda(ctx, id) {
   try { j = await vivo(ctx, 'skills/' + id + '.json'); } catch (e) { ultimo = e; }
   if (!j) j = leerJson(path.join(ctx.resDir, id + '.json'));
   if (!j) throw new Error(ultimo && /HTTP 404/.test(ultimo.message) ? 'La skill «' + id + '» no existe en la tienda.' : 'No pude descargar la skill (¿sin conexión?) y no hay copia incluida.');
-  const v = validarSkill(j);
+  const v = validarSkillUI(j);
   if (!v.ok) throw new Error('La skill de la tienda no es válida: ' + v.error);
   if (v.skill.id !== id) throw new Error('La skill descargada no coincide con su id.');
   return v.skill;
@@ -178,19 +275,23 @@ async function instalar(ctx, id) {
   const s = await deTienda(ctx, id), f = fSkill(ctx, id), prev = leerJson(f);
   if (prev && prev.propia === true) throw new Error('Ya tienes una skill propia con ese id. Bórrala antes de instalar la de la tienda.');
   escribir(f, { ...s, propia: false });
-  return { ...s, propia: false, instalada: true };
+  const u = s.icono_svg ? await iconoTienda(ctx, 'skills', id) : null;     // el icono de la tienda se guarda con la skill instalada
+  if (u) { try { escribir(fIconoInst(ctx, id), Buffer.from(u.split(',')[1], 'base64').toString('utf8')); } catch {} }
+  return { ...s, propia: false, instalada: true, ...(u ? { icono_url: u } : {}) };
 }
-function quitar(ctx, id) { idOk(id); try { fs.rmSync(fSkill(ctx, id), { force: true }); } catch {} return true; }
+function quitar(ctx, id) { idOk(id); try { fs.rmSync(fSkill(ctx, id), { force: true }); fs.rmSync(fIconoInst(ctx, id), { force: true }); } catch {} return true; }
 // propias: valida, no pisa una skill de la tienda ya instalada
 function guardar(ctx, obj) {
   const o = obj && typeof obj === 'object' && !Array.isArray(obj) ? { ...obj } : obj;
   if (o && typeof o === 'object' && !o.id && o.nombre) o.id = skIdDe(o.nombre);
-  const v = validarSkill(o);
+  const v = validarSkillUI(o);
   if (!v.ok) throw new Error(v.error);
   const prev = leerJson(fSkill(ctx, v.skill.id));
   if (prev && prev.propia !== true) throw new Error('Ya hay una skill de la tienda con el id «' + v.skill.id + '». Usa otro id para la tuya.');
+  delete v.skill.icono_svg;                                            // una skill propia no lleva archivo de la tienda: solo icono_img
   escribir(fSkill(ctx, v.skill.id), { ...v.skill, propia: true });
-  return { ...v.skill, propia: true, instalada: true };
+  try { fs.rmSync(fIconoInst(ctx, v.skill.id), { force: true }); } catch {}
+  return { ...v.skill, propia: true, instalada: true, ...(v.skill.icono_img ? { icono_url: v.skill.icono_img } : {}) };
 }
 function importarArchivo(ctx, ruta) {
   let st; try { st = fs.statSync(ruta); } catch { throw new Error('No puedo leer el archivo.'); }
@@ -199,4 +300,4 @@ function importarArchivo(ctx, ruta) {
   return guardar(ctx, j);
 }
 
-module.exports = { RAW, SK_ID, validarSkill, skillParaModelo, skIdDe, indice, listar, obtener, deTienda, instalar, quitar, guardar, importarArchivo, escribir, leerJson, vivo };
+module.exports = { sanearSvg, validarImg, validarSkillUI, leerSvgUrl, svgUrl, iconoTienda, iconoTiendaSync, conIconos, ICO_MAX, RAW, SK_ID, validarSkill, skillParaModelo, skIdDe, indice, listar, obtener, deTienda, instalar, quitar, guardar, importarArchivo, escribir, leerJson, vivo };

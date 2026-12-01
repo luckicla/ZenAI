@@ -63,7 +63,9 @@ async function saveUI(patch) {
 }
 async function saveCfg(patch) { CFG = (await call('cfg:set', patch)) || { ...CFG, ...patch }; eco = !!CFG.ahorro; window.ZTheme.apply(UI, eco); return CFG; }
 // num_ctx sale del plan de memoria (RAM del equipo y modelo); en Ahorro el tope es 8192 y 2 hilos
-const opts = () => ({ num_thread: eco ? 2 : 4, num_ctx: (PLAN && PLAN.num_ctx) || (eco ? 2048 : 4096), temperature: +CFG.temp });
+// num_ctx REAL de un chat = min(plan, tope del chat): el mismo en chat, resumen y precarga. num_thread/num_batch/keep_alive los fija main.js (tuneChat) para todos: si difirieran, Ollama recargaría el modelo.
+const numOf = chat => Math.min((PLAN && PLAN.num_ctx) || (eco ? 2048 : 4096), (chat && chat.ctxCap) || 1e9);
+const opts = num => ({ num_ctx: num || numOf(cur), temperature: +CFG.temp });
 const keepAlive = () => (eco ? '10m' : '2h');      // recargar el modelo en cada mensaje es lo que hacía parecer colgada la app
 const ctxLabel = n => (n >= 1024 ? Math.round(n / 1024) + 'k' : String(n));
 let planTok = 0;
@@ -73,6 +75,41 @@ async function refreshPlan() {
   if (tok === planTok) { PLAN = p; syncCtxChip(); const o = $('#s-mem-o'); if (o) o.innerHTML = memNote(); }
   return p;
 }
+// ---------- precarga del modelo ----------
+// Si el modelo no está cargado (/api/ps) se carga en segundo plano con las MISMAS options que el chat (main.js: model:warm), para que la primera respuesta no espere.
+// Al abrir con el motor listo, al cambiar de modelo y al empezar a escribir (300 ms). Indicador discreto en el chip del modelo: «cargando… 12 s» / «listo».
+const warmSt = { model: '', state: '', until: 0, t0: 0, last: 0, busy: false, tick: 0, timer: 0 };
+function paintWarm() {
+  const el = $('#warm-ind'); if (!el) return;
+  const on = warmSt.state === 'cargando' || (warmSt.state === 'listo' && Date.now() < warmSt.until);
+  el.hidden = !on; el.dataset.s = on ? warmSt.state : '';
+  el.textContent = !on ? '' : warmSt.state === 'cargando' ? 'cargando… ' + Math.max(1, Math.round((Date.now() - warmSt.t0) / 1000)) + ' s' : 'listo';
+}
+function setWarm(state, until) {
+  warmSt.state = state; warmSt.until = until || 0; clearInterval(warmSt.tick);
+  clearTimeout(warmSt.exp); if (until) warmSt.exp = setTimeout(paintWarm, Math.min(Math.max(0, until - Date.now()) + 50, 2147483000));   // al caducar keep_alive, el «listo» se apaga solo
+  if (state === 'cargando') warmSt.tick = setInterval(paintWarm, 1000);
+  paintWarm();
+}
+async function warmCheck(force) {
+  const m = $('#model').value, now = Date.now();
+  if (!m || (engine.state !== 'ready' && engine.state !== 'remote') || compacting) return;
+  if (m !== warmSt.model) { warmSt.model = m; setWarm(''); bg.descartar(); force = true; }
+  if (warmSt.busy || streaming) return;
+  if (!force && (now - warmSt.last < 3000 || (warmSt.state === 'listo' && now < warmSt.until - 30000))) return;   // ya cargado y con tiempo: no hace falta ni preguntar
+  warmSt.last = now; warmSt.busy = true;
+  const cap = (cur && cur.ctxCap) || 0;
+  try {
+    const st = await call('model:status', m, cap);
+    if (m !== $('#model').value) return;
+    if (st.cargado) { setWarm('listo', (Date.parse(st.expira) || now + 240000)); return; }
+    warmSt.t0 = st.cargando ? now - st.desde : now; setWarm('cargando');
+    const r = await call('model:warm', m, cap);
+    if (m !== $('#model').value) return;
+    setWarm(r && r.ok ? 'listo' : '', Date.now() + (eco ? 240000 : 540000));
+  } catch { setWarm(''); } finally { warmSt.busy = false; }
+}
+function warmSched(ms, force) { clearTimeout(warmSt.timer); warmSt.timer = setTimeout(() => warmCheck(force), ms); }
 // ---------- medidor de contexto ----------
 // Cifras exactas: prompt_eval_count + eval_count del último trozo de Ollama, guardadas en el chat. Antes de la primera respuesta, caracteres / 3,5 (≈).
 const fmtN = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
@@ -87,9 +124,28 @@ function ctxParts(chat) {                         // estimaciones por partes (ca
 }
 function ctxState(chat) {
   const lim = ctxLimit(chat); if (!lim) return null;
-  const c = chat && chat.ctx, exact = !!c, parts = ctxParts(chat);
-  const used = exact ? c.p + c.e : parts.sys + parts.hist + parts.adj, pct = used / lim * 100;
-  return { lim, used, exact, pct, lvl: pct >= 90 ? 'red' : pct >= 75 ? 'amber' : '', parts, c };
+  const lv = LIVE && streaming && LIVE.chat === chat ? LIVE : null;                 // generando: previsión en vivo (prompt estimado + ~1 token por trozo)
+  const c = chat && chat.ctx, exact = !lv && !!c, parts = ctxParts(chat);
+  const used = lv ? lv.p + lv.e : exact ? c.p + c.e : parts.sys + parts.hist + parts.adj, pct = used / lim * 100;
+  return { lim, used, exact, live: lv, pct, pend: PEND, pendPct: PEND / lim * 100, lvl: pct >= 90 ? 'red' : pct >= 75 ? 'amber' : '', parts, c };
+}
+// Tiempo real: LIVE (generación, ≤ 1 actualización cada 150 ms) y PEND (≈ tokens del mensaje que se está escribiendo, con debounce de 150 ms)
+let LIVE = null, PEND = 0, ctxT = 0, pendT = 0;
+function ctxLive() {
+  if (ctxT) return;
+  ctxT = setTimeout(() => {
+    ctxT = 0; if (!LIVE) return;
+    if (LIVE.t0 && LIVE.e > 2) { LIVE.tps = LIVE.e / Math.max(.05, (Date.now() - LIVE.t0) / 1000); if (LIVE.chat === cur) $('#tps').textContent = LIVE.tps.toFixed(1) + ' tok/s'; }
+    syncCtxChip();
+  }, 150);
+}
+function ctxPendSched() {
+  clearTimeout(pendT);
+  pendT = setTimeout(() => {
+    const inp = $('#inp'); if (!inp) return;
+    PEND = (inp.value ? estTok(inp.value.length) : 0) + (typeof ATT !== 'undefined' && ATT.est ? ATT.est() : 0);
+    syncCtxChip();
+  }, 150);
 }
 const ctxPctOf = c => (c && c.ctx ? (c.ctx.p + c.ctx.e) / (c.ctx.num || ctxLimit(c) || 1) * 100 : 0);
 function syncCtxChip() {
@@ -98,7 +154,11 @@ function syncCtxChip() {
   c.dataset.lvl = st.lvl;
   c.querySelector('span').textContent = (st.exact ? '' : '≈ ') + fmtN(st.used) + ' / ' + fmtN(st.lim) + ' · ' + Math.round(st.pct) + ' %';
   const rg = c.querySelector('svg'); rg.style.setProperty('--v', String(Math.min(100, st.pct)));
-  c.setAttribute('aria-label', 'Contexto: ' + fmtN(st.used) + ' de ' + fmtN(st.lim) + ' tokens (' + Math.round(st.pct) + ' %)');
+  let pr = rg.querySelector('.p');                // parte «pendiente»: lo que ocuparía el mensaje que se está escribiendo
+  if (!pr) { pr = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); pr.setAttribute('class', 'p'); pr.setAttribute('cx', '10'); pr.setAttribute('cy', '10'); pr.setAttribute('r', '7.5'); pr.setAttribute('pathLength', '100'); rg.insertBefore(pr, rg.querySelector('.v')); }
+  pr.style.strokeDashoffset = String(100 - Math.min(100, st.pct + st.pendPct)); pr.style.opacity = st.pend ? '' : '0';
+  if (st.pend) c.querySelector('span').textContent += ' · ≈ +' + fmtN(st.pend);
+  c.setAttribute('aria-label', 'Contexto: ' + fmtN(st.used) + ' de ' + fmtN(st.lim) + ' tokens (' + Math.round(st.pct) + ' %)' + (st.pend ? ', mensaje pendiente ≈ ' + fmtN(st.pend) : ''));
   if (!$('#ctx-pop').hidden) ctxPopFill();
 }
 const ctxNote = st => st.lvl ? 'A partir de aquí el modelo empieza a olvidar o inventar; se resumirá solo.' : '';
@@ -106,18 +166,18 @@ function ctxPopFill() {
   const st = ctxState(cur), p = PLAN, pop = $('#ctx-pop'); if (!st) return;
   const row = (l, v) => '<div class="cr"><span>' + l + '</span><b>' + v + '</b></div>';
   const t = n => '≈ ' + fmtN(n);
-  const res = st.exact ? st.c.e : 0, hist = st.exact ? Math.max(0, st.c.p - st.parts.sys - st.parts.adj) : st.parts.hist;
+  const res = st.live ? st.live.e : st.exact ? st.c.e : 0, hist = st.exact ? Math.max(0, st.c.p - st.parts.sys - st.parts.adj) : st.parts.hist;
   const kb = p && p.kvBytesToken ? Math.round(p.kvBytesToken / 1024) + ' KB' : null;
   const ram = !p ? '' : p.remoto ? 'Equipo remoto: no conozco su RAM, uso un contexto prudente.' : 'RAM del equipo: ' + p.ramTotal + ' GB' + (p.modeloGB ? ' · modelo: ' + p.modeloGB + ' GB' : '') + (kb ? ' · caché de ' + kb + '/token (' + p.kv + ')' : '') +
     (p.ramLibre != null ? ' · libre ahora: ' + p.ramLibre + ' GB' : '') + (p.ahorro && p.ctx_ram && p.ctx_ram > 8192 ? '. El modo Ahorro lo limita a 8k; sin él cabrían ' + ctxLabel(p.ctx_ram) + '.' : '');
   const LIM = { modelo: 'lo que admite el modelo', ram: 'tu RAM libre', tope: 'el tope de seguridad', ahorro: 'el modo Ahorro' }, limTxt = p && p.limite && LIM[p.limite] ? 'Ahora lo limita ' + LIM[p.limite] + '.' : '';
   const busy = !!streaming || compacting;
-  pop.innerHTML = '<div class="ch2"><b>Contexto de este chat</b><span class="lvl">' + (st.exact ? 'exacto' : 'estimado ≈') + '</span></div>' +
+  pop.innerHTML = '<div class="ch2"><b>Contexto de este chat</b><span class="lvl">' + (st.live ? 'en vivo' : st.exact ? 'exacto' : 'estimado ≈') + '</span></div>' +
     '<div class="cbig ' + st.lvl + '"><b>' + (st.exact ? '' : '≈ ') + fmtN(st.used) + '</b><span> / ' + fmtN(st.lim) + ' tokens · ' + Math.round(st.pct) + ' %</span></div>' +
-    '<div class="bar ' + st.lvl + '"><i style="--p:' + (Math.min(100, st.pct) / 100) + '"></i></div>' +
+    '<div class="bar ' + st.lvl + '"><i style="--p:' + (Math.min(100, st.pct) / 100) + '"></i>' + (st.pend ? '<em style="left:' + Math.min(100, st.pct) + '%;width:' + Math.max(0, Math.min(100 - st.pct, st.pendPct)) + '%"></em>' : '') + '</div>' +
     (ctxNote(st) ? '<p class="cwarn ' + st.lvl + '">' + ctxNote(st) + '</p>' : '') +
     '<div class="ctab">' + row('Instrucciones y resumen', t(st.parts.sys)) + row('Historial', t(hist)) + (st.parts.adj ? row('Adjuntos', t(st.parts.adj)) : '') +
-    row('Última respuesta', st.exact ? fmtN(res) : '—') + row('Límite', fmtN(st.lim)) + row('Velocidad', st.exact && st.c.tps ? st.c.tps + ' tokens/s' : '—') + '</div>' +
+    (st.pend ? row('Mensaje pendiente', t(st.pend)) : '') + row(st.live ? 'Respuesta (en curso)' : 'Última respuesta', st.exact || st.live ? fmtN(res) : '—') + row('Límite', fmtN(st.lim)) + row('Velocidad', st.live ? (st.live.tps ? st.live.tps.toFixed(1) + ' tokens/s' : '—') : st.exact && st.c.tps ? st.c.tps + ' tokens/s' : '—') + '</div>' +
     (ram || limTxt ? '<p class="cram">' + esc((limTxt ? limTxt + ' ' : '') + ram) + '</p>' : '') +
     '<div class="cact"><button class="btn sm" id="cx-compact" type="button"' + (busy || !cur || cur.msgs.length < 3 ? ' disabled' : '') + '>Compactar ahora</button><button class="btn sm" id="cx-new" type="button"' + (busy || !cur || !cur.msgs.length ? ' disabled' : '') + '>Nuevo chat con resumen</button></div>';
 }
@@ -290,7 +350,7 @@ function fillSelects() {
 }
 function syncModelChip() {
   const m = $('#model').value, c = m && catOf(m);
-  $('#model-name').textContent = m ? mdl(m) : 'Sin modelo'; refreshPlan(); ATT.sync();
+  $('#model-name').textContent = m ? mdl(m) : 'Sin modelo'; refreshPlan(); ATT.sync(); warmSched(150);
   document.documentElement.dataset.unc = c && c.sin_censura ? '1' : '0';   // «Sin filtros» del estilo Ciberseguridad solo si el modelo es sin_censura en el catálogo
   syncCaps();
 }
@@ -673,19 +733,19 @@ function footHtml(m) {
     '<button class="mbtn" data-regen type="button" title="Volver a generar">' + ic('refresh') + '<span>Regenerar</span></button>' +
     (isCut(m) ? '<button class="mbtn" data-cont type="button" title="Seguir donde se cortó">' + ic('next') + '<span>Continuar</span></button>' : '') +
     '<button class="ibtn" data-more type="button" title="Más acciones" aria-label="Más acciones">' + ic('dots') + '</button>' +
-    '<span class="meta">' + esc(m.meta || '') + '</span>' + (m.stopped ? '<span class="stopd">Detenido</span>' : '');
+    '<span class="meta">' + esc(m.meta || '') + '</span>' + (m.stopped ? '<span class="stopd">' + (m.interrupted ? 'interrumpida' : 'Detenido') + '</span>' : '');
 }
 const greet = () => { const h = new Date().getHours(); return (h < 6 ? 'Buenas noches' : h < 13 ? 'Buenos días' : h < 21 ? 'Buenas tardes' : 'Buenas noches') + '. ¿En qué te ayudo?'; };
 function heroHtml() {
   const none = !models.length && (engine.state === 'ready' || engine.state === 'remote'), sk = cur && cur.skill, full = sk && window.ZSK && ZSK.cached(sk.id);
   if (sk && !full && window.ZSK) ZSK.fetch(sk.id).then(x => { if (x && cur && cur.skill && cur.skill.id === sk.id && !cur.msgs.length) renderChat(true); });
-  const ideas = (full && full.sugerencias && full.sugerencias.length ? full.sugerencias.slice(0, 4).map((t, i) => [sk.icono || '✨', t]) : IDEAS);
+  const ideas = (full && full.sugerencias && full.sugerencias.length ? full.sugerencias.slice(0, 4).map((t, i) => [window.ZSK ? ZSK.icoHtml(sk, 'skills') : esc(sk.icono || '✨'), t]) : IDEAS);
   const insk = !sk && window.ZSK ? ZSK.installedSync().filter(x => x.id).slice(0, 5) : [];
   return '<div class="hero cascade"><img src="' + logoSrc() + '" data-logo width="46" height="46" alt="" style="--i:0">' + (none
     ? '<h1 class="greet" style="--i:1">Aún no tienes ningún modelo</h1><p class="sub" style="--i:2">Baja uno para empezar. Todo se queda en tu equipo.</p><button class="btn pri" id="first-model" type="button" style="--i:3">Bajar ' + esc(initialModel()) + '</button>'
     : '<h1 class="greet" style="--i:1">' + (sk ? esc(sk.nombre) : greet()) + '</h1><p class="sub" style="--i:2">' + (sk ? 'Skill activa en este chat. Prueba con una de estas ideas o escribe lo tuyo.' : IS_MAC ? 'Tu IA. En tu Mac. Sin nube.' : 'Tu IA. En tu ordenador. Sin nube.') + '</p><div class="ideas">' +
-      ideas.map(([l, t], i) => '<button class="idea' + (sk ? ' sk' : '') + '" type="button" data-p="' + esc(t) + '" style="--i:' + (3 + i) + '"><small>' + (sk ? esc(l) + ' Sugerencia' : l) + '</small><span>' + esc(t) + '</span></button>').join('') + '</div>' +
-      (insk.length ? '<div class="skchips" style="--i:8"><span>Skills</span>' + insk.map(x => '<button class="skchip" type="button" data-skp="' + esc(x.id) + '"><b>' + esc(x.icono || '✨') + '</b>' + esc(x.nombre) + '</button>').join('') + '<button class="skchip more" type="button" data-skall>Ver todas</button></div>' : '')) + '</div>';
+      ideas.map(([l, t], i) => '<button class="idea' + (sk ? ' sk' : '') + '" type="button" data-p="' + esc(t) + '" style="--i:' + (3 + i) + '"><small>' + (sk ? l + ' Sugerencia' : l) + '</small><span>' + esc(t) + '</span></button>').join('') + '</div>' +
+      (insk.length ? '<div class="skchips" style="--i:8"><span>Skills</span>' + insk.map(x => '<button class="skchip" type="button" data-skp="' + esc(x.id) + '"><b>' + ZSK.icoHtml(x, 'skills') + '</b>' + esc(x.nombre) + '</button>').join('') + '<button class="skchip more" type="button" data-skall>Ver todas</button></div>' : '')) + '</div>';
 }
 function renderChat(force) {
   const box = $('#thread'); syncCtxChip(); shown = cur;
@@ -700,7 +760,7 @@ function renderChat(force) {
   box.appendChild(frag); paintCompact();
   const sc2 = $('#msgs'); sc2.scrollTop = sc2.scrollHeight; $('#jump').hidden = true;
 }
-const heroKey = () => [models.length ? 1 : 0, engine.state, cur && cur.skill ? cur.skill.id : '', window.ZSK ? ZSK.installedSync().map(x => x.id + (x.icono || '')).join(',') : ''].join('|');
+const heroKey = () => [models.length ? 1 : 0, engine.state, cur && cur.skill ? cur.skill.id : '', window.ZSK ? ZSK.installedSync().map(x => x.id + (x.icono || '') + (x.icono_url ? '+' : '')).join(',') : ''].join('|');
 // recargas por cambios de modelos / catálogo / motor: solo se repinta si lo que se ve (el estado vacío) cambiaría
 function softChat() { if (streaming || (cur && cur.msgs.length)) return; if (heroKey() !== heroSig || shown !== cur) renderChat(true); }
 const quoteOf = t => String(t || '').trim().split('\n').map(l => '> ' + l).join('\n') + '\n\n';
@@ -753,12 +813,13 @@ const busyHere = () => !!(streaming && streaming.chat === cur);
 function syncSend() { const b = $('#send'); b.disabled = streaming ? !busyHere() : (!$('#inp').value.trim() && !ATT.count()); }
 function syncBusy() {
   const b = $('#send'), on = busyHere(), other = !!streaming && !on;
-  b.innerHTML = ic(on ? 'stop' : 'arrow-up'); b.setAttribute('aria-label', on ? 'Parar' : 'Enviar');
-  b.title = on ? 'Parar (Esc)' : other ? 'Otro chat está generando' : 'Enviar'; b.classList.toggle('busy', on); syncSend();
+  const typed = on && !!($('#inp').value.trim() || ATT.count());   // generando y con texto escrito: el botón envía (corta y manda)
+  b.innerHTML = ic(on && !typed ? 'stop' : 'arrow-up'); b.setAttribute('aria-label', on && !typed ? 'Parar' : 'Enviar');
+  b.title = typed ? 'Cortar y enviar' : on ? 'Parar (Esc)' : other ? 'Otro chat está generando' : 'Enviar'; b.classList.toggle('busy', on && !typed); syncSend();
   $('#msgs').setAttribute('aria-busy', String(on)); if (!on) $('#jump').hidden = true; $('#composer').classList.toggle('waiting', on && !!streaming.waiting);
 }
 const setBusy = () => syncBusy();
-function autosize() { const t = $('#inp'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px'; syncSend(); }
+function autosize() { const t = $('#inp'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px'; syncSend(); ctxPendSched(); }
 function cancelEdit() {
   if (!edit) return;
   edit = null; $('#editbar').hidden = true; $('#inp').value = ''; ATT.clear(); autosize(); $$('#thread .msg.dim').forEach(e => e.classList.remove('dim'));
@@ -784,7 +845,7 @@ function stopStream() { if (!streaming) return; streaming.cancelled = true; call
 function chatOnce(model, messages, s) {
   return new Promise(res => {
     let t = '';
-    startStream('/api/chat', { model, messages, stream: true, keep_alive: keepAlive(), options: { ...opts(), temperature: 0.2 } }, d => {
+    startStream('/api/chat', { model, messages, stream: true, keep_alive: keepAlive(), options: { ...opts(s.num), temperature: 0.2 } }, d => {
       for (const it of d.items) if (it.message && it.message.content) t += it.message.content;
       if (d.done) res(d.error || d.aborted ? null : t.trim());
     }).then(id => { if (id) { s.id = id; if (s.cancelled) call('abort', id); } });
@@ -793,6 +854,17 @@ function chatOnce(model, messages, s) {
 const clipMsg = c => (c.length > 3000 ? c.slice(0, 2000) + ' […] ' + c.slice(-800) : c);
 const sysChars = chat => (CFG.sistema || '').length + ((chat && chat.skillChars) || 0);
 const cmpCard = (i, n) => '<div class="cmpc" role="status"><div class="cb"><b>Resumiendo la conversación para que quepa</b> <span class="mut">(' + i + '/' + n + ')</span><div class="bar"><i style="--p:' + (n ? (i - 1) / n : 0) + '"></i></div></div><button class="btn sm" type="button" data-cmp-skip title="Seguir sin resumir: se envía solo lo reciente">Omitir</button></div>';
+// Resumen en 2.º plano (rendimiento.js): tras una respuesta, si el contexto pasa del 60 %, se prepara con el mismo modelo y las mismas opciones mientras el usuario lee.
+// No toca el chat hasta que hace falta (75 %, en compactIfNeeded): así el prefijo del prompt y su caché no cambian antes. Se cancela al enviar, al cambiar de modelo o al compactar a mano.
+const bg = ZPerf.compactador({ resumir: (model, messages, signal, num) => {
+  const sx = { cancelled: signal.aborted, id: null, num }; signal.addEventListener('abort', () => { sx.cancelled = true; if (sx.id) call('abort', sx.id); });
+  return chatOnce(model, messages, sx);
+} });
+let bgTimer = 0;
+function bgSched(chat, model) {
+  clearTimeout(bgTimer);
+  bgTimer = setTimeout(() => { if (streaming || compacting || !chats.includes(chat) || (engine.state !== 'ready' && engine.state !== 'remote')) return; bg.preparar(chat, { num: numOf(chat), pct: ctxPctOf(chat), model }); }, 2000);
+}
 // o.force: compactar aunque no haga falta (botones del medidor de contexto); o.all: incluye el último mensaje; o.keep: mensajes recientes que se conservan.
 // Muestra progreso (tarjeta en el mensaje o s.progress) y se puede omitir (s.skip) o cancelar (s.cancelled).
 // Al terminar, s.compacted indica si se resumió algo y s.failed si no se pudo resumir.
@@ -801,13 +873,19 @@ async function compactIfNeeded(chat, model, s, body, o) {
   const num = Math.min((PLAN && PLAN.num_ctx) || (eco ? 2048 : 4096), chat.ctxCap || 1e9), start = chat.sumUpTo || 0, hist = o.all ? chat.msgs.slice(start) : chat.msgs.slice(start, -1);
   const keep = o.keep != null ? o.keep : COMPACT_KEEP;
   const chars = hist.reduce((n, m) => n + (m.content || '').length, 0) + (chat.summary || '').length + sysChars(chat);
+  s.num = num;                                    // chatOnce manda este num_ctx (el mismo del chat)
+  if (o.force) bg.descartar();
+  else {                                          // resumen en 2.º plano: si estorba (en curso) se cancela; si está listo y se pasó del 75 %, se aplica sin esperar
+    bg.cancelar();
+    if ((estTok(chars) > num * 0.75 || ctxPctOf(chat) >= ZPerf.UMBRAL) && hist.length > keep + 1 && bg.aplicar(chat)) { s.compacted = true; paintCompact(); persist(); return compactIfNeeded(chat, model, s, body, o); }
+  }
   if (o.force ? hist.length - keep < 2 : (estTok(chars) <= num * 0.75 || hist.length <= keep + 1)) return null;
   const older = hist.slice(0, hist.length - keep);
   const lines = older.map(m => (m.role === 'user' ? 'Usuario: ' : 'Asistente: ') + clipMsg(m.content || ''));
   const budget = Math.floor(num * 0.5 * 3.5), chunks = []; let cur2 = [], n = 0;
   for (const l of lines) { if (n + l.length > budget && cur2.length) { chunks.push(cur2); cur2 = []; n = 0; } cur2.push(l); n += l.length; }
   if (cur2.length) chunks.push(cur2);
-  const SYS = 'Resumes conversaciones para que otra IA pueda continuarlas. Escribe en español un resumen fiel y compacto (máximo 200 palabras, en viñetas o frases cortas): datos y cifras concretos, decisiones, preferencias del usuario, nombres, código o comandos clave y lo que quedó pendiente. No saludes ni añadas nada que no esté en la conversación.';
+  const SYS = ZPerf.SYS_RESUMEN;
   let sum = chat.summary || ''; const parts = chunks.slice(0, 8);
   for (let i = 0; i < parts.length; i++) {
     if (s.cancelled) return null;
@@ -856,14 +934,23 @@ function paintTail(s, body, text) {
 const TOOLRE = /^(qwen2\.5(?!-coder)|qwen3|llama3\.[123]|mistral-nemo|mistral-small|mixtral|command-r|firefunction|hermes3|granite3|nemotron|gpt-oss)/i;
 function canTools(model) { const c = catOf(model); return c && Array.isArray(c.tipos) ? c.tipos.includes('herramientas') : TOOLRE.test(mdl(model)); }
 const MAX_TURNS = 5;                              // vueltas de herramientas como máximo
+// Escribir mientras la IA responde y enviar: corta la respuesta (lo ya dicho se guarda, marcado «interrumpida», y entra en el historial) y envía lo nuevo al momento. Mismas options: no recarga el modelo.
+async function interruptSend() {
+  const old = streaming; if (!old || old.interrupting) return;
+  old.interrupting = old.interrupted = true; stopStream();
+  for (let i = 0; i < 200 && streaming === old; i++) await new Promise(r => setTimeout(r, 25));   // send() guarda la respuesta parcial antes de soltar `streaming`
+  if (!streaming) send();
+}
 async function send(o) {
   o = o || {};
   const regen = !!o.regen, cont = !!o.cont, auto = regen || cont;
   if (streaming) {
     if (auto) return;
-    if (busyHere()) stopStream(); else toast('«' + streaming.chat.title + '» sigue generando. Espera a que termine o páralo allí.', { key: 'busy' });
+    if (busyHere()) { if ($('#inp').value.trim() || ATT.count()) interruptSend(); else stopStream(); }   // con texto nuevo: corta y envía; sin texto: solo para
+    else toast('«' + streaming.chat.title + '» sigue generando. Espera a que termine o páralo allí.', { key: 'busy' });
     return;
   }
+  bg.cancelar(); clearTimeout(bgTimer);           // un resumen en 2.º plano no debe competir con la respuesta
   if (compacting) { toast('Resumiendo la conversación…', { key: 'cmpb' }); return; }
   const inp = $('#inp'), model = $('#model').value, t0 = Date.now(), text = auto ? '' : inp.value.trim();
   if (!auto && !text && !ATT.count()) return;
@@ -876,7 +963,7 @@ async function send(o) {
   let ai, prefix = '';
   if (cont) {
     ai = chat.msgs[chat.msgs.length - 1]; if (!ai || ai.role !== 'assistant') return;
-    prefix = ai.content; ai.stopped = false; ai.cut = false;
+    prefix = ai.content; ai.stopped = false; ai.cut = false; ai.interrupted = false;
   } else {
     if (regen) { if (!chat.msgs.length || chat.msgs[chat.msgs.length - 1].role !== 'user') return; }
     else {
@@ -887,6 +974,7 @@ async function send(o) {
       if (!chat.msgs.length && !chat.custom) chat.title = autoTitle(text || (adj[0] && adj[0].name) || 'Adjuntos');
       chat.ts = Date.now();
       const um = adj.length ? { role: 'user', content: text, adj } : { role: 'user', content: text };
+      if (chat.web && window.ZWeb) um.hoy = ZWeb.today();   // la fecha va en el mensaje del usuario (fijada al crearlo), nunca en el system prompt: no rompe la caché
       chat.msgs.push(um); inp.value = ''; autosize();
       if (!full && shown === chat && chat.msgs.length > 1 && !box.classList.contains('isempty')) box.appendChild(msgEl(um, true));
       else { renderChat(true); const ue = [...box.children].find(x => x._m === um); if (ue) ue.classList.add('new'); }
@@ -946,7 +1034,7 @@ async function send(o) {
     }
   };
   const abortEarly = () => {                      // cancelado antes de empezar a generar (p. ej. durante el resumen)
-    clearInterval(s.tick); document.documentElement.classList.remove('gen'); streaming = null; syncBusy();
+    clearInterval(s.tick); document.documentElement.classList.remove('gen'); streaming = null; LIVE = null; syncBusy();
     if (!cont) { const k = chat.msgs.indexOf(ai); if (k >= 0) chat.msgs.splice(k, 1); el.remove(); } else { el.classList.remove('streaming'); }
     persist(); renderList();
   };
@@ -974,20 +1062,17 @@ async function send(o) {
     s.phase = 'Buscando en internet…'; ragCtx = await ZWeb.rag({ ai, query: text || (lastU && lastU.content) || '', num, s, dirty }) || ''; s.phase = '';
     if (s.cancelled) { abortEarly(); return; }
   }
-  const messages = [];
-  if (CFG.sistema) messages.push({ role: 'system', content: CFG.sistema });
-  if (skill) messages.push({ role: 'system', content: skill.sistema });
-  if (webMode === 'tools') messages.push({ role: 'system', content: ZWeb.systemTools() });
-  if (chat.summary) messages.push({ role: 'system', content: 'Resumen de lo hablado: ' + chat.summary });
-  if (skill) for (const ex of skill.ejemplos) messages.push({ role: 'user', content: ex.user }, { role: 'assistant', content: ex.assistant });
-  messages.push(...wired);
-  if (ragCtx) { let k = messages.length - 1; while (k > 0 && messages[k].role !== 'user') k--; messages.splice(k, 0, { role: 'system', content: ragCtx }); }
-  if (cont) messages.push({ role: 'user', content: 'Continúa exactamente donde te quedaste, sin repetir lo anterior ni saludar.' });
+  // orden estable (sistema · skill · herramientas · ejemplos · resumen · historial · RAG antes del último mensaje): el prefijo se repite byte a byte entre turnos y Ollama reutiliza la caché KV
+  hist.forEach((h, k) => { const w = wired[k]; if (h.hoy && w && w.role === 'user') wired[k] = { ...w, content: (w.content ? w.content + '\n\n' : '') + '(Hoy es ' + h.hoy + '.)' }; });   // copia: el mensaje congelado de adjuntos no se toca
+  const pr = ZPerf.armarPrompt({ sistemas: [CFG.sistema, skill && skill.sistema, webMode === 'tools' ? ZWeb.systemTools() : ''], ejemplos: skill ? skill.ejemplos : [], resumen: chat.summary, hist: wired, rag: ragCtx, cont: cont ? 'Continúa exactamente donde te quedaste, sin repetir lo anterior ni saludar.' : '' });
+  const messages = pr.messages;
   const sysTok = estTok(sysChars(chat) + (chat.summary ? chat.summary.length + 20 : 0));
   const lastAdj = (() => { for (let i = hist.length - 1; i >= 0; i--) if (hist[i].adj && hist[i].adj.length) return hist[i].adj; return null; })();
   const adjTok = lastAdj ? lastAdj.reduce((n, a) => n + (a.chars ? estTok(a.chars) : 600 * Math.max(1, a.frames ? a.frames.length || 1 : 1)), 0) : 0;
-  const sopts = { ...opts(), ...(skill ? skill.params : {}) }; sopts.num_ctx = num; sopts.num_thread = eco ? 2 : 4;
+  const sopts = { ...opts(num), ...(skill ? skill.params : {}) }; sopts.num_ctx = num;
+  const nk = ZPerf.numKeep(pr.headChars, num); if (nk) sopts.num_keep = nk;   // si Ollama desplaza el contexto, conserva las instrucciones (no recarga el modelo)
   s.id = 'pending'; s.t1 = Date.now();
+  { const cp = ctxParts(chat); LIVE = { chat, p: cp.sys + cp.hist + cp.adj, e: 0, t0: 0, tps: 0 }; PEND = 0; }
   // fase visible mientras espera: la marca ya se mueve; el texto dice qué pasa (cargando el modelo, buscando…)
   s.tick = setInterval(() => {
     if (cur !== chat || !live()) return;
@@ -1004,10 +1089,11 @@ async function send(o) {
       if (d.done && d.error && useThink && !got && !d.items.length && /think/i.test(d.error) && !/tool/i.test(d.error)) {
         NOTHINK.add(model); saveUI({ noThink: [...NOTHINK] }); turn(msgs, tl, false).then(resolve); return;
       }
-      if (d.items.length) { got = true; th.got = true; if (s.waiting) { s.waiting = false; syncBusy(); } }
+      if (d.items.length) { if (!s.ft) s.ft = Date.now(); got = true; th.got = true; if (s.waiting) { s.waiting = false; syncBusy(); } }
       for (const it of d.items) {
         const m = it.message;
         if (m) {
+          if (LIVE && (m.content || m.thinking)) { if (!LIVE.t0) LIVE.t0 = Date.now(); LIVE.e++; }          // cada trozo ≈ 1 token
           if (m.thinking) addT(m.thinking);
           if (m.content) { const r = th.c.push(m.content); addT(r.t); addC(r.c); content += r.c; }
           if (m.tool_calls && m.tool_calls.length) calls.push(...m.tool_calls);
@@ -1015,11 +1101,11 @@ async function send(o) {
         if (it.done) {
           reason = it.done_reason || '';
           if (it.eval_count && it.eval_duration) { tps = (it.eval_count / it.eval_duration * 1e9).toFixed(1); $('#tps').textContent = tps + ' tok/s'; }
-          if (it.prompt_eval_count != null || it.eval_count != null) chat.ctx = { p: it.prompt_eval_count || 0, e: it.eval_count || 0, num, tps: +tps || 0, model, sys: sysTok, adj: adjTok };
+          if (it.prompt_eval_count != null || it.eval_count != null) { chat.ctx = { p: it.prompt_eval_count || 0, e: it.eval_count || 0, num, tps: +tps || 0, model, sys: sysTok, adj: adjTok }; if (LIVE) { LIVE.p = chat.ctx.p + chat.ctx.e; LIVE.e = 0; LIVE.t0 = 0; } }   // valores exactos
         }
       }
       if (d.done) { const r = th.c.end(); addT(r.t); addC(r.c); content += r.c; }
-      if (d.items.length) kick();
+      if (d.items.length) { kick(); if (LIVE) ctxLive(); }
       if (d.done) resolve({ calls, content, error: d.error, code: d.code, aborted: d.aborted, reason });
     }).then(id => { if (id) { s.id = id; if (s.cancelled) call('abort', id); } });
   });
@@ -1048,19 +1134,21 @@ async function send(o) {
     s.phase = ''; if (s.cancelled) break;
   }
   const err = res && res.error && !res.aborted && !s.cancelled ? res : null, stopped = s.cancelled || (res && res.aborted);
-  streaming = null; s.phase = ''; s.waiting = false; clearInterval(s.tick);
+  streaming = null; LIVE = null; clearTimeout(ctxT); ctxT = 0; s.phase = ''; s.waiting = false; clearInterval(s.tick);
   const has = !!(ai.content || ai.thinking || (ai.tools && ai.tools.length));
-  if (stopped && has) ai.stopped = true;
+  if (stopped && has) { ai.stopped = true; if (s.interrupted) ai.interrupted = true; }
   if (res && res.reason === 'length' && !err) ai.cut = true;
   if (err) {
     if (!cont && !ai.content && !ai.thinking && !(ai.tools && ai.tools.length)) { const k = chat.msgs.indexOf(ai); if (k >= 0) chat.msgs.splice(k, 1); }
     else ai.stopped = true;
     chat.msgs.push({ role: 'assistant', content: '', error: friendlyErr(err.error, err.code) });
   } else if (!has && !cont) { const k = chat.msgs.indexOf(ai); if (k >= 0) chat.msgs.splice(k, 1); }
-  if (has || err) ai.meta = model + (tps ? ' · ' + tps + ' tokens/s' : '');
+  if (has || err) { if (s.ft) ai.ttft = s.ft - t0; ai.meta = model + (tps ? ' · ' + tps + ' tokens/s' : '') + (ai.ttft ? ' · ' + ZPerf.fmtPrimera(ai.ttft) : ''); }
   syncBusy();
   if (err || (!has && !cont)) { clearTimeout(s.timer); document.documentElement.classList.remove('gen'); if (cur === chat) renderChat(true); }
   else finish();
+  if (!err && !stopped) bgSched(chat, model);
+  warmSched(0, true);
   persist(); syncCtxChip(); renderList(); ZUI.say(err ? 'Error en la respuesta' : 'Respuesta completa');
   if (!err && !stopped && Date.now() - s.t0 > 20000) call('notify', { body: 'Respuesta lista · ' + chat.title, chat: chat.id }).catch(() => {});
 }
@@ -1071,10 +1159,11 @@ $('#msgs').addEventListener('scroll', () => {
 $('#jump').onclick = () => { $('#msgs').scrollTop = 1e9; if (streaming) streaming.stick = true; $('#jump').hidden = true; };
 $('#composer').onsubmit = e => { e.preventDefault(); send(); };
 $('#inp').onkeydown = e => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busyHere()) send(); }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busyHere() || $('#inp').value.trim() || ATT.count()) send(); }
   else if (e.key === 'ArrowUp' && !e.shiftKey && !e.altKey && !$('#inp').value && !e.isComposing) { if (editLast()) e.preventDefault(); }
 };
 $('#inp').oninput = autosize;
+$('#inp').addEventListener('input', () => { if (busyHere()) syncBusy(); warmSched(300); });   // empezar a escribir: precarga el modelo si no está (debounce 300 ms)
 ATT.init();                                       // adjuntos: botón +, arrastrar, pegar, vista previa (adjuntos.js)
 $('#model').onchange = e => { if (e.target.value) { saveCfg({ modelo: e.target.value }); syncModelChip(); } };
 $('#model-chip').onclick = () => (window.ZMenus ? ZMenus.models($('#model-chip')) : palOpen('model'));
@@ -1395,14 +1484,14 @@ function palItems(q) {
   const themeIt = (k, pre) => { const t = T[k]; return { g: 'Temas', sw: [scn === 'light' ? t.accL : t.acc, t.acc2], t: (pre || '') + t.name, sub: t.desc, on: u.theme === k, run: () => setTheme(k) }; };
   const modelIt = (m, pre) => ({ g: 'Modelos', i: 'layers', t: (pre || '') + m.name, sub: fmtGB(m.size), on: m.name === $('#model').value, run: () => useModel(m.name) });
   if (pal.mode === 'model') return models.map(m => modelIt(m)).filter(x => hit(x.t));
-  if (pal.mode === 'skill') return (window.ZSK ? ZSK.installedSync() : []).map(x => ({ g: 'Skills instaladas', em: x.icono || '✨', t: x.nombre, sub: x.categoria || '', on: !!(cur && cur.skill && cur.skill.id === x.id), run: () => ZSK.use(x.id) })).filter(x => hit(x.t + ' ' + x.sub)).concat(hit('tienda explorar') ? [{ g: 'Más', i: 'sparkle', t: 'Explorar la tienda de Skills', run: () => tab('skills') }] : []);
+  if (pal.mode === 'skill') return (window.ZSK ? ZSK.installedSync() : []).map(x => ({ g: 'Skills instaladas', em: x.icono || '✨', img: ZSK.iconUrl(x), t: x.nombre, sub: x.categoria || '', on: !!(cur && cur.skill && cur.skill.id === x.id), run: () => ZSK.use(x.id) })).filter(x => hit(x.t + ' ' + x.sub)).concat(hit('tienda explorar') ? [{ g: 'Más', i: 'sparkle', t: 'Explorar la tienda de Skills', run: () => tab('skills') }] : []);
   if (pal.mode === 'theme') return Object.keys(T).map(k => themeIt(k)).filter(x => hit(x.t + ' ' + x.sub));
   const chatIt = (c, g) => ({ g, i: 'chat', t: c.title, sub: dayGroup(c.ts), on: c === cur, run: () => openChat(c.id) });
   const cmds = palCmds().filter(c => hit(c.t + ' ' + (c.kw || '')));
   if (!toks.length) return cmds.concat(sortedChats().filter(c => c.msgs.length).slice(0, 5).map(c => chatIt(c, 'Chats recientes')));
   return cmds
     .concat(models.map(m => modelIt(m, 'Usar ')).filter(x => hit(x.t + ' modelo')))
-    .concat((window.ZSK ? ZSK.installedSync() : []).map(x => ({ g: 'Skills', em: x.icono || '✨', t: 'Skill: ' + x.nombre, sub: x.categoria || '', on: !!(cur && cur.skill && cur.skill.id === x.id), run: () => ZSK.use(x.id) })).filter(x => hit(x.t + ' skill ' + x.sub)))
+    .concat((window.ZSK ? ZSK.installedSync() : []).map(x => ({ g: 'Skills', em: x.icono || '✨', img: ZSK.iconUrl(x), t: 'Skill: ' + x.nombre, sub: x.categoria || '', on: !!(cur && cur.skill && cur.skill.id === x.id), run: () => ZSK.use(x.id) })).filter(x => hit(x.t + ' skill ' + x.sub)))
     .concat(Object.keys(T).map(k => themeIt(k, 'Tema ')).filter(x => hit(x.t)))
     .concat(sortedChats().filter(c => hit(c.title + ' ' + c.msgs.map(m => m.content).join(' '))).slice(0, 8).map(c => chatIt(c, 'Chats')));
 }
@@ -1412,7 +1501,7 @@ function palRender(keep) {
   items.forEach((it, i) => {
     if (it.g !== g) { g = it.g; h += '<div class="pg" role="presentation">' + esc(g) + '</div>'; }
     h += '<div class="pi" role="option" id="pal-i-' + i + '" data-i="' + i + '" aria-selected="' + (i === pal.sel) + '">' +
-      (it.sw ? '<span class="sw" style="--a:' + it.sw[0] + ';--a2:' + it.sw[1] + '"></span>' : it.em ? '<span class="pem">' + esc(it.em) + '</span>' : ic(it.i)) + '<span class="pt">' + esc(it.t) + '</span>' +
+      (it.sw ? '<span class="sw" style="--a:' + it.sw[0] + ';--a2:' + it.sw[1] + '"></span>' : it.img ? '<span class="pem"><img class="zic" alt="" draggable="false" src="' + esc(it.img) + '"></span>' : it.em ? '<span class="pem">' + esc(it.em) + '</span>' : ic(it.i)) + '<span class="pt">' + esc(it.t) + '</span>' +
       (it.sub ? '<span class="ps">' + esc(it.sub) + '</span>' : '') + (it.on ? ic('check', 'ok') : '') + (it.k ? it.k.map(x => '<kbd>' + esc(x) + '</kbd>').join('') : '') + '</div>';
   });
   pal.list.innerHTML = h || '<div class="pempty">' + (pal.mode === 'model' && !models.length ? 'No hay modelos instalados' : 'Sin resultados') + '</div>';

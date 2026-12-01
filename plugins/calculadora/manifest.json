@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "autor": "luckicla",
   "icono": "🧮",
+  "icono_svg": "icono.svg",
   "desc": "Cálculo exacto de expresiones matemáticas, para que el modelo no se equivoque con los números.",
   "permisos": [],
   "herramientas": [

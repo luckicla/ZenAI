@@ -24,6 +24,7 @@ function validarManifest(m) {
     const version = txt(m.version, 'version', 20, true);
     if (!/^[\w.+-]+$/.test(version)) throw plErr('«version» no es válida (ejemplo: 1.0.0).');
     const o = { id, nombre: txt(m.nombre, 'nombre', 60, true), version, autor: txt(m.autor, 'autor', 60), icono: txt(m.icono, 'icono', 16), desc: txt(m.desc, 'desc', 300) };
+    if (m.icono_svg != null && m.icono_svg !== '') { if (m.icono_svg !== 'icono.svg') throw plErr('«icono_svg» debe ser «icono.svg» (el archivo va junto a manifest.json).'); o.icono_svg = 'icono.svg'; }
     if (!Array.isArray(m.permisos || [])) throw plErr('«permisos» debe ser una lista.');
     const pm = (m.permisos || []).map(p => String(p).trim().toLowerCase());
     if (pm.length > 10 || new Set(pm).size !== pm.length) throw plErr('«permisos»: máximo 10 y sin repetir.');
@@ -95,7 +96,9 @@ function leerZip(buf) {
   if (!mf) throw plErr('El .zip no trae manifest.json en la raíz (ni dentro de una sola carpeta).');
   const dir = mf.nombre.slice(0, -'manifest.json'.length), js = l.find(x => x.nombre === dir + 'main.js');
   if (!js) throw plErr('El .zip no trae main.js junto a manifest.json.');
-  return { manifest: zipLeer(buf, mf, MAX_MANIFEST), main: zipLeer(buf, js, MAX_JS) };
+  const ic = l.find(x => x.nombre === dir + 'icono.svg'); let svg = null;
+  if (ic) { try { svg = zipLeer(buf, ic, SK.ICO_MAX); } catch {} }                 // el icono es opcional: si falla, se ignora
+  return { manifest: zipLeer(buf, mf, MAX_MANIFEST), main: zipLeer(buf, js, MAX_JS), svg };
 }
 function leerCarpeta(dir) {
   const rd = (n, max) => {
@@ -104,7 +107,8 @@ function leerCarpeta(dir) {
     if (!st.isFile() || st.size > max) throw plErr(n + ' no es válido o pesa demasiado.');
     return fs.readFileSync(f);
   };
-  return { manifest: rd('manifest.json', MAX_MANIFEST), main: rd('main.js', MAX_JS) };
+  let svg = null; try { const f = path.join(dir, 'icono.svg'), st = fs.statSync(f); if (st.isFile() && st.size <= SK.ICO_MAX) svg = fs.readFileSync(f); } catch {}
+  return { manifest: rd('manifest.json', MAX_MANIFEST), main: rd('main.js', MAX_JS), svg };
 }
 
 // ---------- instalación ----------
@@ -117,12 +121,15 @@ function ponerEstado(ctx, id, activo) { const e = estado(ctx); e[id] = { activo:
 const idPl = id => { if (typeof id !== 'string' || !PL_ID.test(id)) throw new Error('El id del plugin no es válido.'); return id; };
 
 // escribe en una carpeta temporal y la intercambia (nunca queda un plugin a medias)
-function guardarPlugin(ctx, manifest, js, activo) {
+function guardarPlugin(ctx, manifest, js, activo, svg) {
   const dest = dirDe(ctx, manifest.id), tmp = path.join(dirPl(ctx), '.tmp-' + manifest.id + '-' + process.pid + '-' + Date.now());
   fs.mkdirSync(tmp, { recursive: true });
   try {
     fs.writeFileSync(path.join(tmp, 'manifest.json'), JSON.stringify(manifest, null, 2));
     fs.writeFileSync(path.join(tmp, 'main.js'), js);
+    const limpio = svg ? SK.sanearSvg(Buffer.from(svg).toString('utf8')) : null;        // solo se guarda un SVG saneado
+    if (limpio) { fs.writeFileSync(path.join(tmp, 'icono.svg'), limpio); manifest = { ...manifest, icono_svg: 'icono.svg' }; fs.writeFileSync(path.join(tmp, 'manifest.json'), JSON.stringify(manifest, null, 2)); }
+    else if (manifest.icono_svg) { manifest = { ...manifest }; delete manifest.icono_svg; fs.writeFileSync(path.join(tmp, 'manifest.json'), JSON.stringify(manifest, null, 2)); }
     fs.rmSync(dest, { recursive: true, force: true });
     fs.renameSync(tmp, dest);
   } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
@@ -138,7 +145,7 @@ function instalarLocal(ctx, ruta) {
   else if (st.isFile() && /\.zip$/i.test(ruta)) { if (st.size > 8 * 1024 * 1024) throw plErr('El .zip pesa más de 8 MB.'); r = leerZip(fs.readFileSync(ruta)); }
   else throw plErr('Elige una carpeta con manifest.json y main.js, o un .zip.');
   const manifest = parsearManifest(r.manifest), js = validarCodigo(r.main);
-  return guardarPlugin(ctx, manifest, js, false);
+  return guardarPlugin(ctx, manifest, js, false, r.svg);
 }
 async function archivoTienda(ctx, id, nombre) {
   try {
@@ -160,13 +167,14 @@ async function instalar(ctx, id) {
   if (manifest.id !== id) throw new Error('El manifest no coincide con el id del plugin.');
   if (ent && Array.isArray(ent.permisos) && [...ent.permisos].map(String).sort().join('|') !== [...manifest.permisos].sort().join('|'))
     throw new Error('Los permisos del plugin no coinciden con los que anuncia la tienda. No se instala por seguridad.');
-  return guardarPlugin(ctx, manifest, js, true);
+  let svg = null; try { svg = await archivoTienda(ctx, id, 'icono.svg'); } catch {}
+  return guardarPlugin(ctx, manifest, js, true, svg);
 }
 function listar(ctx) {
   let ds = []; try { ds = fs.readdirSync(dirPl(ctx), { withFileTypes: true }).filter(d => d.isDirectory() && PL_ID.test(d.name)); } catch {}
   const est = estado(ctx), out = [];
   for (const d of ds) {
-    try { const m = parsearManifest(fs.readFileSync(path.join(dirDe(ctx, d.name), 'manifest.json'))); if (m.id === d.name) out.push({ manifest: m, activo: !!(est[d.name] && est[d.name].activo) }); } catch {}
+    try { const m = parsearManifest(fs.readFileSync(path.join(dirDe(ctx, d.name), 'manifest.json'))); if (m.id === d.name) { const u = SK.leerSvgUrl(path.join(dirDe(ctx, d.name), 'icono.svg')); out.push({ manifest: m, activo: !!(est[d.name] && est[d.name].activo), ...(u ? { icono_url: u } : {}) }); } } catch {}
   }
   return out.sort((a, b) => a.manifest.nombre.localeCompare(b.manifest.nombre));
 }
@@ -229,4 +237,4 @@ async function fetchPlugin(ctx, id, url, opts, deps = {}) {
   throw new Error('Demasiadas redirecciones.');
 }
 
-module.exports = { PL_ID, validarManifest, leerZip, instalarLocal, instalar, listar, quitar, activar, codigo, fetchPlugin, comprobarUrlPlugin };
+module.exports = { iconoInstalado: (ctx, id) => SK.leerSvgUrl(path.join(dirDe(ctx, idPl(id)), 'icono.svg')), PL_ID, validarManifest, leerZip, instalarLocal, instalar, listar, quitar, activar, codigo, fetchPlugin, comprobarUrlPlugin };

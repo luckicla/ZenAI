@@ -541,6 +541,7 @@ html.gen.glass-live :is(.cbox,.pbox)::after{display:none}
 /* ---------- medidor de contexto ---------- */
 #ctx-chip{--c:var(--acc);font-variant-numeric:tabular-nums}
 #ctx-chip[data-lvl=amber]{--c:var(--amber)}#ctx-chip[data-lvl=red]{--c:var(--red)}
+#ctx-chip .ring .p{fill:none;stroke:var(--c);stroke-width:2.6;stroke-linecap:round;stroke-dasharray:100;opacity:.38;transition:stroke-dashoffset .15s linear,opacity .15s}
 #ctx-chip .ring .v{stroke:var(--c);stroke-dasharray:100;stroke-dashoffset:calc(100 - var(--v,0))}
 #ctx-chip[data-lvl=amber] span,#ctx-chip[data-lvl=red] span{color:color-mix(in srgb,var(--c) 70%,var(--tx))}
 .cpop{position:fixed;width:344px;padding:14px;z-index:80;border:1px solid var(--line2);border-radius:calc(var(--rad) + 4px);background:color-mix(in srgb,var(--s2) 98%,transparent);box-shadow:var(--pop)}
@@ -550,6 +551,7 @@ html.gen.glass-live :is(.cbox,.pbox)::after{display:none}
 .cbig{margin:10px 0 8px;font-variant-numeric:tabular-nums}
 .cbig b{font-size:24px;font-weight:650;letter-spacing:-.02em}.cbig span{font-size:12.5px;color:var(--mut)}
 .cbig.amber b{color:var(--amber)}.cbig.red b{color:var(--red)}
+.bar{position:relative}.bar em{position:absolute;top:0;height:100%;background:var(--acc);opacity:.35;transition:width .15s linear}
 .bar.amber i{background:var(--amber)}.bar.red i{background:var(--red)}
 .cwarn{margin-top:10px;font-size:12.5px;line-height:1.5;color:var(--fg2)}
 .cwarn.amber{color:color-mix(in srgb,var(--amber) 65%,var(--tx))}.cwarn.red{color:color-mix(in srgb,var(--red) 70%,var(--tx))}
@@ -570,3 +572,7 @@ html.gen.glass-live :is(.cbox,.pbox)::after{display:none}
 .fcard .fn{font-size:11.5px;text-align:center}
 .fprev{display:flex;flex-direction:column;gap:14px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--rad);background:var(--ink)}
 .fprev .msg{animation:none}
+/* precarga del modelo: estado discreto dentro del chip del modelo */
+.chip .warm { font-size: .78em; opacity: .62; margin-left: .45em; font-variant-numeric: tabular-nums; white-space: nowrap }
+.chip .warm[data-s="listo"]::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; margin-right: .35em; vertical-align: middle; opacity: .8 }
+.chip .warm[hidden] { display: none }

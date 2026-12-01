@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "autor": "luckicla",
   "icono": "📚",
+  "icono_svg": "icono.svg",
   "desc": "Busca en la Wikipedia en español y devuelve el resumen de un artículo.",
   "permisos": ["red:es.wikipedia.org"],
   "herramientas": [

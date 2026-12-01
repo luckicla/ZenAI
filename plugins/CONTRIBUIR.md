@@ -10,9 +10,10 @@ Un plugin añade **herramientas** que el modelo puede llamar (tool calling de Ol
 plugins/<id>/
   manifest.json
   main.js
+  icono.svg        (opcional, recomendado)
 ```
 
-También se pueden empaquetar en un `.zip` con esos dos archivos en la raíz.
+También se pueden empaquetar en un `.zip` con esos archivos en la raíz.
 
 ## manifest.json
 
@@ -23,6 +24,7 @@ También se pueden empaquetar en un `.zip` con esos dos archivos en la raíz.
   "version": "1.0.0",
   "autor": "tu-usuario-github",
   "icono": "🔧",
+  "icono_svg": "icono.svg",
   "desc": "Una frase que explique qué hace.",
   "permisos": ["red:api.ejemplo.com"],
   "herramientas": [
@@ -43,7 +45,17 @@ También se pueden empaquetar en un `.zip` con esos dos archivos en la raíz.
 
 - `id`: minúsculas con guiones, igual que la carpeta.
 - `herramientas[].name`: letras, números y `_`, único en el plugin. `parameters` es un JSON Schema.
+- `icono` es un emoji de respaldo. `icono_svg` (siempre `"icono.svg"`) apunta al icono de la carpeta; ver «Icono».
 - La `description` de cada herramienta es lo que lee el modelo: sé concreto sobre cuándo usarla.
+
+## Icono
+
+`plugins/<id>/icono.svg`, junto a `manifest.json`:
+
+- **SVG de 64×64** (`viewBox="0 0 64 64"`), **máximo 8 KB**.
+- **Sin scripts ni referencias externas**: nada de `<script>`, `on*`, `style`, `<foreignObject>`, `<image>`, `href` a URLs ni fuentes. Solo formas, `defs` y degradados; la app lo reconstruye con una lista blanca y descarta el resto.
+- Estilo del set: squircle con degradado y un glifo de línea blanco centrado (trazo de 2,5 a 3 px, extremos redondeados) que se lea bien a 20 px. Los plugins de la tienda usan el degradado menta a violeta de la marca.
+- Al instalar desde carpeta o `.zip`, si trae `icono.svg` se usa; si no, se ve el emoji de `icono`.
 
 ## Permisos (lista cerrada)
 
@@ -93,10 +105,10 @@ Si no declaras el permiso, la función no existe. No hay escritura de archivos, 
 
 ## Cómo enviarlo
 
-1. Haz un fork de `luckicla/ZenAI` y crea `plugins/<id>/manifest.json` y `plugins/<id>/main.js`.
+1. Haz un fork de `luckicla/ZenAI` y crea `plugins/<id>/manifest.json`, `plugins/<id>/main.js` y `plugins/<id>/icono.svg`.
 2. Añade la entrada en `plugins/index.json`:
    ```json
-   { "id": "mi-plugin", "nombre": "Mi plugin", "autor": "tu-usuario-github", "icono": "🔧", "desc": "…", "version": "1.0.0", "permisos": ["red:api.ejemplo.com"], "herramientas": ["mi_herramienta"], "descargas": 0 }
+   { "id": "mi-plugin", "nombre": "Mi plugin", "autor": "tu-usuario-github", "icono": "🔧", "icono_svg": "icono.svg", "desc": "…", "version": "1.0.0", "permisos": ["red:api.ejemplo.com"], "herramientas": ["mi_herramienta"], "descargas": 0 }
    ```
 3. Comprueba: `python3 -m json.tool plugins/<id>/manifest.json > /dev/null` y `node --check plugins/<id>/main.js`.
 4. Prueba el plugin en la app (Plugins > Añadir desde carpeta) con un modelo con herramientas (por ejemplo `qwen2.5:7b` o `llama3.1:8b`).

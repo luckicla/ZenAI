@@ -258,12 +258,105 @@ function nucleosDetectar(lento) {
 }
 let _fis = 0;
 function nucleosFisicos() { return _fis || (_fis = nucleosDetectar(false)); }
-// Ahorro: la mitad de los físicos (mínimo 2) y modelo en RAM 5 min · Normal: todos los físicos menos 1 y 10 min (no recargar el modelo a cada mensaje)
+// Ahorro: la mitad de los físicos (mínimo 2), lotes de 256 y modelo en RAM 5 min · Normal: todos los físicos menos 1, lotes de 512 y 10 min (no recargar el modelo a cada mensaje).
+// num_thread y num_batch (como num_ctx) son opciones del «runner»: si cambian entre dos peticiones, Ollama RECARGA el modelo. Por eso todo sale de aquí.
 function modoMotor({ ahorro, fisicos }) {
   const f = Math.max(1, Math.floor(fisicos || nucleosFisicos()));
-  return ahorro ? { num_thread: Math.max(2, Math.floor(f / 2)), keep_alive: '5m' } : { num_thread: Math.max(1, f - 1), keep_alive: '10m' };
+  return ahorro ? { num_thread: Math.max(2, Math.floor(f / 2)), num_batch: 256, keep_alive: '5m' } : { num_thread: Math.max(1, f - 1), num_batch: 512, keep_alive: '10m' };
 }
 // sync:memoria>>
+
+// ---------- rendimiento: orden estable del prompt (caché KV), num_keep y compactación; MISMO código que app/rendimiento.js (bloque copiado) ----------
+// <<sync:rendimiento
+// ---- orden estable del prompt ----
+// Ollama reutiliza la caché KV mientras el PREFIJO de `messages` sea idéntico byte a byte entre turnos. Orden, de más a menos estable:
+//   1) sistemas (instrucciones, skill, herramientas)   2) ejemplos few-shot   3) resumen de lo compactado   4) historial
+//   5) contexto de internet (RAG), justo antes del último mensaje del usuario   6) «continúa» (solo al reanudar)
+// Nada cambiante va al principio (ni fechas: si hacen falta, van dentro del mensaje del usuario al crearlo). El historial no se reescribe.
+// → { messages, headChars }: headChars = caracteres de 1+2 (el bloque que num_keep debe conservar).
+function armarPrompt({ sistemas, ejemplos, resumen, hist, rag, cont }) {
+  const messages = []; let headChars = 0;
+  for (const s of sistemas || []) if (s) { messages.push({ role: 'system', content: s }); headChars += s.length; }
+  for (const e of ejemplos || []) { messages.push({ role: 'user', content: e.user }, { role: 'assistant', content: e.assistant }); headChars += (e.user || '').length + (e.assistant || '').length; }
+  if (resumen) messages.push({ role: 'system', content: 'Resumen de lo hablado: ' + resumen });
+  const base = messages.length;
+  messages.push(...(hist || []));
+  if (rag) {
+    let k = messages.length - 1;
+    while (k >= base && messages[k].role !== 'user') k--;
+    messages.splice(k >= base ? k : messages.length, 0, { role: 'system', content: rag });
+  }
+  if (cont) messages.push({ role: 'user', content: cont });
+  return { messages, headChars };
+}
+// num_keep: tokens (≈ caracteres / 3,5 + 8 de plantilla) del bloque estable inicial; nunca más de la mitad del contexto. 0 = no fijar.
+// Si Ollama desplaza el contexto, conserva las instrucciones. Es una opción por petición: no recarga el modelo.
+function numKeep(headChars, numCtx) {
+  if (!(headChars > 0)) return 0;
+  return Math.min(Math.ceil(headChars / 3.5) + 8, Math.floor((numCtx || 2048) / 2));
+}
+// «primera palabra en 1,2 s» (tiempo desde el envío hasta el primer trozo)
+function fmtPrimera(ms) {
+  const s = ms / 1000;
+  return 'primera palabra en ' + (s >= 10 ? String(Math.round(s)) : s.toFixed(1).replace('.', ',')) + ' s';
+}
+
+// ---- compactación inteligente ----
+const SYS_RESUMEN = 'Resumes conversaciones para que otra IA pueda continuarlas. Escribe en español un resumen fiel y compacto (máximo 200 palabras, en viñetas o frases cortas): datos y cifras concretos, decisiones, preferencias del usuario, nombres, código o comandos clave y lo que quedó pendiente. No saludes ni añadas nada que no esté en la conversación.';
+const COMPACT_KEEP = 6, UMBRAL_BG = 60, UMBRAL = 75;     // mensajes recientes que se conservan · % del contexto que arranca el resumen en 2.º plano · % que obliga a aplicarlo
+const clipMsg = c => (c.length > 3000 ? c.slice(0, 2000) + ' […] ' + c.slice(-800) : c);
+const lineaDe = m => (m.role === 'user' ? 'Usuario: ' : 'Asistente: ') + clipMsg(m.content || '');
+function trocear(lineas, num) {                      // trozos que caben en la mitad del contexto
+  const presup = Math.floor(num * 0.5 * 3.5), trozos = []; let act = [], n = 0;
+  for (const l of lineas) { if (n + l.length > presup && act.length) { trozos.push(act); act = []; n = 0; } act.push(l); n += l.length; }
+  if (act.length) trozos.push(act);
+  return trozos;
+}
+const promptResumen = (previo, lineas) => (previo ? 'Resumen anterior:\n' + previo + '\n\n' : '') + 'Mensajes a incorporar:\n' + lineas.join('\n\n') + '\n\nEscribe el resumen actualizado.';
+const firmaMsgs = msgs => { let h = 5381; for (const m of msgs) { const s = (m.role || '') + ':' + (m.content || ''); for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; h = (h * 31 + 7) >>> 0; } return msgs.length + ':' + h; };
+// Resumen en segundo plano: desde el 60 % del contexto, con el MISMO modelo y las MISMAS opciones que el chat (lo decide `resumir`),
+// y sin que el usuario espere. No toca el chat hasta aplicar(): así el prefijo del prompt (y su caché) no cambia hasta que hace falta (75 %).
+//   o.resumir(modelo, messages, signal, num_ctx) → Promise<texto|null>   chat = {msgs, summary, sumUpTo}
+function compactador(o) {
+  const keep = o.keep == null ? COMPACT_KEEP : o.keep;
+  let job = null, listo = null;
+  const valido = chat => !!listo && listo.chat === chat && (chat.sumUpTo || 0) === listo.start && (chat.summary || '') === listo.base &&
+    chat.msgs.length > listo.upTo && firmaMsgs(chat.msgs.slice(listo.start, listo.upTo)) === listo.firma;
+  return {
+    // p = {num (num_ctx real), pct (% exacto de la última respuesta), model} → true si arranca
+    preparar(chat, p) {
+      if (job || !chat || !p || !(p.pct >= UMBRAL_BG) || !p.model) return false;
+      if (valido(chat)) return false;
+      const start = chat.sumUpTo || 0, hist = chat.msgs.slice(start);
+      if (hist.length <= keep + 1) return false;
+      const older = hist.slice(0, hist.length - keep), upTo = start + older.length, base = chat.summary || '';
+      const trozos = trocear(older.map(lineaDe), p.num).slice(0, 8), ctl = new AbortController(), j = job = { cancelled: false, ctl };
+      j.promise = (async () => {
+        let sum = base;
+        for (const t of trozos) {
+          if (j.cancelled) return false;
+          const r = await o.resumir(p.model, [{ role: 'system', content: SYS_RESUMEN }, { role: 'user', content: promptResumen(sum, t) }], ctl.signal, p.num);
+          if (j.cancelled || !r) return false;
+          sum = r;
+        }
+        listo = { chat, start, upTo, base, sum, firma: firmaMsgs(chat.msgs.slice(start, upTo)) };
+        return true;
+      })().catch(() => false).then(ok => { if (job === j) job = null; return ok; });
+      return true;
+    },
+    // Aplica el resumen listo si sigue siendo válido (mismos mensajes, mismo resumen previo). true = aplicado.
+    aplicar(chat) {
+      if (!valido(chat)) { if (listo && listo.chat === chat) listo = null; return false; }
+      chat.summary = listo.sum; chat.sumUpTo = listo.upTo; chat.compactadas = (chat.compactadas || 0) + 1; chat.ctx = null; listo = null;
+      return true;
+    },
+    cancelar() { if (job) { const j = job; job = null; j.cancelled = true; j.ctl.abort(); return true; } return false; },
+    descartar() { this.cancelar(); listo = null; },
+    estado() { return job ? 'preparando' : listo ? 'listo' : 'libre'; },
+    pendiente() { return job ? job.promise : Promise.resolve(false); },
+  };
+}
+// sync:rendimiento>>
 // núcleos físicos con caché en ~/.zenai/hw.json (en Windows la detección con PowerShell es lenta: solo la primera vez)
 function nucleosCLI() {
   const f = path.join(CONFIG_DIR, 'hw.json'), logicos = (os.cpus() || []).length;
@@ -310,15 +403,12 @@ async function planCtx(cfg) {
 const ctxK = (n) => (n >= 1024 ? Math.round(n / 1024) + 'k' : String(n));
 
 // ---------- compactación de conversaciones largas ----------
-const COMPACT_KEEP = 6;
 const estTok = (n) => Math.ceil(n / 3.5);
-const clipMsg = (c) => (c.length > 3000 ? c.slice(0, 2000) + ' […] ' + c.slice(-800) : c);
 async function resumirTexto(cfg, plan, previo, lineas, ctl) {
-  const SYS = 'Resumes conversaciones para que otra IA pueda continuarlas. Escribe en español un resumen fiel y compacto (máximo 200 palabras, en viñetas o frases cortas): datos y cifras concretos, decisiones, preferencias del usuario, nombres, código o comandos clave y lo que quedó pendiente. No saludes ni añadas nada que no esté en la conversación.';
   const modo = opcionesModo(cfg, plan);
   const res = await api('/api/chat', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
-    body: JSON.stringify({ model: cfg.modelo, stream: true, keep_alive: modo.keep_alive, options: { ...modo.options, temperature: 0.2 }, messages: [{ role: 'system', content: SYS },
+    body: JSON.stringify({ model: cfg.modelo, stream: true, keep_alive: modo.keep_alive, options: { ...modo.options, temperature: 0.2 }, messages: [{ role: 'system', content: SYS_RESUMEN },
       { role: 'user', content: (previo ? 'Resumen anterior:\n' + previo + '\n\n' : '') + 'Mensajes a incorporar:\n' + lineas.join('\n\n') + '\n\nEscribe el resumen actualizado.' }] }),
   });
   if (!res.ok) throw new Error(await errorDe(res));
@@ -355,8 +445,26 @@ function opcionesModo(cfg, plan) {
   // hilos y keep_alive según el modo (Ahorro: mitad de los físicos, mín. 2, 5 min · Normal: físicos−1, 10 min); en un equipo remoto no se tocan sus hilos
   const modo = modoMotor({ ahorro: !!cfg.ahorro, fisicos: esLocal() ? nucleosCLI() : 0 });
   const options = { num_ctx: ctx, temperature: cfg.temp };
-  if (esLocal()) options.num_thread = modo.num_thread;
+  if (esLocal()) { options.num_thread = modo.num_thread; options.num_batch = modo.num_batch; }   // num_ctx/num_thread/num_batch: los mismos en chat, resumen y precarga (si no, Ollama recarga el modelo)
   return { options, keep_alive: modo.keep_alive };
+}
+
+// Precarga: si el modelo no está en memoria (/api/ps) lo carga con las MISMAS opciones de runner que el chat (num_ctx, num_thread, num_batch, keep_alive):
+// si difirieran, Ollama lo recargaría al primer mensaje. → {ok, omitido?, ms, error?}; nunca lanza.
+async function precargar(cfg, plan) {
+  try {
+    plan = plan || (await planCtx(cfg));
+    const modo = opcionesModo(cfg, plan), options = {};
+    for (const k of ['num_ctx', 'num_thread', 'num_batch']) if (modo.options[k] != null) options[k] = modo.options[k];
+    const ps = await (await api('/api/ps')).json().catch(() => ({}));
+    const m = (ps.models || []).find((x) => x.name === cfg.modelo || x.model === cfg.modelo);
+    if (m && !(+m.context_length > 0 && +m.context_length !== options.num_ctx)) return { ok: true, omitido: true, ms: 0 };
+    const t0 = Date.now();
+    const r = await api('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: cfg.modelo, prompt: '', stream: false, keep_alive: modo.keep_alive, options }), signal: AbortSignal.timeout(600000) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) return { ok: false, ms: Date.now() - t0, error: String(j.error || 'HTTP ' + r.status) };
+    return { ok: true, ms: Date.now() - t0 };
+  } catch (e) { return { ok: false, ms: 0, error: e.message }; }
 }
 
 // ---------- errores de Ollama en español (mismo código que app/errores.js) ----------
@@ -735,7 +843,7 @@ async function responder(cfg, mensajes, ctl, resumen) {
     try {
       webInfo('buscando en internet…');
       const plan = await planCtx(cfg), r = await contextoWeb(pregunta ? pregunta.content : '', { leer: 3, maxChars: Math.max(1500, Math.min(9000, Math.floor(plan.num_ctx * 3.5 * 0.4))) }, cfg);
-      if (r.fuentes.length) { extra = { sistema: r.contexto }; r.fuentes.forEach((f) => fuenteN(web, f.titulo, f.url, f.leida)); }
+      if (r.fuentes.length) { extra = { rag: r.contexto }; r.fuentes.forEach((f) => fuenteN(web, f.titulo, f.url, f.leida)); }
       else webInfo('no encontré nada útil; respondo sin internet.');
     } catch (e) { webInfo(e.message + ' Respondo sin internet.'); }
   }
@@ -776,8 +884,10 @@ async function chatStream(cfg, mensajes, ctl, resumen, extra = {}) {
   const options = { ...modo.options };
   if (sk) for (const [k, v] of Object.entries(sk.parametros || {})) if (!(k === 'temperature' && cfg._tempExplicita)) options[k] = v;   // --temp manda sobre la skill
   const sistema = [cfg.sistema, sk && sk.sistema, extra.sistema].filter(Boolean).join('\n\n');
-  const ej = sk ? sk.ejemplos.flatMap((e) => [{ role: 'user', content: e.user }, { role: 'assistant', content: e.assistant }]) : [];
-  const msgs = [...(sistema ? [{ role: 'system', content: sistema }] : []), ...(resumen ? [{ role: 'system', content: 'Resumen de lo hablado: ' + resumen }] : []), ...ej, ...mensajes];
+  // orden estable (sistema · ejemplos · resumen · historial · RAG antes del último mensaje): el prefijo se repite byte a byte y Ollama reutiliza la caché KV
+  const { messages: msgs, headChars } = armarPrompt({ sistemas: [sistema], ejemplos: sk ? sk.ejemplos : [], resumen, hist: mensajes, rag: extra.rag });
+  const keep = numKeep(headChars, options.num_ctx); if (keep) options.num_keep = keep;
+  const t0 = Date.now(); let ttft = 0;
   let texto = '';
   for (let ronda = 0; ronda < 5; ronda++) {
     const usarTools = !!(extra.tools && ronda < 4);
@@ -793,9 +903,10 @@ async function chatStream(cfg, mensajes, ctl, resumen, extra = {}) {
       await leerNDJSON(res, (o) => {
         if (o.error) throw new Error(String(o.error));
         const m = o.message;
+        if (m && (m.content || m.thinking) && !ttft) ttft = Date.now() - t0;
         if (m && m.content) { parte += m.content; process.stdout.write(m.content); }
         if (m && Array.isArray(m.tool_calls)) llamadas.push(...m.tool_calls);
-        if (o.done && (o.prompt_eval_count != null || o.eval_count != null)) ULTIMO_USO = { prompt: o.prompt_eval_count || 0, gen: o.eval_count || 0, ctx: options.num_ctx };
+        if (o.done && (o.prompt_eval_count != null || o.eval_count != null)) ULTIMO_USO = { prompt: o.prompt_eval_count || 0, gen: o.eval_count || 0, ctx: options.num_ctx, ttft, tps: o.eval_count && o.eval_duration ? +(o.eval_count / o.eval_duration * 1e9).toFixed(1) : 0 };
       });
     } catch (e) {
       if (e.name === 'AbortError') return texto + parte;
@@ -1337,6 +1448,15 @@ async function cmdChat(cfg) {
   out();
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: menta('› ') });
   let hist = [];
+  // precarga en segundo plano (al iniciar, al cambiar de modelo y al activar/quitar Ahorro): la primera respuesta no espera la carga
+  const calentar = (plan) => {
+    const modelo = cfg.modelo;
+    precargar(cfg, plan).then((r) => {
+      if (r.omitido || cfg.modelo !== modelo || ocupado) return;
+      process.stdout.write('\r\x1b[2K' + dim(r.ok ? '· modelo listo (' + (r.ms / 1000).toFixed(1).replace('.', ',') + ' s)' : '· no pude precargar el modelo: ' + r.error) + '\n');
+      rl.prompt(true);
+    });
+  };
   const est = { resumen: '', desde: 0 };         // compactación: lo anterior a «desde» ya está resumido
   let ctl = null;
   let ocupado = false;
@@ -1365,7 +1485,7 @@ async function cmdChat(cfg) {
         case '/nuevo': hist = []; est.resumen = ''; est.desde = 0; ULTIMO_USO = null; out(dim('Conversación nueva.')); return;
         case '/ahorro': {
           if (arg === 'on' || arg === 'off') cfg.ahorro = arg === 'on'; else cfg.ahorro = !cfg.ahorro;
-          guardarConfig(cfg); out('Modo Ahorro: ' + (cfg.ahorro ? menta('ON') : 'OFF')); return;
+          guardarConfig(cfg); out('Modo Ahorro: ' + (cfg.ahorro ? menta('ON') : 'OFF')); calentar(); return;
         }
         case '/sistema': {
           if (arg) { cfg.sistema = arg === '-' ? '' : arg; guardarConfig(cfg); out(dim(cfg.sistema ? 'Instrucciones guardadas.' : 'Instrucciones borradas.')); }
@@ -1373,7 +1493,7 @@ async function cmdChat(cfg) {
           return;
         }
         case '/modelo': {
-          if (arg) { cfg.modelo = arg; guardarConfig(cfg); hist = []; est.resumen = ''; est.desde = 0; ULTIMO_USO = null; out(dim('Modelo: ') + menta(arg)); return; }
+          if (arg) { cfg.modelo = arg; guardarConfig(cfg); hist = []; est.resumen = ''; est.desde = 0; ULTIMO_USO = null; out(dim('Modelo: ') + menta(arg)); calentar(); return; }
           try {
             const ms = await listarModelos();
             ms.forEach((m, i) => out(` ${dim(String(i + 1) + '.')} ${m.name}${m.name === cfg.modelo ? menta(' ●') : ''}`));
@@ -1382,7 +1502,7 @@ async function cmdChat(cfg) {
             if (!sel) return;
             const m = ms[Number(sel) - 1];
             cfg.modelo = m ? m.name : sel;
-            guardarConfig(cfg); hist = []; est.resumen = ''; est.desde = 0; out(dim('Modelo: ') + menta(cfg.modelo));
+            guardarConfig(cfg); hist = []; est.resumen = ''; est.desde = 0; out(dim('Modelo: ') + menta(cfg.modelo)); calentar();
           } catch (e) { err(e.message); }
           return;
         }
@@ -1416,14 +1536,14 @@ async function cmdChat(cfg) {
     try {
       const reciente = await compactar(cfg, est, hist, ctl);
       const t = await responder(cfg, reciente || hist.slice(est.desde), ctl, reciente ? '' : est.resumen);
-      if (ctl.signal.aborted) out(dim('\n[cortado]')); else { out(); imprimirFuentes(); }
+      if (ctl.signal.aborted) out(dim(interrumpida ? '\n[interrumpida]' : '\n[cortado]')); else { out(); imprimirFuentes(); if (ULTIMO_USO && ULTIMO_USO.ttft) out(dim('· ' + fmtPrimera(ULTIMO_USO.ttft) + (ULTIMO_USO.tps ? ' · ' + String(ULTIMO_USO.tps).replace('.', ',') + ' tokens/s' : ''))); }
       if (!ctl.signal.aborted && pctCtx() >= 75) out(c('38;2;255;181;71', '⚠ ') + dim('Contexto al ' + pctCtx() + ' %. ' + 'Mira /contexto; /nuevo empieza de cero.'));
-      if (t) hist.push({ role: 'assistant', content: t }); else hist.pop();
+      if (t) hist.push({ role: 'assistant', content: t }); else if (!interrumpida) hist.pop();   // interrumpida sin texto: la pregunta se conserva
     } catch (e) {
-      hist.pop();
+      if (!interrumpida) hist.pop();
       out();
-      if (ctl && ctl.signal.aborted) out(dim('[cortado]')); else err(e.message);
-    } finally { ctl = null; ocupado = false; }
+      if (ctl && ctl.signal.aborted) out(dim(interrumpida ? '[interrumpida]' : '[cortado]')); else err(e.message);
+    } finally { ctl = null; ocupado = false; interrumpida = false; }
   }
   async function bombear() {
     if (procesando) return;
@@ -1432,7 +1552,15 @@ async function cmdChat(cfg) {
     procesando = false;
     rl.prompt();
   }
-  rl.on('line', (l) => { cola.push(l); bombear(); });
+  // escribir mientras responde y pulsar Enter corta la respuesta (se conserva lo ya dicho en el historial) y envía lo nuevo al momento; Ctrl+C solo corta
+  let interrumpida = false;
+  rl.on('line', (l) => {
+    cola.push(l);
+    const t = l.trim();
+    if (ctl && t && !t.startsWith('/') && !ctl.signal.aborted) { interrumpida = true; ctl.abort(); }
+    bombear();
+  });
+  calentar(ctx0);
   rl.prompt();
   void ocupado;
 }
@@ -1521,5 +1649,5 @@ if (require.main === module) {
     process.exit(1);
   });
 } else {
-  module.exports = { numCtx, numCtxInfo, modoMotor, memDisponibleDe, validarSkill, skillParaModelo, buscar, leerWeb, esIpPrivada, htmlATexto, parsearDDG, traducir, parseArgs, textoContexto, opcionesModo, chatStream, _setUso: (u) => { ULTIMO_USO = u; }, _setHost: (h) => { HOST = h; } };   // para app/test/backend.test.js
+  module.exports = { precargar, numCtx, numCtxInfo, modoMotor, memDisponibleDe, validarSkill, skillParaModelo, buscar, leerWeb, esIpPrivada, htmlATexto, parsearDDG, traducir, parseArgs, textoContexto, opcionesModo, chatStream, _setUso: (u) => { ULTIMO_USO = u; }, _setHost: (h) => { HOST = h; } };   // para app/test/backend.test.js
 }

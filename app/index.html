@@ -131,7 +131,7 @@
             <textarea id="inp" rows="1" placeholder="Pregunta lo que quieras…" aria-label="Mensaje"></textarea>
             <div class="crow">
               <button id="plus" class="plus" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu" title="Adjuntar archivos" aria-label="Adjuntar archivos"><svg class="i"><use href="#i-plus"/></svg></button>
-              <button id="model-chip" class="chip" type="button" aria-haspopup="dialog" title="Cambiar modelo"><svg class="i"><use href="#i-layers"/></svg><span id="model-name">Sin modelo</span><svg class="i caret"><use href="#i-chev"/></svg></button>
+              <button id="model-chip" class="chip" type="button" aria-haspopup="dialog" title="Cambiar modelo"><svg class="i"><use href="#i-layers"/></svg><span id="model-name">Sin modelo</span><span id="warm-ind" class="warm" hidden></span><svg class="i caret"><use href="#i-chev"/></svg></button>
               <select id="model" hidden aria-hidden="true" tabindex="-1"></select>
               <button id="web-chip" class="chip" type="button" aria-pressed="false" title="Buscar en internet para responder (este chat)"><svg class="i"><use href="#i-globe"/></svg><span>Internet</span></button>
               <button id="skill-chip" class="chip" type="button" aria-haspopup="menu" aria-pressed="false" title="Skills: instrucciones especializadas para este chat"><svg class="i"><use href="#i-sparkle"/></svg><span>Skills</span></button>
@@ -293,8 +293,10 @@
 <div id="sr-live" class="sr" role="status" aria-live="polite"></div>
 <script src="theme.js"></script>
 <script src="ui.js"></script>
+<script src="iconos.js"></script>
 <script src="adjuntos.js"></script>
 <script src="pensando.js"></script>
+<script src="rendimiento.js"></script>
 <script src="app.js"></script>
 <script src="zmenus.js"></script>
 <script src="zweb.js"></script>

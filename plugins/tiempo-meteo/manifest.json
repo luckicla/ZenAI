@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "autor": "luckicla",
   "icono": "🌤️",
+  "icono_svg": "icono.svg",
   "desc": "Tiempo actual y previsión de 3 días de cualquier ciudad con Open-Meteo (sin clave).",
   "permisos": ["red:api.open-meteo.com", "red:geocoding-api.open-meteo.com"],
   "herramientas": [

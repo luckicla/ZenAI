@@ -52,6 +52,7 @@ Una skill de ZenAI es **solo datos** (un archivo `.json`): un prompt de sistema,
   "nombre": "Mi skill",
   "autor": "tu-usuario-github",
   "icono": "✨",
+  "icono_svg": "iconos/mi-skill.svg",
   "categoria": "utilidades",
   "desc": "Una frase que explique qué hace.",
   "version": "1.0.0",
@@ -74,7 +75,20 @@ Categorías válidas: `escritura`, `codigo`, `estudio`, `trabajo`, `negocio`, `c
 | `parametros` | Opciones de Ollama (`temperature`, `top_p`, `top_k`, `repeat_penalty`, `num_predict`). |
 | `ejemplos` | 1 a 3 pares `user`/`assistant` (few-shot). Que sean cortos y buenos. |
 | `por_modelo` | Ajustes por familia. La clave es un prefijo del tag (`llama3.2`, `qwen2.5`, `qwen2.5-coder`, `deepseek-r1`, `llava`, `dolphin`); se usa la clave más larga que sea prefijo del modelo en uso. `sistema_extra` se añade al sistema. |
+| `icono` | Emoji de respaldo (se ve si el SVG no carga). |
+| `icono_svg` | Ruta relativa a `skills/` del icono: `iconos/<id>.svg`. Va también en `skills/<id>.json`. Ver «Icono». |
 | `sugerencias` | 3 prompts de ejemplo que se muestran al activar la skill. |
+
+## Icono
+
+Cada skill de la tienda lleva un icono propio en `skills/iconos/<id>.svg` (el mismo nombre que el `id`). Reglas:
+
+- **SVG de 64×64** (`viewBox="0 0 64 64"`), **máximo 8 KB**.
+- **Sin scripts ni referencias externas**: nada de `<script>`, `on*`, `style`, `<foreignObject>`, `<image>`, `href` a URLs ni fuentes. Solo formas (`path`, `circle`, `rect`, `line`, `polyline`, `polygon`, `ellipse`, `g`), `defs` y degradados. La app reconstruye el SVG con una lista blanca y descarta el resto.
+- Estilo del set: fondo en squircle con degradado suave del color de la categoría y un glifo de línea blanco centrado (trazo de 2,5 a 3 px, extremos redondeados) que represente esa skill. Tiene que leerse bien a 20 px.
+- Mantén `icono` (emoji) como respaldo y añade `"icono_svg": "iconos/<id>.svg"` en el json y en el índice.
+
+Las skills **propias** (editor de la app) pueden elegir un glifo de la galería con un color, o subir un PNG/SVG de hasta 64 KB (se reduce a 128 px y se guarda dentro de la skill en `icono_img`). Ese campo no se usa en la tienda.
 
 ## Buenas prácticas
 

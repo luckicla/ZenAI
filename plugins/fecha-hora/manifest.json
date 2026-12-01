@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "autor": "luckicla",
   "icono": "🕒",
+  "icono_svg": "icono.svg",
   "desc": "Fecha y hora actuales (con zona horaria) y cálculo de días entre fechas o sumando días.",
   "permisos": [],
   "herramientas": [

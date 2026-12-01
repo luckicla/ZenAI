@@ -711,6 +711,40 @@ function tuneChat(body) {
   if (op.num_ctx != null) op.num_ctx = Math.min(+op.num_ctx || 0, MEM.topeCtx(o)) || MEM.topeCtx(o);
   b.options = op; return b;
 }
+// ---------- precarga del modelo ----------
+// Todas las peticiones al modelo (chat, resumen, precarga) pasan por tuneChat/ajustarChat: mismos num_ctx, num_thread, num_batch y keep_alive,
+// y por eso Ollama nunca recarga el modelo entre una y otra. (num_keep, temperature, etc. no son del runner: pueden variar sin recargar.)
+const warming = new Map();                       // host|modelo → {t0, p}
+const strOk = v => typeof v === 'string' && v.length > 0 && v.length <= 200;
+async function warmBody(name, cap) {             // cap: tope de contexto de ESE chat (chat.ctxCap), si lo hay
+  const plan = await memPlan(name), num = Math.min(plan.num_ctx, +cap > 0 ? +cap : Infinity);
+  const cfg = getCfg(), maximo = cfg.memoria === 'q4' && kvEfectivo().kv === 'q4', o = { ahorro: !!cfg.ahorro, maximo };
+  return isLocalHost() ? MEM.cuerpoPrecarga(name, num, o) : { ...tuneChat({ model: name, options: { num_ctx: num } }), prompt: '', stream: false };
+}
+async function modelStatus(name, cap) {          // → {cargado, cargando, desde, tamano, enVram, enRam, expira, ctx, ctx_esperado, desajuste}
+  if (!strOk(name)) return { cargado: false, cargando: false, desde: 0 };
+  const [b, ps] = await Promise.all([warmBody(name, cap), oll('/api/ps').catch(() => ({}))]);
+  const m = (ps.models || []).find(x => x.name === name || x.model === name), w = warming.get(hostOf() + '|' + name);
+  const ctx = m && +m.context_length > 0 ? +m.context_length : null, esperado = b.options.num_ctx;
+  const desajuste = !!(m && ctx && ctx !== esperado);   // cargado con otro contexto: el chat lo recargaría
+  return { cargado: !!m && !desajuste, cargando: !!w, desde: w ? Date.now() - w.t0 : 0, tamano: m ? +m.size || 0 : 0, enVram: m ? +m.size_vram || 0 : 0, enRam: m ? Math.max(0, (+m.size || 0) - (+m.size_vram || 0)) : 0, expira: m ? m.expires_at || null : null, ctx, ctx_esperado: esperado, desajuste };
+}
+function warmModel(name, cap) {                  // → Promise<{ok, omitido?, ms, error?}>; nunca rechaza
+  if (!strOk(name)) return Promise.resolve({ ok: false, error: 'Falta el modelo.' });
+  const k = hostOf() + '|' + name, ya = warming.get(k); if (ya) return ya.p;
+  const w = { t0: Date.now(), p: null };
+  warming.set(k, w);
+  w.p = (async () => {
+    const st = await modelStatus(name, cap).catch(() => null);
+    if (st && st.cargado) return { ok: true, omitido: true, ms: 0 };
+    const body = await warmBody(name, cap);
+    const r = await fetch(hostOf() + '/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(600000) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) throw Object.assign(new Error(j.error || 'HTTP ' + r.status), { status: r.status });
+    return { ok: true, ms: Date.now() - w.t0, carga_ms: j.load_duration ? Math.round(j.load_duration / 1e6) : null };
+  })().catch(e => ({ ok: false, error: ERR.traducir(e, { accion: 'chat', status: e && e.status, modelo: name }).error })).finally(() => warming.delete(k));
+  return w.p;
+}
 // ---------- IPC ----------
 const H = {
   version: () => VERSION,
@@ -721,6 +755,8 @@ const H = {
     return r;
   },
   'mem:plan': (_e, modelo) => memPlan(typeof modelo === 'string' ? modelo : ''),
+  'model:warm': (_e, modelo, cap) => warmModel(modelo, cap),
+  'model:status': (_e, modelo, cap) => modelStatus(modelo, cap),
   'catalog:get': (_e, force) => getCatalog(!!force),
   'ui:get': () => readJson(UIF, {}),
   'ui:set': o => { writeSafe(UIF, o || {}); return true; },
@@ -778,7 +814,7 @@ Object.assign(H, {
   'web:search': (_e, q, n) => { if (typeof q !== 'string') throw new Error('Falta qué buscar.'); return WEB.buscar(q, n == null ? 5 : n, webCfg()); },          // → [{titulo,url,snippet}]
   'web:read': (_e, url, maxChars) => { if (typeof url !== 'string' || url.length > 2000) throw new Error('La dirección no es válida.'); return WEB.leerWeb(url, maxChars); },   // → {titulo,url,texto}
   'web:rag': (_e, q, opt) => { if (typeof q !== 'string' || !q.trim()) throw new Error('Falta qué buscar.'); return WEB.contextoWeb(q.slice(0, 300), { leer: opt && opt.leer, maxChars: opt && opt.maxChars }, webCfg()); },   // → {contexto, fuentes:[{n,titulo,url,snippet,texto,leida}]}
-  'skills:index': (_e, force) => SK.indice(slCtx(), 'skills', !!force),
+  'skills:index': async (_e, force) => SK.conIconos(slCtx(), 'skills', await SK.indice(slCtx(), 'skills', !!force)),
   'skills:get': (_e, id) => SK.obtener(slCtx(), id),
   'skills:install': (_e, id) => SK.instalar(slCtx(), id),
   'skills:list': () => SK.listar(slCtx()),
@@ -788,7 +824,15 @@ Object.assign(H, {
     const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Skill de ZenAI (.json)', extensions: ['json'] }] });
     return r.canceled || !r.filePaths[0] ? null : SK.importarArchivo(slCtx(), r.filePaths[0]);
   },
-  'plugins:index': (_e, force) => SK.indice(plCtx(), 'plugins', !!force),
+  'plugins:index': async (_e, force) => SK.conIconos(plCtx(), 'plugins', await SK.indice(plCtx(), 'plugins', !!force)),
+  // icono de una skill o plugin → data URL (SVG saneado o imagen propia) o null. Instalado: userData; tienda: caché, copia incluida o raw GitHub.
+  'icono:get': async (_e, tipo, id) => {
+    if (tipo !== 'skills' && tipo !== 'plugins') throw new Error('Tipo de icono no válido.');
+    if (typeof id !== 'string' || !SK.SK_ID.test(id)) throw new Error('El id no es válido.');
+    if (tipo === 'skills') { const s = SK.listar(slCtx()).find(x => x.id === id); if (s && s.icono_url) return s.icono_url; if (s && s.propia) return null; }
+    else { const u = PL.iconoInstalado(plCtx(), id); if (u) return u; }
+    return (await SK.iconoTienda(tipo === 'skills' ? slCtx() : plCtx(), tipo, id)) || null;
+  },
   'plugins:list': () => PL.listar(plCtx()),
   'plugins:install': (_e, id) => PL.instalar(plCtx(), id),
   'plugins:installLocal': async () => {            // carpeta o .zip; se instala DESACTIVADO: la interfaz enseña los permisos y, si se aceptan, llama a plugins:toggle(id, true)

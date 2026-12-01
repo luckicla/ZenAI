@@ -17,7 +17,7 @@ const LOCAL = { permitirLocal: true };
 // ---------- el CLI lleva copia idéntica de la lógica compartida ----------
 t('bloques sync idénticos entre app y CLI (memoria, web, skills, errores)', () => {
   const cli = fs.readFileSync(path.join(ROOT, 'cli', 'zenai.js'), 'utf8');
-  for (const [f, n] of [['memoria.js', 'memoria'], ['web.js', 'web'], ['skills.js', 'skill'], ['errores.js', 'errores']]) assert.strictEqual(bloque(cli, n), bloque(fs.readFileSync(path.join(APP, f), 'utf8'), n), 'bloque distinto: ' + n);
+  for (const [f, n] of [['memoria.js', 'memoria'], ['web.js', 'web'], ['skills.js', 'skill'], ['errores.js', 'errores'], ['rendimiento.js', 'rendimiento']]) assert.strictEqual(bloque(cli, n), bloque(fs.readFileSync(path.join(APP, f), 'utf8'), n), 'bloque distinto: ' + n);
 });
 
 // ---------- memoria ----------
@@ -67,18 +67,18 @@ t('RAM libre real en mac con vm_stat (páginas libres + inactivas + purgables, c
   assert(MEM.memDisponible() > 0);
 });
 t('hilos y keep_alive: Ahorro = mitad de los físicos (mín. 2) y 5 min; Normal = físicos−1 y 10 min', () => {
-  assert.deepStrictEqual(MEM.modoMotor({ ahorro: true, fisicos: 4 }), { num_thread: 2, keep_alive: '5m' });
-  assert.deepStrictEqual(MEM.modoMotor({ ahorro: true, fisicos: 2 }), { num_thread: 2, keep_alive: '5m' });
-  assert.deepStrictEqual(MEM.modoMotor({ ahorro: true, fisicos: 8 }), { num_thread: 4, keep_alive: '5m' });
-  assert.deepStrictEqual(MEM.modoMotor({ ahorro: false, fisicos: 4 }), { num_thread: 3, keep_alive: '10m' });
-  assert.deepStrictEqual(MEM.modoMotor({ ahorro: false, fisicos: 1 }), { num_thread: 1, keep_alive: '10m' });
+  assert.deepStrictEqual(MEM.modoMotor({ ahorro: true, fisicos: 4 }), { num_thread: 2, num_batch: 256, keep_alive: '5m' });
+  assert.deepStrictEqual(MEM.modoMotor({ ahorro: true, fisicos: 2 }), { num_thread: 2, num_batch: 256, keep_alive: '5m' });
+  assert.deepStrictEqual(MEM.modoMotor({ ahorro: true, fisicos: 8 }), { num_thread: 4, num_batch: 256, keep_alive: '5m' });
+  assert.deepStrictEqual(MEM.modoMotor({ ahorro: false, fisicos: 4 }), { num_thread: 3, num_batch: 512, keep_alive: '10m' });
+  assert.deepStrictEqual(MEM.modoMotor({ ahorro: false, fisicos: 1 }), { num_thread: 1, num_batch: 512, keep_alive: '10m' });
   assert.strictEqual(MEM.parseNucleosLinux('physical id\t: 0\ncore id\t\t: 0\nphysical id\t: 0\ncore id\t\t: 1\nphysical id\t: 0\ncore id\t\t: 0\n'), 2);
   assert.strictEqual(MEM.nucleosHeuristica(8, 'x64'), 4); assert.strictEqual(MEM.nucleosHeuristica(8, 'arm64'), 8);
   assert(MEM.nucleosFisicos() >= 1);
 });
 t('ajustarChat: la interfaz no puede saltarse el tope, los hilos ni el keep_alive', () => {
   const b = MEM.ajustarChat({ model: 'x', keep_alive: '1m', options: { num_thread: 2, num_ctx: 131072, temperature: 0.5 } }, { ahorro: false, maximo: false, fisicos: 4 });
-  assert.deepStrictEqual(b.options, { num_thread: 3, num_ctx: 16384, temperature: 0.5 }); assert.strictEqual(b.keep_alive, '10m');
+  assert.deepStrictEqual(b.options, { num_thread: 3, num_batch: 512, num_ctx: 16384, temperature: 0.5 }); assert.strictEqual(b.keep_alive, '10m');
   const a = MEM.ajustarChat({ options: { num_ctx: 20000 } }, { ahorro: true, fisicos: 4 });
   assert.strictEqual(a.options.num_ctx, 8192); assert.strictEqual(a.options.num_thread, 2); assert.strictEqual(a.keep_alive, '5m');
   assert.strictEqual(MEM.ajustarChat({ keep_alive: 0 }, { ahorro: true, fisicos: 4 }).keep_alive, 0);                 // descargar el modelo se respeta
@@ -332,6 +332,42 @@ function zip(entradas, metodo = 8) {                                            
   return Buffer.concat([...loc, cd, fin]);
 }
 const pluginsRepo = () => fs.readdirSync(path.join(ROOT, 'plugins'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name);
+t('iconos: sanearSvg quita script, on*, href externos y foreignObject; los 42 del repo pasan intactos', async () => {
+  const mal = '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" onload="x()" style="a"><script>alert(1)</script><foreignObject><div>x</div></foreignObject><image href="https://e.com/a.png"/><path d="M0 0" onclick="x()" fill="url(http://e.com/x)" stroke="url(#g)"/><use href="https://x/y#a"/><rect width="5" height="5" fill="red"/></svg>';
+  const r = SK.sanearSvg(mal); assert(r && !/script|onload|onclick|style|foreign|image|<a |<use/i.test(r) && !/http/.test(r.replace(/xmlns(:xlink)?="[^"]*"/g, '')), r); assert(/<rect /.test(r) && /stroke="url\(#g\)"/.test(r));
+  assert.strictEqual(SK.sanearSvg('<html></html>'), null); assert.strictEqual(SK.sanearSvg('<!DOCTYPE svg [<!ENTITY a "b">]><svg viewBox="0 0 1 1"/>'), null);
+  assert.strictEqual(SK.sanearSvg('<svg viewBox="0 0 1 1">' + '<g/>'.repeat(3000) + '</svg>'), null);      // > 8 KB
+  const dirs = [path.join(ROOT, 'skills', 'iconos')]; let n = 0;
+  for (const d of dirs) for (const f of fs.readdirSync(d)) { const x = fs.readFileSync(path.join(d, f), 'utf8'), l = SK.sanearSvg(x.trim()); assert(l, f); assert(x.length <= 8192, f); n++; }
+  for (const d of fs.readdirSync(path.join(ROOT, 'plugins'), { withFileTypes: true }).filter(d => d.isDirectory())) { const x = fs.readFileSync(path.join(ROOT, 'plugins', d.name, 'icono.svg'), 'utf8'); assert(SK.sanearSvg(x.trim()), d.name); n++; }
+  assert.strictEqual(n, 42);
+  const idx = JSON.parse(fs.readFileSync(path.join(ROOT, 'skills', 'index.json'), 'utf8'));
+  for (const e of idx.skills) assert.strictEqual(e.icono_svg, 'iconos/' + e.id + '.svg', e.id), assert(fs.existsSync(path.join(ROOT, 'skills', e.icono_svg)), e.id);
+  const pidx = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugins', 'index.json'), 'utf8'));
+  for (const e of pidx.plugins) assert.strictEqual(e.icono_svg, 'icono.svg'), assert(fs.existsSync(path.join(ROOT, 'plugins', e.id, 'icono.svg')), e.id);
+});
+t('iconos: icono_img propio (PNG/SVG, máx. 64 KB), icono_url en tienda, instaladas y plugins locales', async () => {
+  const ud = tmp(), ctx = { userData: ud, resDir: path.join(ROOT, 'skills'), fetchFn: async () => { throw new Error('sin red'); } };
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), Buffer.from([0, 0, 0, 128, 0, 0, 0, 128]), Buffer.alloc(40)]).toString('base64');
+  const svg = SK.svgUrl('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><script>1</script><circle cx="32" cy="32" r="20" onclick="x"/></svg>');
+  let r = SK.guardar(ctx, { nombre: 'Con icono', sistema: 'hola', icono_img: 'data:image/png;base64,' + png }); assert.strictEqual(r.icono_url, r.icono_img); assert(r.icono_url.startsWith('data:image/png'));
+  r = SK.guardar(ctx, { nombre: 'Con svg', sistema: 'hola', icono_img: svg }); const dec = Buffer.from(r.icono_img.split(',')[1], 'base64').toString(); assert(!/script|onclick/.test(dec) && /<circle/.test(dec));
+  for (const mal of ['data:image/gif;base64,R0lGOA==', 'data:text/html;base64,PGI+', 'https://x/a.png', 'data:image/png;base64,' + Buffer.alloc(70000).toString('base64'), 'data:image/png;base64,' + Buffer.from('no soy png').toString('base64')])
+    assert.throws(() => SK.guardar(ctx, { nombre: 'Mala', sistema: 'x', icono_img: mal }), /icono propio/);
+  assert(SK.listar(ctx).find(x => x.id === 'con-icono').icono_url);
+  assert.strictEqual(SK.listar(ctx).find(x => x.id === 'con-icono').propia, true);
+  const idx = SK.conIconos(ctx, 'skills', await SK.indice(ctx, 'skills', true)); assert(idx.skills.every(e => e.icono_url && e.icono_url.startsWith('data:image/svg+xml;base64,')));
+  const g = await SK.obtener(ctx, 'ctf-asistente'); assert(g.icono_url && g.icono_svg === 'iconos/ctf-asistente.svg');
+  const ins = await SK.instalar({ ...ctx, fetchFn: fakeRaw(ROOT) }, 'ctf-asistente'); assert(ins.icono_url);
+  assert(fs.existsSync(path.join(ud, 'skills', 'iconos', 'ctf-asistente.svg'))); assert(SK.listar(ctx).find(x => x.id === 'ctf-asistente').icono_url);
+  SK.quitar(ctx, 'ctf-asistente'); assert(!fs.existsSync(path.join(ud, 'skills', 'iconos', 'ctf-asistente.svg')));
+  // plugins: carpeta con icono.svg (se sanea) y de la tienda
+  const pctx = { userData: ud, resDir: path.join(ROOT, 'plugins'), fetchFn: fakeRaw(ROOT) };
+  const dir = tmp(); for (const f of ['manifest.json', 'main.js']) fs.copyFileSync(path.join(ROOT, 'plugins', 'calculadora', f), path.join(dir, f));
+  fs.writeFileSync(path.join(dir, 'icono.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><script>1</script><rect width="64" height="64"/></svg>');
+  PL.instalarLocal(pctx, dir); let l = PL.listar(pctx).find(p => p.manifest.id === 'calculadora'); assert(l.icono_url && !/script/.test(Buffer.from(l.icono_url.split(',')[1], 'base64').toString()));
+  await PL.instalar(pctx, 'wikipedia'); l = PL.listar(pctx).find(p => p.manifest.id === 'wikipedia'); assert(l.icono_url);
+});
 t('plugins: los 5 manifests del repo son válidos y coinciden con el índice', () => {
   const idx = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugins', 'index.json'), 'utf8'));
   for (const id of pluginsRepo()) {

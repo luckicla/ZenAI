@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "autor": "luckicla",
   "icono": "📋",
+  "icono_svg": "icono.svg",
   "desc": "Deja que el modelo lea lo que has copiado, para resumirlo, corregirlo o traducirlo sin pegarlo.",
   "permisos": ["portapapeles"],
   "herramientas": [

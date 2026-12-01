@@ -484,3 +484,36 @@ html[data-style=cyber] .cyflags .am{display:none}
 html[data-style=cyber][data-unc="1"] .cyflags .am{display:inline-flex}
 html[data-style=cyber] .sh-h h2{font-family:var(--zf,var(--mono));font-size:15px}
 [data-corners=pixel] :is(.sk-card,.wt,.errc,.src,.cmpc,.perm,.sheet2,.toast){border-width:2px}
+
+/* ---------- iconos de skills y plugins (SVG 64×64 o imagen propia; el emoji queda de respaldo) ---------- */
+.zic{display:block;width:100%;height:100%;object-fit:contain;border-radius:22%;pointer-events:none;-webkit-user-drag:none;user-select:none}
+.zem{line-height:1}
+.sk-ic:has(>.zic){width:44px;height:44px;background:none;border:0;padding:0;border-radius:0;filter:drop-shadow(0 3px 7px color-mix(in srgb,#000 22%,transparent))}
+#skill-chip .em{display:inline-grid;place-items:center;width:18px;height:18px;font-size:13px}
+.skchip b{display:inline-grid;place-items:center;width:20px;height:20px;font-size:14px}
+.skchip{padding-left:6px}
+.pi .pem{display:inline-grid;place-items:center;height:20px}
+.pi .pem:has(>.zic){width:22px}
+.idea small .zic,.idea small .zem{width:16px;height:16px;display:inline-block;vertical-align:-3px}
+.ctxm .mic.img{width:22px;height:22px}
+.ctxm .mic.img .zic{width:22px;height:22px}
+html[data-style=cyber] .zic{border-radius:7px}
+[data-corners=pixel] .zic{border-radius:0}
+/* editor: previsualización y galería */
+.ed-prev{width:72px;height:72px;border-radius:18px;border:1px dashed var(--line2);background:var(--hov);display:grid;place-items:center;font-size:32px;padding:6px;cursor:pointer}
+.ed-prev:hover,.ed-prev[aria-expanded=true]{border-color:var(--acc);background:var(--accSoft)}
+.ed-prev:has(>.zic){padding:4px;border-style:solid}
+.ed-icon{margin-top:10px}
+.ed-ic-act{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ed-ic-act .grow{flex:1}
+.ed-em{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut)}
+.ed-em .ed-ic{width:52px;height:32px;font-size:18px}
+.ed-gal{margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:var(--rad);background:var(--card2)}
+.ed-cols{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.ed-col{width:22px;height:22px;border-radius:50%;border:2px solid transparent;background:linear-gradient(135deg,var(--a),var(--b));box-shadow:0 0 0 1px color-mix(in srgb,var(--tx) 18%,transparent)}
+.ed-col.on{border-color:var(--bg,#fff);box-shadow:0 0 0 2px var(--acc)}
+.ed-gl{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:8px;max-height:216px;overflow:auto;padding:2px}
+.ed-g1{width:46px;height:46px;padding:0;border-radius:12px;border:2px solid transparent;background:none}
+.ed-g1:hover{transform:translateY(-1px)}
+.ed-g1.on{border-color:var(--acc)}
+.ed-gal small{display:block;margin-top:10px}

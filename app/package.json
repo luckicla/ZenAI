@@ -30,6 +30,7 @@
       "*.css",
       "theme.js",
       "ui.js",
+      "iconos.js",
       "zmenus.js",
       "zweb.js",
       "zskills.js",
@@ -44,6 +45,7 @@
       "leer-archivo.js",
       "adjuntos.js",
       "pensando.js",
+      "rendimiento.js",
       "app.js",
       "assets/**",
       "package.json"

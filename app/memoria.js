@@ -119,10 +119,11 @@ function nucleosDetectar(lento) {
 }
 let _fis = 0;
 function nucleosFisicos() { return _fis || (_fis = nucleosDetectar(false)); }
-// Ahorro: la mitad de los físicos (mínimo 2) y modelo en RAM 5 min · Normal: todos los físicos menos 1 y 10 min (no recargar el modelo a cada mensaje)
+// Ahorro: la mitad de los físicos (mínimo 2), lotes de 256 y modelo en RAM 5 min · Normal: todos los físicos menos 1, lotes de 512 y 10 min (no recargar el modelo a cada mensaje).
+// num_thread y num_batch (como num_ctx) son opciones del «runner»: si cambian entre dos peticiones, Ollama RECARGA el modelo. Por eso todo sale de aquí.
 function modoMotor({ ahorro, fisicos }) {
   const f = Math.max(1, Math.floor(fisicos || nucleosFisicos()));
-  return ahorro ? { num_thread: Math.max(2, Math.floor(f / 2)), keep_alive: '5m' } : { num_thread: Math.max(1, f - 1), keep_alive: '10m' };
+  return ahorro ? { num_thread: Math.max(2, Math.floor(f / 2)), num_batch: 256, keep_alive: '5m' } : { num_thread: Math.max(1, f - 1), num_batch: 512, keep_alive: '10m' };
 }
 // sync:memoria>>
 
@@ -142,12 +143,14 @@ function detectarNucleos() {
 // keep_alive 0 / negativo (descargar o dejar fijo) se respeta tal cual.
 function ajustarChat(body, o) {
   const b = { ...(body || {}) }, modo = modoMotor(o), op = { ...(b.options || {}) };
-  op.num_thread = modo.num_thread;
+  op.num_thread = modo.num_thread; op.num_batch = modo.num_batch;
   if (op.num_ctx != null) op.num_ctx = Math.max(512, Math.min(Math.floor(+op.num_ctx) || topeCtx(o), topeCtx(o)));
   b.options = op;
   const ka = b.keep_alive;
   if (!((typeof ka === 'number' && ka <= 0) || (typeof ka === 'string' && /^(0[smh]?|-.*)$/.test(ka.trim())))) b.keep_alive = modo.keep_alive;
   return b;
 }
+// Cuerpo de la precarga (/api/generate con prompt vacío): pasa por el MISMO ajustarChat que el chat, así num_ctx, num_thread, num_batch y keep_alive son idénticos.
+function cuerpoPrecarga(model, numCtx, o) { return ajustarChat({ model, prompt: '', stream: false, options: { num_ctx: numCtx } }, o); }
 module.exports = { GB, KV_B, KV_ENV, TOPE, kvOk, leerModelo, kvBytesToken, ramUtil, topeCtx, numCtx, numCtxInfo, encaja, parseVmStat, memDisponibleDe, memDisponible,
-  parseNucleosLinux, nucleosHeuristica, nucleosFisicos, detectarNucleos, modoMotor, ajustarChat };
+  parseNucleosLinux, nucleosHeuristica, nucleosFisicos, detectarNucleos, modoMotor, ajustarChat, cuerpoPrecarga };

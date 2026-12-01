@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path');
 const APP = path.join(__dirname, '..'), CLI = path.join(APP, '..', 'cli', 'zenai.js');
 let cli = fs.readFileSync(CLI, 'utf8');
 const bloque = (t, n) => { const a = t.indexOf('// <<sync:' + n + '\n'), b = t.indexOf('// sync:' + n + '>>'); if (a < 0 || b < a) throw new Error('falta el bloque ' + n); return [a, b + ('// sync:' + n + '>>').length]; };
-for (const [f, n] of [['memoria.js', 'memoria'], ['web.js', 'web'], ['skills.js', 'skill'], ['errores.js', 'errores']]) {
+for (const [f, n] of [['memoria.js', 'memoria'], ['web.js', 'web'], ['skills.js', 'skill'], ['errores.js', 'errores'], ['rendimiento.js', 'rendimiento']]) {
   const src = fs.readFileSync(path.join(APP, f), 'utf8'), [a, b] = bloque(src, n), [c, d] = bloque(cli, n);
   cli = cli.slice(0, c) + src.slice(a, b) + cli.slice(d);
 }

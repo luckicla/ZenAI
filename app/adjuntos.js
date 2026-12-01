@@ -77,7 +77,7 @@ const ATT = (() => {
   function render() {
     const box = $('#atts'); box.hidden = !list.length;
     box.innerHTML = list.map((a, i) => cardHtml(a, true, i)).join('');
-    hydrate(box); syncSend(); checkVision();
+    hydrate(box); syncSend(); checkVision(); if (typeof ctxPendSched === 'function') ctxPendSched();
   }
 
   // ---------- modelo con visión ----------
@@ -281,6 +281,7 @@ const ATT = (() => {
     if (images.length) out.images = images;
     return out;
   }
+  let frozen = { m: null, num: 0, out: null };
   async function wire(hist, o) {
     let last = -1; hist.forEach((m, i) => { if (m.role === 'user' && m.adj && m.adj.length) last = i; });
     const out = [];
@@ -288,7 +289,10 @@ const ATT = (() => {
       const m = hist[i];
       if (!m.adj || !m.adj.length) out.push({ role: m.role, content: m.content });
       else if (i !== last) out.push({ role: m.role, content: (m.content ? m.content + '\n\n' : '') + '[Adjuntos de este mensaje: ' + m.adj.map(a => a.name).join(', ') + ']' });
-      else out.push(await build(m, o, hist));
+      else {                                       // el recorte del texto depende del historial: se calcula UNA vez por mensaje, para que se repita byte a byte en los turnos siguientes (caché KV de Ollama)
+        if (!(frozen.m === m && frozen.num === o.num)) frozen = { m, num: o.num, out: await build(m, o, hist) };
+        out.push(frozen.out);
+      }
     }
     return out;
   }
@@ -368,5 +372,5 @@ const ATT = (() => {
     });
   }
 
-  return { init, add, pick, count: () => list.length, gate, take, clear, restore, wire, row, hydrate, sync: () => { if (typeof $ === 'function' && $('#attwarn')) checkVision(); } };
+  return { init, add, pick, count: () => list.length, est: () => list.reduce((n, x) => n + (x.chars ? Math.ceil(x.chars / 3.5) : 600 * Math.max(1, x.frames ? x.frames.length || 1 : 1)), 0), gate, take, clear, restore, wire, row, hydrate, sync: () => { if (typeof $ === 'function' && $('#attwarn')) checkVision(); } };
 })();
