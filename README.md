@@ -72,6 +72,7 @@ En el chat: `/yo on`, `/recuerda <texto>`.
 | Constitución: responder → autocrítica → corregir (SFT + DPO) | `zenai datos constitucion preguntas.txt -m zen-mio --revisor qwen2.5:14b --pensar` |
 | Separar entrenamiento / validación | `zenai datos dividir datos.jsonl` |
 | Entrenar en tu GPU NVIDIA (o en Colab gratis) | `zenai entrenar script` → `python entrenar_local.py …` |
+| Quitar la censura a un modelo sin romperlo (abliteration con búsqueda automática) | `zenai entrenar script censura` → `python quitar_censura.py --modelo Qwen/Qwen2.5-3B-Instruct` |
 | ¿Ha mejorado? Comparar con el modelo base, con un juez local | `zenai datos evaluar datos.val.jsonl -m zen-mio --contra qwen2.5:3b --juez qwen2.5:14b` |
 
 El script exporta el modelo **fusionado y cuantizado** (`q4_k_m`): responde tan rápido como el modelo base. La constitución está en [`training/constitucion.md`](training/constitucion.md) y puedes escribir la tuya. Guía completa: [`training/GUIA.md`](training/GUIA.md).
