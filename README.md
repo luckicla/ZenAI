@@ -66,6 +66,7 @@ En el chat: `/yo on`, `/recuerda <texto>`.
 
 | Paso | Comando |
 |---|---|
+| **Todo de una vez:** un experto en Python y ciberseguridad (datos, autocrítica, entrenamiento y evaluación) | `zenai receta zen-py` |
 | Revisar datos (cualquier formato: user/assistant, messages, ShareGPT, Alpaca) | `zenai datos validar datos.jsonl` |
 | Crear datos desde documentos, también muy largos, con un modelo **profesor local** | `zenai datos generar ~/manuales --profesor qwen2.5:14b --salida datos.jsonl` |
 | Documentos largos → texto para aprender estilo y vocabulario | `zenai datos texto ~/libros --salida corpus.jsonl` |
