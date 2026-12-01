@@ -42,7 +42,7 @@ const vramAblit = tam => tam.params * 1e9 * 2 / GB + 1.5;
 //   cada celda: { nivel: 'si' | 'justo' | 'no', ctx (máximo cómodo, 0 si no cabe), vram (GB para ese contexto, o los mínimos si no cabe) }
 function planificar(hw) {
   const g = hw && hw.gpu, ram = (hw && hw.ram && hw.ram.total_gb) || 0;
-  const nvidia = !!(g && g.marca === 'nvidia' && g.vram_gb > 0);
+  const nvidia = !!(g && !g.unificada && (g.marca === 'nvidia' || /nvidia|geforce|rtx|gtx|quadro|tesla/i.test(g.nombre || '')) && g.vram_gb > 0);
   const motivo = nvidia ? 'nvidia' : g && g.unificada ? 'mac' : 'sin-nvidia';
   const vram = nvidia ? g.vram_gb : 0, util = vram * 0.95;       // el escritorio y el controlador se quedan un poco
   const filas = TAMANOS.map(tam => {

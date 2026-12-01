@@ -22,8 +22,7 @@
   function pintarEquipo(cont, eq) {
     if (!eq || !eq.hw) { cont.innerHTML = '<p class="note">' + ico('alert') + '<span>No se pudo leer el equipo.</span></p>'; return; }
     const hw = eq.hw, g = hw.gpu, plan = P.planificar(hw), r = hw.ram;
-    let h = '<p class="zpe">' + esc(eq.texto || '') + '</p>';
-    h += '<p class="mut">GPU: <b>' + esc(g ? g.nombre : 'ninguna') + '</b>' + (g && g.vram_gb && !g.unificada ? ' · ' + g.vram_gb + ' GB de VRAM' : '') + ' · RAM: <b>' + Math.round(r.total_gb) + ' GB</b> a ~' + r.bw_gbs + ' GB/s' + (g && g.bw_gbs ? ' · VRAM a ' + g.bw_gbs + ' GB/s' : '') + '</p>';
+    let h = '<p class="mut zpe">GPU: <b>' + esc(g ? g.nombre : 'ninguna') + '</b>' + (g && g.vram_gb && !g.unificada ? ' · ' + g.vram_gb + ' GB de VRAM' : '') + ' · RAM: <b>' + Math.round(r.total_gb) + ' GB</b> a ~' + r.bw_gbs + ' GB/s' + (g && g.bw_gbs ? ' · VRAM a ' + g.bw_gbs + ' GB/s' : '') + '</p>';
     if (plan.motivo === 'mac') h += '<p class="note zpn">' + ico('info') + '<span>Este Mac tiene memoria unificada pero no CUDA, y Unsloth necesita una gráfica NVIDIA: aquí no se puede afinar con ZenAI. Sí puedes preparar los datos (Datos), entrenar en Google Colab con el cuaderno de la carpeta <code>training</code>, comparar modelos (Evaluar) y quitar límites en la CPU, que funciona con modelos pequeños (la tabla de abajo lo indica).</span></p>';
     else if (plan.motivo === 'sin-nvidia') h += '<p class="note zpn">' + ico('info') + '<span>No hay una gráfica NVIDIA y Unsloth no entrena sin ella. Alternativas: preparar los datos aquí (Datos) y entrenar en Google Colab con el cuaderno de la carpeta <code>training</code>, comparar modelos (Evaluar) y quitar límites en la CPU con modelos pequeños.</span></p>';
     const filas = plan.filas.map(f => '<tr><td>' + esc(f.tam.nombre) + '</td>' + celda(f.qlora) + celda(f.lora) + celda(f.ablit, true) + '</tr>').join('');
