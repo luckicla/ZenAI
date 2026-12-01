@@ -43,9 +43,70 @@ zenai modelos              # modelos instalados
 zenai bajar qwen2.5:7b     # descargar un modelo
 zenai entrenar             # crear un modelo personalizado
 zenai --host http://IP:11434   # usar la IA de otro equipo
+zenai --yo | --critico | --web # tu información, modo crítico, internet
 ```
 
 Puedes ver todos los comandos con `zenai ayuda`.
+
+## Mi info: la IA te conoce (en local)
+
+Tus documentos, notas y datos en una base de conocimiento privada. Se indexan con un modelo de embeddings de Ollama (`bge-m3` por defecto, multilingüe) y nunca salen de tu ordenador.
+
+```bash
+zenai bajar bge-m3
+zenai yo añadir ~/Documentos/notas        # carpetas o archivos de texto (md, txt, csv, json, código)
+zenai yo recuerda "Mi tienda abre de 10 a 14 y de 17 a 21"
+zenai yo buscar "horario de la tienda"
+zenai --yo "¿a qué hora abro el sábado?"  # responde con tu información ([M1], [M2]…)
+```
+
+En el chat: `/yo on`, `/recuerda <texto>`.
+
+## Entrenar tus modelos
+
+| Paso | Comando |
+|---|---|
+| Revisar datos (cualquier formato: user/assistant, messages, ShareGPT, Alpaca) | `zenai datos validar datos.jsonl` |
+| Crear datos desde documentos, también muy largos, con un modelo **profesor local** | `zenai datos generar ~/manuales --profesor qwen2.5:14b --salida datos.jsonl` |
+| Documentos largos → texto para aprender estilo y vocabulario | `zenai datos texto ~/libros --salida corpus.jsonl` |
+| Constitución: responder → autocrítica → corregir (SFT + DPO) | `zenai datos constitucion preguntas.txt -m zen-mio --revisor qwen2.5:14b --pensar` |
+| Separar entrenamiento / validación | `zenai datos dividir datos.jsonl` |
+| Entrenar en tu GPU NVIDIA (o en Colab gratis) | `zenai entrenar script` → `python entrenar_local.py …` |
+| ¿Ha mejorado? Comparar con el modelo base, con un juez local | `zenai datos evaluar datos.val.jsonl -m zen-mio --contra qwen2.5:3b --juez qwen2.5:14b` |
+
+El script exporta el modelo **fusionado y cuantizado** (`q4_k_m`): responde tan rápido como el modelo base. La constitución está en [`training/constitucion.md`](training/constitucion.md) y puedes escribir la tuya. Guía completa: [`training/GUIA.md`](training/GUIA.md).
+
+**Modo crítico** (`zenai --critico "…"` o `/critico on`): el modelo escribe un borrador, lo revisa con pensamiento crítico (contrastándolo con Mi info o internet si están activos) y te da la versión corregida.
+
+## Bases de datos
+
+```bash
+zenai bd crear tienda "productos, clientes, ventas y stock" --ejemplos
+zenai bd importar tienda clientes.csv
+zenai bd preguntar tienda "¿qué producto vendí más en noviembre?"
+zenai bd sql tienda "SELECT * FROM productos WHERE stock < 5"
+```
+
+SQLite en `~/.zenai/bd/`. Al preguntar en español, la consulta se abre en solo lectura: el modelo no puede borrar nada. Necesita Node 22.13+ (o el programa `sqlite3`).
+
+## Claude Code, Codex y otros agentes (MCP)
+
+`zenai mcp` es un servidor MCP: tu agente puede usar tus modelos locales, buscar en Mi info, consultar tus bases de datos y preparar, generar y evaluar datos de entrenamiento.
+
+```bash
+claude mcp add zenai --scope user -- zenai mcp      # Claude Code
+codex mcp add zenai -- zenai mcp                    # Codex
+```
+
+O en `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.zenai]
+command = "zenai"
+args = ["mcp"]
+```
+
+Las respuestas que tu modelo aprende las generan **modelos locales** (profesor, constitución) o tú: los agentes orquestan, revisan y evalúan. Usar las respuestas de Claude o de modelos de OpenAI para entrenar otros modelos va contra sus condiciones de uso.
 
 ## Estructura
 
@@ -53,7 +114,7 @@ Puedes ver todos los comandos con `zenai ayuda`.
 |---|---|
 | `app/` | App de escritorio (Electron) |
 | `cli/` | Comando `zenai` (Node, sin dependencias) |
-| `training/` | Guía, datos de ejemplo y cuaderno de Colab |
+| `training/` | Guía, constitución, script de entrenamiento local y cuaderno de Colab |
 | `install/` | Instaladores de un clic para Mac y Windows |
 | `docs/` | Web (GitHub Pages) |
 

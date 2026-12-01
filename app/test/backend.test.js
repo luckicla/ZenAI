@@ -17,7 +17,7 @@ const LOCAL = { permitirLocal: true };
 // ---------- el CLI lleva copia idéntica de la lógica compartida ----------
 t('bloques sync idénticos entre app y CLI (memoria, web, skills, errores)', () => {
   const cli = fs.readFileSync(path.join(ROOT, 'cli', 'zenai.js'), 'utf8');
-  for (const [f, n] of [['memoria.js', 'memoria'], ['web.js', 'web'], ['skills.js', 'skill'], ['errores.js', 'errores'], ['rendimiento.js', 'rendimiento']]) assert.strictEqual(bloque(cli, n), bloque(fs.readFileSync(path.join(APP, f), 'utf8'), n), 'bloque distinto: ' + n);
+  for (const [f, n] of [['memoria.js', 'memoria'], ['web.js', 'web'], ['skills.js', 'skill'], ['errores.js', 'errores'], ['rendimiento.js', 'rendimiento'], ['miinfo.js', 'yo'], ['datasets.js', 'datos']]) assert.strictEqual(bloque(cli, n), bloque(fs.readFileSync(path.join(APP, f), 'utf8'), n), 'bloque distinto: ' + n);
 });
 
 // ---------- memoria ----------
@@ -255,7 +255,7 @@ t('contextoWeb (RAG): busca, lee 2–3 y numera las fuentes', async () => {
 
 // ---------- skills ----------
 const skillsRepo = () => fs.readdirSync(path.join(ROOT, 'skills')).filter(f => f.endsWith('.json') && f !== 'index.json');
-t('validación: las 37 skills del repo son válidas y coinciden con el índice', () => {
+t('validación: las 38 skills del repo son válidas y coinciden con el índice', () => {
   const idx = JSON.parse(fs.readFileSync(path.join(ROOT, 'skills', 'index.json'), 'utf8'));
   assert.strictEqual(skillsRepo().length, idx.skills.length);
   for (const f of skillsRepo()) { const j = JSON.parse(fs.readFileSync(path.join(ROOT, 'skills', f), 'utf8')), v = SK.validarSkill(j); assert(v.ok, f + ': ' + v.error); assert.strictEqual(v.skill.id + '.json', f); assert(idx.skills.some(s => s.id === j.id), 'falta en el índice: ' + f); }
@@ -332,7 +332,7 @@ function zip(entradas, metodo = 8) {                                            
   return Buffer.concat([...loc, cd, fin]);
 }
 const pluginsRepo = () => fs.readdirSync(path.join(ROOT, 'plugins'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name);
-t('iconos: sanearSvg quita script, on*, href externos y foreignObject; los 42 del repo pasan intactos', async () => {
+t('iconos: sanearSvg quita script, on*, href externos y foreignObject; los 43 del repo pasan intactos', async () => {
   const mal = '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" onload="x()" style="a"><script>alert(1)</script><foreignObject><div>x</div></foreignObject><image href="https://e.com/a.png"/><path d="M0 0" onclick="x()" fill="url(http://e.com/x)" stroke="url(#g)"/><use href="https://x/y#a"/><rect width="5" height="5" fill="red"/></svg>';
   const r = SK.sanearSvg(mal); assert(r && !/script|onload|onclick|style|foreign|image|<a |<use/i.test(r) && !/http/.test(r.replace(/xmlns(:xlink)?="[^"]*"/g, '')), r); assert(/<rect /.test(r) && /stroke="url\(#g\)"/.test(r));
   assert.strictEqual(SK.sanearSvg('<html></html>'), null); assert.strictEqual(SK.sanearSvg('<!DOCTYPE svg [<!ENTITY a "b">]><svg viewBox="0 0 1 1"/>'), null);
@@ -340,7 +340,7 @@ t('iconos: sanearSvg quita script, on*, href externos y foreignObject; los 42 de
   const dirs = [path.join(ROOT, 'skills', 'iconos')]; let n = 0;
   for (const d of dirs) for (const f of fs.readdirSync(d)) { const x = fs.readFileSync(path.join(d, f), 'utf8'), l = SK.sanearSvg(x.trim()); assert(l, f); assert(x.length <= 8192, f); n++; }
   for (const d of fs.readdirSync(path.join(ROOT, 'plugins'), { withFileTypes: true }).filter(d => d.isDirectory())) { const x = fs.readFileSync(path.join(ROOT, 'plugins', d.name, 'icono.svg'), 'utf8'); assert(SK.sanearSvg(x.trim()), d.name); n++; }
-  assert.strictEqual(n, 42);
+  assert.strictEqual(n, 43);
   const idx = JSON.parse(fs.readFileSync(path.join(ROOT, 'skills', 'index.json'), 'utf8'));
   for (const e of idx.skills) assert.strictEqual(e.icono_svg, 'iconos/' + e.id + '.svg', e.id), assert(fs.existsSync(path.join(ROOT, 'skills', e.icono_svg)), e.id);
   const pidx = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugins', 'index.json'), 'utf8'));
