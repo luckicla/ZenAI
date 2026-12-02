@@ -1,0 +1,15 @@
+/* Entrenar · Regresión */
+.zrg-curva{margin:10px 0 6px}
+.zrg-curva svg{width:100%;height:auto;max-height:240px;display:block;font-size:10.5px;fill:var(--mut)}
+.zrg-curva polyline{fill:none;stroke-width:1.6;stroke-linejoin:round}
+.zrg-est{stroke:var(--acc)}
+.zrg-bh{stroke:var(--mut);stroke-dasharray:4 3}
+.zrg-rej{stroke:var(--line);stroke-width:1}
+.zrg-uno{stroke:var(--mut);stroke-width:1;opacity:.5}
+.zrg-curva figcaption{font-size:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.zrg-ley{display:inline-block;width:16px;height:0;border-top:2px solid var(--acc)}
+.zrg-ley-bh{border-top:2px dashed var(--mut);margin-left:10px}
+.zrg-veredicto{margin:0 0 6px;font-size:13.5px;line-height:1.5}
+.zrg-claude{padding:0 16px 16px;font-size:13px;line-height:1.55}
+.zrg-claude p{margin:0 0 8px}
+.zrg-prompt{width:100%;font-family:var(--mono,ui-monospace,monospace);font-size:12px;margin:4px 0 6px}
