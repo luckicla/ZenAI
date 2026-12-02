@@ -1,0 +1,23 @@
+/* Entrenar › Evaluar: casillas de modelos, barras y ejemplos lado a lado */
+.zte-cas{display:flex;flex-wrap:wrap;gap:6px 14px;max-height:150px;overflow:auto;padding:6px 0}
+.zte-ca{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer}
+.zte-ms .row{margin-top:2px}
+.zte-bars{display:grid;gap:5px;margin:6px 0 10px}
+.zte-b{display:grid;grid-template-columns:minmax(90px,200px) 1fr auto;align-items:center;gap:10px;font-size:12.5px}
+.zte-bn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zte-bt{height:8px;border-radius:99px;background:var(--hov);overflow:hidden}
+.zte-bt i{display:block;height:100%;background:var(--acc);border-radius:inherit}
+.zte-bv{font-size:12px;color:var(--mut);white-space:nowrap}
+.zte-v{margin:8px 0 0;font-size:13px;line-height:1.5}
+.zte-s{margin:8px 0 0;font-size:12px;line-height:1.5}
+.zte-ejm{padding:12px 0;border-bottom:1px solid var(--line)}
+.zte-ejm:last-child{border-bottom:0}
+.zte-ejm h3{font-size:13.5px;font-weight:600;margin:0 0 8px}
+.zte-lado{display:grid;grid-template-columns:repeat(var(--n,2),minmax(0,1fr));gap:10px}
+.zte-lado b{font-size:12px}
+.zte-r{white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.5;max-height:320px;overflow:auto;margin:4px 0 0;padding:8px 10px;border:1px solid var(--line);border-radius:calc(var(--rad) - 4px);font-family:var(--mono)}
+.zte-ver{margin:8px 0 0;padding-left:18px;font-size:12.5px;line-height:1.5}
+.zte-mal{margin:6px 0 0;font-size:12.5px;color:var(--red,#e5484d)}
+.zte-px{margin-bottom:14px}
+.zte-px>summary{padding:6px 4px;font-size:13px;font-weight:550;color:var(--mut);cursor:pointer}
+@media (max-width:760px){.zte-lado{grid-template-columns:1fr}}
