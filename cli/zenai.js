@@ -3025,7 +3025,7 @@ function recetaNueva(o) {
   const nom = id.replace(/^zen-/, '');
   return {
     nombre: id, tipo, titulo: String(o.titulo || '').trim() || (nom.charAt(0).toUpperCase() + nom.slice(1)) + ': ' + tema.slice(0, 80), tema, base, profesor, profesorRapido: base,
-    trozosPorFuente: Math.max(1, Math.min(50, Number(o.trozosPorFuente) || 8)), n: Math.max(1, Math.min(10, Number(o.n) || 4)), preguntasConstitucion: Math.max(0, Math.min(1000, Number(o.preguntasConstitucion) || 100)),
+    trozosPorFuente: Math.max(1, Math.min(50, Number(o.trozosPorFuente) || 8)), n: Math.max(1, Math.min(10, Number(o.n) || 4)), preguntasConstitucion: Math.max(0, Math.min(1000, o.preguntasConstitucion === 0 || o.preguntasConstitucion === '0' ? 0 : Number(o.preguntasConstitucion) || 100)),
     sistema: String(o.sistema || '').trim() || 'Eres ' + id + ', un asistente experto en ' + tema + '. Respondes en español, claro y al grano, y dices cuándo no sabes algo.',
     constitucion: Array.isArray(o.constitucion) && o.constitucion.length ? o.constitucion.map(String) : (tipo === 'codigo' ? RECETAS['zen-py'].constitucion : dsPrincipios(CONSTITUCION_DEF)),
     fuentes, carpeta, creada: new Date().toISOString(),

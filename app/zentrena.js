@@ -78,25 +78,25 @@
     for (const c of campos) {
       const id = 'ztc' + (++nCampo), fila = document.createElement(c.tipo === 'interruptor' ? 'label' : 'div');
       fila.className = 'fld' + (c.full || ['area', 'nota', 'interruptor', 'archivo', 'carpeta'].includes(c.tipo) ? ' full' : '');
-      const ay = c.ayuda ? '<small class="mut">' + esc(c.ayuda) + '</small>' : '', v0 = c.id in valores ? valores[c.id] : c.def;
-      if (c.tipo === 'nota') fila.innerHTML = '<p class="ztnota mut">' + esc(c.etiqueta) + '</p>';
+      const ay = c.ayuda ? '<small class="mut">' + esc(c.ayuda) + '</small>' : '', v0 = c.id in valores ? valores[c.id] : c.def, ib = c.info ? info(c.info, c.etiqueta) : '';
+      if (c.tipo === 'nota') fila.innerHTML = '<p class="ztnota mut">' + esc(c.etiqueta) + ib + '</p>';
       else if (c.tipo === 'interruptor') {
-        fila.className += ' ropt'; fila.innerHTML = '<span class="tgl"><input type="checkbox" role="switch" id="' + id + '"' + (v0 ? ' checked' : '') + '><i></i></span><span>' + esc(c.etiqueta) + (c.ayuda ? ' <small class="mut">' + esc(c.ayuda) + '</small>' : '') + '</span>';
+        fila.className += ' ropt'; fila.innerHTML = '<span class="tgl"><input type="checkbox" role="switch" id="' + id + '"' + (v0 ? ' checked' : '') + '><i></i></span><span>' + esc(c.etiqueta) + ib + (c.ayuda ? ' <small class="mut">' + esc(c.ayuda) + '</small>' : '') + '</span>';
         getters[c.id] = () => fila.querySelector('input').checked; setters[c.id] = v => { fila.querySelector('input').checked = !!v; };
       } else if (c.tipo === 'rango') {
-        fila.innerHTML = '<label for="' + id + '">' + esc(c.etiqueta) + ' <output class="mono"></output></label><input type="range" id="' + id + '" min="' + (c.min ?? 0) + '" max="' + (c.max ?? 1) + '" step="' + (c.paso ?? 0.1) + '">' + ay;
+        fila.innerHTML = '<label for="' + id + '">' + esc(c.etiqueta) + ' <output class="mono"></output>' + ib + '</label><input type="range" id="' + id + '" min="' + (c.min ?? 0) + '" max="' + (c.max ?? 1) + '" step="' + (c.paso ?? 0.1) + '">' + ay;
         const r = fila.querySelector('input'), o = fila.querySelector('output'), fmt = () => { o.textContent = c.formato ? c.formato(+r.value) : String(r.value).replace('.', ','); };
         r.value = v0 ?? c.min ?? 0; fmt(); r.addEventListener('input', fmt);
         getters[c.id] = () => +r.value; setters[c.id] = v => { r.value = v; fmt(); };
       } else if (c.tipo === 'lista' || c.tipo === 'modelo') {
-        fila.innerHTML = '<label for="' + id + '">' + esc(c.etiqueta) + '</label><select id="' + id + '" class="in"></select>' + ay;
+        fila.innerHTML = '<label for="' + id + '">' + esc(c.etiqueta) + ib + '</label><select id="' + id + '" class="in"></select>' + ay;
         const s = fila.querySelector('select');
         const llenar = ops => { const v = s.value || v0; s.innerHTML = (c.vacio ? '<option value="">' + esc(c.vacio) + '</option>' : '') + ops.map(([k, t]) => '<option value="' + esc(k) + '">' + esc(t) + '</option>').join(''); if (v != null && ops.some(([k]) => String(k) === String(v))) s.value = v; };
         if (c.tipo === 'modelo') { llenar(v0 ? [[v0, v0]] : []); modelos().then(ms => llenar([...new Set([...(v0 ? [v0] : []), ...ms])].map(m => [m, m]))); }
         else llenar(c.opciones || []);
         getters[c.id] = () => s.value; setters[c.id] = v => { if (![...s.options].some(o => o.value === String(v))) s.insertAdjacentHTML('beforeend', '<option value="' + esc(v) + '">' + esc(v) + '</option>'); s.value = v; };
       } else if (c.tipo === 'archivo' || c.tipo === 'carpeta') {
-        fila.innerHTML = '<span class="fl">' + esc(c.etiqueta) + '</span><div class="row"><button type="button" class="btn sm">' + ico(c.tipo === 'carpeta' ? 'folder' : 'file') + (c.tipo === 'carpeta' ? 'Elegir carpeta…' : 'Elegir archivo…') + '</button><span class="mut grow ztruta"></span><button type="button" class="ibtn sm ztquitar" aria-label="Quitar" hidden>' + ico('x') + '</button></div>' + ay;
+        fila.innerHTML = '<span class="fl">' + esc(c.etiqueta) + ib + '</span><div class="row"><button type="button" class="btn sm">' + ico(c.tipo === 'carpeta' ? 'folder' : 'file') + (c.tipo === 'carpeta' ? 'Elegir carpeta…' : 'Elegir archivo…') + '</button><span class="mut grow ztruta"></span><button type="button" class="ibtn sm ztquitar" aria-label="Quitar" hidden>' + ico('x') + '</button></div>' + ay;
         let ruta = v0 || ''; const span = fila.querySelector('.ztruta'), q = fila.querySelector('.ztquitar');
         const pinta = () => { span.textContent = ruta || 'Nada elegido'; span.title = ruta; q.hidden = !ruta; refrescar(); };
         fila.querySelector('.btn').onclick = async () => { try { const r = await call('pick', c.tipo === 'carpeta' ? 'dir' : 'ruta', c.ext || []); if (r) { ruta = r.dir || r.file; pinta(); } } catch (e) { toast(limpio(e)); } };
@@ -104,7 +104,7 @@
         getters[c.id] = () => ruta; setters[c.id] = v => { ruta = v || ''; pinta(); }; span.textContent = ruta || 'Nada elegido';
       } else {
         const tag = c.tipo === 'area' ? '<textarea class="in" rows="' + (c.filas || 4) + '"' : '<input class="in" type="' + (c.tipo === 'numero' ? 'number' : 'text') + '"' + (c.min != null ? ' min="' + c.min + '"' : '') + (c.max != null ? ' max="' + c.max + '"' : '') + (c.paso != null ? ' step="' + c.paso + '"' : '');
-        fila.innerHTML = '<label for="' + id + '">' + esc(c.etiqueta) + '</label>' + tag + ' id="' + id + '" spellcheck="false"' + (c.placeholder ? ' placeholder="' + esc(c.placeholder) + '"' : '') + '>' + (c.tipo === 'area' ? '</textarea>' : '') + ay;
+        fila.innerHTML = '<label for="' + id + '">' + esc(c.etiqueta) + ib + '</label>' + tag + ' id="' + id + '" spellcheck="false"' + (c.placeholder ? ' placeholder="' + esc(c.placeholder) + '"' : '') + '>' + (c.tipo === 'area' ? '</textarea>' : '') + ay;
         const i = fila.querySelector('.in'); if (v0 != null) i.value = Array.isArray(v0) ? v0.join('\n') : v0;
         getters[c.id] = () => c.tipo === 'numero' ? (i.value === '' ? null : +i.value) : c.lineas ? i.value.split('\n').map(x => x.trim()).filter(Boolean) : i.value.trim();
         setters[c.id] = v => { i.value = Array.isArray(v) ? v.join('\n') : (v ?? ''); };
@@ -126,9 +126,11 @@
   }
 
   // ---------- trabajos ----------
-  async function lanzar(tipo, opciones) {
+  async function lanzar(tipo, opciones, { mostrar = true } = {}) {
     const r = await call('trabajo:lanzar', tipo, opciones || {});
+    conocidos.set(r.id, true);
     document.dispatchEvent(new CustomEvent('zt-trabajo', { detail: { id: r.id, tipo } }));
+    if (mostrar) actividad(r.id);
     return r.id;
   }
   const resultado = (tipo, fn) => { pintores[tipo] = fn; };
@@ -154,10 +156,10 @@
   function pintar(el, t) {
     el._t = t;
     $('.ztj-t', el).textContent = t.titulo || t.tipo;
-    $('.ztj-f', el).textContent = (t.en_marcha ? t.fase || 'En marcha' : t.ok ? 'Terminado' : t.parado ? 'Parado' : t.error ? 'Error' : t.fase || '') + ' · ' + cuando(t.fin || t.creado);
+    $('.ztj-f', el).textContent = (t.en_marcha ? (t.fase || 'En marcha') + (t.progreso ? ' · ' + pct(t.progreso) : '') : t.ok ? 'Terminado' : t.parado ? 'Parado' : t.error ? 'Error' : t.fase || '') + ' · ' + cuando(t.fin || t.creado);
     el.classList.toggle('vivo', !!t.en_marcha); el.classList.toggle('mal', !t.en_marcha && t.ok === false && !t.parado);
     $('.ztj-parar', el).hidden = !t.en_marcha; $('.ztj-borrar', el).hidden = !!t.en_marcha;
-    const bar = $('.ztj-bar', el); bar.hidden = !t.en_marcha; if (t.en_marcha) { $('i', bar).style.width = pct(t.progreso); bar.title = pct(t.progreso); }
+    const bar = $('.ztj-bar', el); bar.hidden = !t.en_marcha; if (t.en_marcha) { $('i', bar).style.width = Math.round((Number(t.progreso) || 0) * 100) + '%'; bar.title = pct(t.progreso); }
     $('.ztj-d', el).textContent = t.en_marcha ? (t.detalle || '') : t.error || '';
     const r = $('.ztj-r', el);
     if (!t.en_marcha && t.ok && pintores[t.tipo] && !r.dataset.hecho) { r.dataset.hecho = '1'; Promise.resolve(pintores[t.tipo](t, r)).catch(e => { r.textContent = limpio(e); }); }
@@ -186,6 +188,7 @@
   }
   // un solo temporizador para todo: rápido si hay algo en marcha y la pestaña Entrenar está a la vista
   async function latido() {
+    await repasar();
     const visible = document.querySelector('#p-train.on') && !document.hidden;
     if (visible) for (const v of vivos) {
       if (!v.cont.isConnected) { vivos.delete(v); continue; }
@@ -193,19 +196,19 @@
       await v.cargar();
       for (const el of v.cont.querySelectorAll('.ztj.vivo')) await refrescar(el);
     }
-    const algo = document.querySelector('.ztj.vivo');
-    setTimeout(latido, visible && algo ? 2500 : 8000);
+    const algo = enMarcha > 0;
+    setTimeout(latido, algo ? (visible ? 2500 : 5000) : 8000);
   }
   document.addEventListener('zt-trabajo', () => { for (const v of vivos) v.cargar(); });
   document.addEventListener('zview', () => { if (document.querySelector('#p-train.on')) { montar(); for (const v of vivos) v.cargar(); } });
 
   // ---------- piezas comunes para las pestañas ----------
   // cabecera de una pestaña: título corto y una frase de qué hace
-  const cabecera = (titulo, desc) => '<div class="zth"><h2>' + esc(titulo) + '</h2>' + (desc ? '<p class="mut">' + desc + '</p>' : '') + '</div>';
+  const cabecera = (titulo, desc, inf) => '<div class="zth"><h2>' + esc(titulo) + (inf ? info(inf, titulo) : '') + '</h2>' + (desc ? '<p class="mut">' + desc + '</p>' : '') + '</div>';
   // bloque con formulario y botón de lanzar; onLanzar(valores) → opciones del trabajo (o lanza Error con un mensaje para el usuario)
-  function bloque({ titulo, desc, campos, boton = 'Empezar', tipo, valores, onLanzar, extra }) {
+  function bloque({ titulo, desc, campos, boton = 'Empezar', tipo, valores, onLanzar, extra, info: inf }) {
     const g = document.createElement('div'); g.className = 'group ztb';
-    g.innerHTML = (titulo ? '<div class="ztb-h"><h3>' + esc(titulo) + '</h3>' + (desc ? '<p class="mut">' + desc + '</p>' : '') + '</div>' : '');
+    g.innerHTML = (titulo ? '<div class="ztb-h"><h3>' + esc(titulo) + (inf ? info(inf, titulo) : '') + '</h3>' + (desc ? '<p class="mut">' + desc + '</p>' : '') + '</div>' : '');
     const f = form(campos, valores); g.appendChild(f.el);
     if (extra) g.appendChild(extra);
     const pie = document.createElement('div'); pie.className = 'gfoot';
@@ -213,7 +216,7 @@
     const b = $('button', pie), st = $('span', pie);
     b.onclick = async () => {
       f.error(''); b.disabled = true; st.textContent = 'Arrancando…';
-      try { const o = onLanzar ? await onLanzar(f.valores(), f) : f.valores(); if (o === false) { st.textContent = ''; return; } const id = await lanzar(tipo, o); st.textContent = 'En marcha. Puedes seguir usando la app.'; setTimeout(() => { st.textContent = ''; }, 6000); return id; }
+      try { const o = onLanzar ? await onLanzar(f.valores(), f) : f.valores(); if (o === false) { st.textContent = ''; return; } const id = await lanzar(tipo, o); vigilar(st, id); return id; }
       catch (e) { st.textContent = ''; f.error(limpio(e)); }
       finally { b.disabled = false; }
     };
@@ -223,6 +226,82 @@
   // tabla sencilla para resultados: filas = [[celda, …]], cabecera = [títulos]
   const tabla = (cab, filas) => '<div class="ztt"><table><thead><tr>' + cab.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' + filas.map(f => '<tr>' + f.map(c => '<td>' + esc(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
 
-  window.ZT = { seccion, abrir, form, bloque, lanzar, trabajos, resultado, tabla, cabecera, modelos, equipo, archivo, esc, ico, limpio, montar };
+
+  // ---------- «i»: explicaciones sencillas ----------
+  // En HTML fijo: <button type="button" class="zti" data-titulo="…" data-texto="…">i</button> (\n para separar párrafos).
+  // info(texto, titulo) → botón «i» que abre una hoja con la explicación. Párrafos separados por una línea en blanco; líneas que empiezan por «- » = lista.
+  const textosInfo = new Map(); let nInfo = 0;
+  function info(texto, titulo) {
+    const k = 'zti' + (++nInfo); textosInfo.set(k, { texto: String(texto), titulo: titulo || 'Qué es esto' });
+    return '<button type="button" class="zti" data-info="' + k + '" aria-label="Qué es ' + esc(titulo || 'esto') + '" title="Explicación">i</button>';
+  }
+  function verInfo(k, b) {
+    const d = textosInfo.get(k) || (b && b.dataset.texto ? { texto: b.dataset.texto.replace(/\\n/g, '\n'), titulo: b.dataset.titulo || 'Qué es esto' } : null); if (!d) return;
+    const el = document.createElement('div'); el.className = 'ztinfo';
+    el.innerHTML = d.texto.split(/\n\s*\n/).map(p => {
+      const ls = p.split('\n'); if (ls.every(l => /^\s*- /.test(l))) return '<ul>' + ls.map(l => '<li>' + esc(l.replace(/^\s*- /, '')) + '</li>').join('') + '</ul>';
+      return '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>';
+    }).join('');
+    ZUI.sheet({ title: d.titulo, node: el, actions: [{ t: 'Entendido', pri: true }] });
+  }
+  document.addEventListener('click', e => { const b = e.target.closest('.zti'); if (!b) return; e.preventDefault(); e.stopPropagation(); verInfo(b.dataset.info, b); }, true);
+
+  // ---------- Actividad: todo lo que se lanza se ve ----------
+  // panel lateral con los trabajos (en marcha arriba, con su registro abierto), botón con el número en marcha junto a las pestañas,
+  // punto en «Entrenar» del menú y, al terminar, un aviso con «Ver».
+  const conocidos = new Map(); let enMarcha = 0, panelAct = null, vistaAct = null, primera = true;
+  function montarActividad() {
+    if (panelAct || !$('#zt-tabs')) return;
+    const b = document.createElement('button'); b.type = 'button'; b.id = 'zt-actb'; b.className = 'ztactb'; b.title = 'Ver lo que está haciendo ZenAI';
+    b.innerHTML = '<i class="ztpunto"></i><span>Actividad</span><b class="ztn" hidden></b>';
+    b.onclick = () => (panelAct.hidden ? actividad() : cerrarActividad());
+    const nav = $('#zt-tabs'), w = document.createElement('div'); w.className = 'zttabsw'; nav.before(w); w.append(nav, b);
+    panelAct = document.createElement('aside'); panelAct.id = 'zt-act'; panelAct.className = 'ztact'; panelAct.hidden = true; panelAct.setAttribute('aria-label', 'Actividad');
+    panelAct.innerHTML = '<div class="ztact-h"><h2>Actividad' + info('Aquí ves todo lo que has lanzado desde Entrenar: lo que está en marcha arriba y lo terminado debajo.\n\n- La barra es cuánto lleva hecho.\n- «Registro» enseña lo que va haciendo por dentro, línea a línea. Si algo falla, ahí está el porqué.\n- «Parar» lo detiene. Muchos trabajos siguen donde lo dejaron si los vuelves a lanzar.\n- El icono de carpeta abre los archivos que ha creado.\n\nLos trabajos siguen aunque cierres este panel o la app.', 'Actividad') +
+      '</h2><div class="grow"></div><button type="button" class="ibtn sm" aria-label="Cerrar">' + ico('x') + '</button></div><div class="ztact-l"></div>';
+    $('#p-train').appendChild(panelAct);
+    panelAct.querySelector('.ztact-h .ibtn').onclick = cerrarActividad;
+    vistaAct = trabajos(panelAct.querySelector('.ztact-l'), { vacio: 'Todavía no has lanzado nada. Cuando pulses un botón de Entrenar, aquí verás qué está haciendo, paso a paso.' });
+  }
+  async function actividad(id) {
+    montarActividad(); if (!panelAct) return;
+    panelAct.hidden = false; $('#p-train').classList.add('conact');
+    await vistaAct.cargar();
+    if (id) {
+      const el = panelAct.querySelector('.ztj[data-id="' + id + '"]');
+      if (el) { $('pre', el).hidden = false; refrescar(el, true); el.classList.remove('nuevo'); void el.offsetWidth; el.classList.add('nuevo'); el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    }
+  }
+  function cerrarActividad() { if (panelAct) { panelAct.hidden = true; $('#p-train').classList.remove('conact'); } }
+  // estado en línea junto al botón que lo lanzó: «Paso · 42 %. Ver qué hace»
+  function vigilar(st, id) {
+    st.innerHTML = '<span>Arrancado.</span> <button type="button" class="ztver">Ver qué hace</button>'; st.dataset.vigila = id;
+    st.querySelector('.ztver').onclick = () => actividad(id);
+  }
+  async function repasar() {
+    let ls = []; try { ls = await call('trabajo:lista'); } catch { return; }
+    enMarcha = ls.filter(t => t.en_marcha).length;
+    for (const t of ls) {
+      if (conocidos.get(t.id) === true && !t.en_marcha && !primera) {
+        const mal = t.ok === false && !t.parado;
+        toast((t.parado ? 'Parado: ' : mal ? 'Ha fallado: ' : 'Terminado: ') + (t.titulo || t.tipo), { kind: mal ? 'err' : undefined, ms: 9000, key: 'fin-' + t.id,
+          action: { label: 'Ver', run: () => { if (!document.querySelector('#p-train.on')) { const n = document.querySelector('.nav[data-tab=train]'); if (n) n.click(); } setTimeout(() => actividad(t.id), 250); } } });
+      }
+      conocidos.set(t.id, !!t.en_marcha);
+    }
+    primera = false;
+    const nb = $('#zt-actb');
+    if (nb) { nb.classList.toggle('vivo', enMarcha > 0); const n = $('.ztn', nb); n.hidden = !enMarcha; n.textContent = enMarcha; nb.title = enMarcha ? enMarcha + ' en marcha: ver qué hacen' : 'Ver lo que ha hecho ZenAI'; }
+    const nav = document.querySelector('.nav[data-tab=train]');
+    if (nav) { nav.classList.toggle('ztocupado', enMarcha > 0); nav.title = enMarcha ? 'Entrenar: ' + enMarcha + ' trabajo' + (enMarcha > 1 ? 's' : '') + ' en marcha' : ''; }
+    for (const st of document.querySelectorAll('[data-vigila]')) {
+      const t = ls.find(x => x.id === st.dataset.vigila); if (!t) continue;
+      const sp = st.querySelector('span'); if (sp) sp.textContent = (t.en_marcha ? (t.fase || 'En marcha') + (t.progreso ? ' · ' + pct(t.progreso) : '') : t.ok ? 'Terminado' : t.parado ? 'Parado' : 'Ha fallado') + '.';
+      if (!t.en_marcha) delete st.dataset.vigila;
+    }
+  }
+  document.addEventListener('zt-abrir', montarActividad);
+
+  window.ZT = { seccion, abrir, form, bloque, lanzar, trabajos, resultado, tabla, cabecera, modelos, equipo, archivo, esc, ico, limpio, montar, info, actividad };
   if (document.readyState !== 'loading') setTimeout(latido, 1500); else document.addEventListener('DOMContentLoaded', () => setTimeout(latido, 1500));
 })();
