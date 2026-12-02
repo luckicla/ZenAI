@@ -13,12 +13,21 @@ ZenAI es una app de escritorio (Electron 31, Node 20) y un comando de terminal (
 | `app/zweb.js` | Internet en el chat: herramientas `buscar_web`/`leer_web`, modo RAG, tarjetas de herramientas y fuentes. |
 | `app/zcarpetas.js` + `app/carpetas.js` | Carpetas conectadas: herramientas de archivos para el modelo (interfaz) y lógica con comprobación de rutas (sin Electron). |
 | `app/opencode.js` + `app/zopencode.js` | OpenCode (opencode.ai): detección, instalación, configuración para Ollama con el MCP de zenai, `opencode run --format json` → formato del chat (sin Electron); chip `#oc-chip` y Ajustes › OpenCode. |
+| `app/equipo.js` | Qué hay en este equipo: detecta GPU, VRAM y RAM, y estima los tokens por segundo de cada modelo (el generado está limitado por el ancho de banda de la memoria). |
+| `app/zentrena.js` | Entrenar: pestañas (`ZT.seccion`), formularios (`ZT.form`), lanzamiento y lista de trabajos en segundo plano (`ZT.lanzar`, `ZT.trabajos`). Se expone como `ZT`. |
+| `app/zt-planificar.js` (+ `zt-planificar-calc.js`) | Entrenar › Inicio: qué cabe en tu equipo, por dónde empezar y trabajos recientes. |
+| `app/zt-datos.js` (+ `zt-datos.css`) | Entrenar › Datos: generar, sintetizar, limpiar, convertir, mezclar, traducir y estadísticas. |
+| `app/zt-afinar.js` (+ `zt-afinar-calc.js`, `zt-afinar.css`) | Entrenar › Afinar: SFT, texto, DPO, ORPO y KTO con las opciones a mano. |
+| `app/zt-limites.js` | Entrenar › Quitar límites: medir rechazos, abliteration, desbloqueo por DPO y modelo con solo instrucciones. |
+| `app/zt-evaluar.js` (+ `zt-evaluar.css`) | Entrenar › Evaluar: comparar con juez, pruebas automáticas, velocidad y perplejidad. |
+| `app/zt-regresion.js` (+ `zt-regresion.css`) | Entrenar › Regresión: modelos lineales para investigar señales de inversión, backtest y cartera simulada. No es asesoramiento financiero. |
+| `app/zt-fusionar.js` (+ `zt-fusionar.css`) | Entrenar › Exportar: fusionar (mergekit), cuantizar, LoRA → modelo, GGUF y Hugging Face. |
 | `app/zpreguntas.js` | Herramienta `preguntar_usuario`: tarjeta con opciones dentro del mensaje. |
 | `app/zskills.js`, `app/skills.js`, `app/plugins.js`, `app/plugin-host.html` | Tienda de skills (prompts) y plugins (herramientas en un iframe aislado). |
 | `app/web.js`, `app/memoria.js`, `app/errores.js`, `app/rendimiento.js` | Lógica compartida con la CLI (ver «Bloques sync»). |
 | `app/miinfo.js`, `app/datasets.js` | Mi info (RAG personal) y datasets/constitución/evaluación; también compartidos con la CLI. |
 | `app/theme.js`, `app/theme.css`, `app/app.css`, `app/ui.css` | Temas (Normal, Pixel, Ciberseguridad), tipografías incluidas (`assets/fonts`, OFL) y estilos. |
-| `cli/zenai.js` | La CLI entera: chat, modelos, `yo`, `datos`, `bd` (SQLite), `receta`, `entorno`, `mcp` (servidor MCP por stdio), `lora`, `entrenar`. |
+| `cli/zenai.js` | La CLI entera: chat, modelos, `yo`, `datos`, `bd` (SQLite), `receta`, `entorno`, `mcp` (servidor MCP por stdio), `lora`, `entrenar`. Los trabajos largos se registran con `registrarTrabajo(tipo, def)` y corren en segundo plano con `trabajo-fondo`, `trabajo-estado`, `trabajo-lista` y `trabajo-parar`; cada uno guarda sus archivos en `~/.zenai/trabajos/<id>/`. Las herramientas MCP de cada sección se añaden con `registrarMCP`. Las recetas propias van en `~/.zenai/recetas/<id>/receta.json`. |
 | `training/` | `entrenar_local.py` (Unsloth: SFT/texto/DPO), `quitar_censura.py` (abliteration), cuaderno de Colab, `constitucion.md`, `GUIA.md`. |
 | `skills/`, `plugins/` | Catálogos de la tienda (`index.json` + un JSON por skill; iconos de línea en `skills/iconos`, `id="zen-linea"`). |
 | `catalog/modelos.json` | Catálogo de modelos de la app y la web. |
@@ -41,6 +50,7 @@ node app/test/backend.test.js      # lógica de la app (web, skills, plugins, me
 node app/test/herramientas.test.js # Mi info, datasets, bd, recetas, carpetas, MCP (Ollama simulado)
 node app/test/rendimiento.test.js
 node app/test/opencode.test.js     # OpenCode: configuración, eventos JSON, binario falso
+for t in app/test/zt-*.test.js app/test/opencode.test.js; do node $t; done
 node app/test/sync-cli.js          # copia los bloques sync a la CLI
 ```
 
@@ -50,4 +60,4 @@ Cada push a `main` (salvo cambios solo en `docs/`, `notas/` o `.md`) crea una re
 
 ## Datos del usuario
 
-`~/.zenai/`: `config.json`, `yo/` (Mi info), `bd/` (SQLite), `recetas/`, `py/` (Python con Unsloth), `carpetas.json`, `copias/`, `claude-mcp.json`, `opencode.json` (configuración de OpenCode que genera ZenAI; la del usuario no se toca), `opencode-ajustes.json`.
+`~/.zenai/`: `config.json`, `yo/` (Mi info), `bd/` (SQLite), `recetas/`, `py/` (Python con Unsloth), `carpetas.json`, `copias/`, `claude-mcp.json`, `opencode.json` (configuración de OpenCode que genera ZenAI; la del usuario no se toca), `opencode-ajustes.json`, `trabajos/` (un directorio por trabajo en segundo plano), `regresion/` (precios descargados y datos de Regresión).

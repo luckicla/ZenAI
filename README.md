@@ -84,6 +84,17 @@ En el chat: `/yo on`, `/recuerda <texto>`.
 
 El script exporta el modelo **fusionado y cuantizado** (`q4_k_m`): responde tan rápido como el modelo base. La constitución está en [`training/constitucion.md`](training/constitucion.md) y puedes escribir la tuya. Guía completa: [`training/GUIA.md`](training/GUIA.md).
 
+### Las pestañas de Entrenar (app)
+
+- **Inicio:** qué puedes entrenar con tu equipo, por dónde empezar y trabajos recientes.
+- **Recetas:** recetas como `zen-py`, y las tuyas propias en `~/.zenai/recetas/<id>/receta.json`.
+- **Datos:** generar datos con un profesor local, sintéticos, limpiar, convertir, mezclar, traducir y estadísticas.
+- **Afinar:** SFT, texto, DPO, ORPO y KTO, con todas las opciones a mano.
+- **Quitar límites:** abliteration, desbloqueo por DPO, modelo con solo instrucciones y medir rechazos.
+- **Evaluar:** comparar con un juez local, pruebas automáticas, velocidad y perplejidad.
+- **Regresión:** investigar señales de inversión con backtest y cartera simulada. No es asesoramiento financiero.
+- **Exportar:** fusionar con mergekit, cuantizar, LoRA a modelo, GGUF y Hugging Face.
+
 **Modo crítico** (`zenai --critico "…"` o `/critico on`): el modelo escribe un borrador, lo revisa con pensamiento crítico (contrastándolo con Mi info o internet si están activos) y te da la versión corregida.
 
 ## Bases de datos
@@ -97,9 +108,9 @@ zenai bd sql tienda "SELECT * FROM productos WHERE stock < 5"
 
 SQLite en `~/.zenai/bd/`. Al preguntar en español, la consulta se abre en solo lectura: el modelo no puede borrar nada. Necesita Node 22.13+ (o el programa `sqlite3`).
 
-## Claude Code, Codex y otros agentes (MCP)
+## Claude Code, OpenCode, Codex y otros agentes (MCP)
 
-**Desde la app:** si tienes Claude Code instalado, aparece el botón **Claude** junto a Internet: ese chat habla con Claude Code (con tu cuenta de Claude) y Claude ve tu ZenAI por MCP —modelos locales, Mi info, bases de datos, recetas— y trabaja en las carpetas que tengas conectadas. Las respuestas llegan en directo y la conversación se mantiene.
+**Desde la app:** si tienes Claude Code instalado, aparece el botón **Claude** junto a Internet: ese chat habla con Claude Code (con tu cuenta de Claude) y Claude ve tu ZenAI por MCP —modelos locales, Mi info, bases de datos, recetas— y trabaja en las carpetas que tengas conectadas. Las respuestas llegan en directo y la conversación se mantiene. OpenCode funciona igual en lo básico: si lo tienes instalado, ZenAI lo configura para usar tus modelos de Ollama y el MCP de zenai, y tiene su propio chip en la app (Ajustes › OpenCode). La configuración que genera ZenAI está en `~/.zenai/opencode.json`; la tuya no se toca.
 
 Al conectarse, un agente llama primero a `zenai_contexto` (o lee el recurso `zenai://contexto`) y en un vistazo sabe qué hay en tu ZenAI. Para trabajar en el código de ZenAI, `CLAUDE.md` le da el mapa del proyecto.
 
