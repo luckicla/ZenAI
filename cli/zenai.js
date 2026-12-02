@@ -2995,6 +2995,9 @@ function trabajoLista(max = 50) {
 function trabajoParar(id) { const pid = trabPid(id); if (!pid) return false; try { process.kill(pid, process.platform === 'win32' ? undefined : 'SIGINT'); } catch (_) {} return true; }
 function trabajoBorrar(id) { if (trabPid(id)) throw new Error('Para el trabajo antes de borrarlo.'); fs.rmSync(trabDir(id), { recursive: true, force: true }); return true; }
 
+// herramientas MCP extra de las secciones: registrarMCP((cfg, { S, str, int, bool, lectura, txtJ }) => ({ name, description, inputSchema, annotations?, run }))
+const MCP_EXTRA = [];
+const registrarMCP = (f) => MCP_EXTRA.push(f);
 // ===== secciones de Entrenar (cada una registra sus trabajos aquí; no muevas estas marcas) =====
 // <<trabajos:afinar
 // trabajos:afinar>>
@@ -3468,6 +3471,12 @@ registrarTrabajo('medir-rechazos', TRABAJOS['medir-rechazos']).util = { limHF, l
 // <<trabajos:fusionar
 // trabajos:fusionar>>
 
+// <<trabajos:regresion
+// trabajos:regresion>>
+
+// <<trabajos:opencode
+// trabajos:opencode>>
+
 // <<trabajos:planificar
 // Entorno de entrenamiento: prepara o repara el Python de ZenAI y deja un diagnóstico (torch, CUDA, VRAM libre, Unsloth, bitsandbytes, disco).
 // Convierte lo que midió el .py y el disco en una lista de comprobaciones { clave, estado: 'ok'|'aviso'|'mal', texto }.
@@ -3668,6 +3677,7 @@ function herramientasMCP(cfg) {
       run: async (a) => (recetaParar(a.receta) ? 'Parando (termina el paso actual).' : 'No estaba en marcha.') },
     { name: 'zenai_guia_entrenamiento', description: 'Devuelve los pasos y comandos exactos para entrenar (LoRA/QLoRA con Unsloth en una GPU NVIDIA local o en Colab) a partir de un dataset, y para importar el resultado en ZenAI.', inputSchema: S({ datos: str('Dataset de entrenamiento'), base: str('Modelo base de Ollama (qwen2.5:3b, llama3.2:3b…)'), nombre: str('Nombre del modelo final'), modo: str('sft (por defecto), texto o dpo') }, []), annotations: lectura,
       run: async (a) => guiaEntrenamiento(a) },
+    ...MCP_EXTRA.map((f) => f(cfg, { S, str, int, bool, lectura, txtJ })),
   ];
 }
 function guiaEntrenamiento(a = {}) {
