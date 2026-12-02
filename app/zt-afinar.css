@@ -1,0 +1,19 @@
+/* Entrenar › Afinar: presets y estimador de memoria */
+.zta-extra{padding:4px 16px 12px;display:flex;flex-direction:column;gap:8px}
+.zta-presets{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px}
+.zta-equipo,.zta-cambios{margin:0;font-size:12px}
+.zta-est{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;font-size:12.5px}
+.zta-est p{margin:0}
+.zta-cifra{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.zta-barra{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.zta-barra i{display:block;height:100%;background:var(--acc,currentColor)}
+.zta-est.justo .zta-estado{color:#c98a1b}
+.zta-est.justo .zta-barra i{background:#c98a1b}
+.zta-est.no .zta-estado{color:#d0503c}
+.zta-est.no .zta-barra i{background:#d0503c}
+.zta-partes{font-size:11.5px}
+.zta-consejo{display:flex;gap:6px;align-items:flex-start}
+.zta-hist{margin-top:8px;font-size:12.5px}
+.zta-hist summary{cursor:pointer;color:var(--mut)}
+.zta-probar{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.zta-probar p{margin:0}
