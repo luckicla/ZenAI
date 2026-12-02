@@ -8,6 +8,13 @@
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="zt-planificar.css">
+<link rel="stylesheet" href="zt-afinar.css">
+<link rel="stylesheet" href="zt-datos.css">
+<link rel="stylesheet" href="zt-evaluar.css">
+<link rel="stylesheet" href="zt-fusionar.css">
+<link rel="stylesheet" href="zt-regresion.css">
+<!-- zt:estilos -->
 </head>
 <body>
 <!-- iconos (trazo 1.75, 24×24) -->
@@ -65,6 +72,14 @@
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></symbol>
   <symbol id="i-store" viewBox="0 0 24 24"><path d="M4 9.5 5.5 4.5h13L20 9.5M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 12v7.5h13V12"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9" rx="2.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M3.5 16a8.5 8.5 0 0 1 17 0M3 16h18"/><line x1="12" y1="16" x2="15.5" y2="11.5"/></symbol>
+  <symbol id="i-merge" viewBox="0 0 24 24"><polyline points="6.5 4 12 11 17.5 4"/><line x1="12" y1="11" x2="12" y2="20"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5" rx="0.5"/><path d="M9.5 3v3.5M14.5 3v3.5M9.5 17.5V21M14.5 17.5V21M3 9.5h3.5M3 14.5h3.5M17.5 9.5H21M17.5 14.5H21"/></symbol>
+  <symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 4v16M8 20h8M5.5 7h13"/><polyline points="3 13.5 5.5 7 8 13.5"/><polyline points="16 13.5 18.5 7 21 13.5"/><path d="M3 13.5a2.5 2.5 0 0 0 5 0M16 13.5a2.5 2.5 0 0 0 5 0"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><line x1="4" y1="20" x2="14" y2="10"/><path d="M18.5 3v5M16 5.5h5M19 12.5v3M17.5 14h3"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><polyline points="3.5 11 12 3.5 20.5 11"/><polyline points="6 9.5 6 20.5 18 20.5 18 9.5"/><polyline points="10 20.5 10 15 14 15 14 20.5"/></symbol>
 </svg>
 
 <!-- refracción sutil del cristal (compositor y paleta): el borde del cristal «dobla» lo que hay detrás -->
@@ -136,6 +151,7 @@
               <select id="model" hidden aria-hidden="true" tabindex="-1"></select>
               <button id="web-chip" class="chip" type="button" aria-pressed="false" title="Buscar en internet para responder (este chat)"><svg class="i"><use href="#i-globe"/></svg><span>Internet</span></button>
               <button id="claude-chip" class="chip" type="button" aria-pressed="false" hidden title="Hablar con Claude Code en este chat (con tu cuenta de Claude). Ve tu ZenAI y tus carpetas conectadas"><svg class="i"><use href="#i-sparkle"/></svg><span>Claude</span></button>
+              <button id="oc-chip" class="chip" type="button" aria-pressed="false" hidden title="Hablar con OpenCode en este chat, con tus modelos locales. Trabaja en tu carpeta conectada. Clic derecho: elegir carpeta"><svg class="i"><use href="#i-code"/></svg><span>OpenCode</span></button>
               <button id="fs-chip" class="chip" type="button" aria-pressed="false" title="Dejar que el modelo trabaje con las carpetas que conectes (este chat). Clic derecho: gestionar carpetas"><svg class="i"><use href="#i-folder"/></svg><span>Carpetas</span></button>
               <button id="skill-chip" class="chip" type="button" aria-haspopup="menu" aria-pressed="false" title="Skills: instrucciones especializadas para este chat"><svg class="i"><use href="#i-sparkle"/></svg><span>Skills</span></button>
               <button id="eco-chip" class="chip" type="button" aria-pressed="true" title="Modo Ahorro: poca CPU y contexto corto"><svg class="i"><use href="#i-battery"/></svg><span>Ahorro</span></button>
@@ -154,6 +170,7 @@
       <div class="vscroll"><div class="vcol">
         <h3 class="gt">Instalados</h3>
         <div id="inst-list" class="group"></div>
+        <div id="cat-hw" class="cathw" hidden></div>
         <div class="ghead"><h3 class="gt">Catálogo</h3><small id="cat-meta" class="mut"></small></div>
         <label class="ssearch csearch"><svg class="i"><use href="#i-search"/></svg><input id="cat-q" type="search" placeholder="Buscar modelo, autor o tipo" aria-label="Buscar en el catálogo" spellcheck="false" autocomplete="off"></label>
         <div id="cat-fil" class="cfil" role="group" aria-label="Filtros"></div>
@@ -192,11 +209,16 @@
 
     <section id="p-train" class="page view" aria-label="Entrenar">
       <div class="vhead"><div class="vin"><button class="ibtn" data-go="chat" type="button" title="Volver al chat" aria-label="Volver al chat"><svg class="i"><use href="#i-back"/></svg></button><h1>Entrenar</h1><div class="grow"></div><button id="colab" class="btn sm" type="button">Guía fine-tuning (Colab)</button></div></div>
-      <div class="vscroll"><div class="vcol">
-        <h3 class="gt">Receta: experto en Python y ciberseguridad</h3>
+      <div class="vscroll"><div class="vcol ztcol" id="zt">
+        <nav id="zt-tabs" class="zttabs" role="tablist" aria-label="Apartados de Entrenar"></nav>
+        <div id="zt-panel">
+        <div class="ztp" data-zt="recetas" data-titulo="Recetas" data-icono="flask" data-orden="20" hidden>
+        <div class="zth"><h2>Recetas</h2><p class="mut">Lo hacen todo solas: documentación, ejemplos de un modelo profesor, filtro, autocrítica, entrenamiento en tu GPU y comparación con el original.</p></div>
+        <div class="row rsel"><select id="r-id" class="in" aria-label="Receta"></select><button id="r-nueva" class="btn sm" type="button"><svg class="i"><use href="#i-plus"/></svg>Nueva receta</button></div>
+        <h3 class="gt" id="r-titulo">ZenPy: Python y scripts de ciberseguridad</h3>
         <div class="group">
           <div class="rbody">
-          <p class="rdesc mut">Lo hace todo solo: descarga documentación, un modelo profesor escribe ejemplos, se quita el código que no compila, el modelo se autocorrige, se entrena en tu GPU NVIDIA y se compara con el original. La primera vez instala sola lo necesario para entrenar (unos 5 GB, no hace falta que instales nada). Tarda horas y sigue aunque cierres esta ventana; si la paras, continúa donde lo dejó. El resultado se llama <b>zen-py</b>.</p>
+          <p class="rdesc mut" id="r-desc">Lo hace todo solo: descarga documentación, un modelo profesor escribe ejemplos, se quita el código que no compila, el modelo se autocorrige, se entrena en tu GPU NVIDIA y se compara con el original. La primera vez instala sola lo necesario para entrenar (unos 5 GB, no hace falta que instales nada). Tarda horas y sigue aunque cierres esta ventana; si la paras, continúa donde lo dejó. El resultado se llama <b>zen-py</b>.</p>
           <div class="ropts">
             <label class="ropt"><span class="tgl"><input type="checkbox" role="switch" id="r-rapido"><i></i></span><span>Rápida, para probar <small class="mut">menos ejemplos y profesor pequeño</small></span></label>
             <label class="ropt"><span class="tgl"><input type="checkbox" role="switch" id="r-pensar"><i></i></span><span>Razonar con autocrítica <small class="mut">piensa y revisa antes de responder</small></span></label>
@@ -207,12 +229,9 @@
           </div>
           <div class="gfoot"><button id="r-start" class="btn pri" type="button">Empezar</button><button id="r-stop" class="btn" type="button" hidden>Parar</button><span id="r-status" class="mut grow" role="status"></span></div>
         </div>
-        <h3 class="gt">Conectar con Claude</h3>
-        <div class="group">
-          <div class="rbody"><p class="rdesc mut">Añade ZenAI a Claude Desktop para pedirle a Claude que use tus modelos, Mi info y tus bases de datos, o que lance y vigile la receta por ti.</p></div>
-          <div class="gfoot"><button id="mcp-claude" class="btn" type="button">Conectar con Claude Desktop</button><span id="mcp-status" class="mut grow" role="status"></span></div>
         </div>
-        <p class="note"><svg class="i"><use href="#i-info"/></svg><span>Abajo puedes personalizar un modelo con instrucciones y ejemplos (al instante, sin entrenar) o importar un LoRA entrenado fuera.</span></p>
+        <div class="ztp" data-zt="personalizar" data-titulo="Personalizar" data-icono="pen" data-orden="80" hidden>
+        <div class="zth"><h2>Personalizar</h2><p class="mut">Cambia cómo se comporta un modelo con instrucciones y ejemplos (al instante, sin entrenar) o importa un LoRA entrenado fuera.</p></div>
         <h3 class="gt">Crear modelo personalizado</h3>
         <div class="group">
           <div class="fgrid">
@@ -238,6 +257,15 @@
             <div class="fld full"><span class="fl">Adaptador</span><div class="row"><button id="l-pick" class="btn" type="button">Elegir adaptador…</button><span id="l-file" class="mut grow">Ningún archivo</span></div></div>
           </div>
           <div class="gfoot"><button id="l-create" class="btn pri" type="button">Importar</button><span id="l-status" class="mut grow" role="status"></span></div>
+        </div>
+        </div>
+        <div class="ztp" data-zt="claude" data-titulo="Claude" data-icono="link" data-orden="90" hidden>
+        <div class="zth"><h2>Conectar con Claude</h2></div>
+        <div class="group">
+          <div class="rbody"><p class="rdesc mut">Añade ZenAI a Claude Desktop para pedirle a Claude que use tus modelos, Mi info y tus bases de datos, o que lance y vigile la receta por ti.</p></div>
+          <div class="gfoot"><button id="mcp-claude" class="btn" type="button">Conectar con Claude Desktop</button><span id="mcp-status" class="mut grow" role="status"></span></div>
+        </div>
+        </div>
         </div>
       </div></div>
     </section>
@@ -324,7 +352,20 @@
 <script src="zweb.js"></script>
 <script src="zcarpetas.js"></script>
 <script src="zpreguntas.js"></script>
+<script src="zopencode.js"></script>
 <script src="zskills.js"></script>
+<script src="zentrena.js"></script>
+<!-- pestañas de Entrenar -->
+<script src="zt-planificar-calc.js"></script>
+<script src="zt-planificar.js"></script>
+<script src="zt-limites.js"></script>
+<script src="zt-afinar-calc.js"></script>
+<script src="zt-afinar.js"></script>
+<script src="zt-datos.js"></script>
+<script src="zt-evaluar.js"></script>
+<script src="zt-fusionar.js"></script>
+<script src="zt-regresion.js"></script>
+<!-- zt:scripts -->
 <script src="arranque.js"></script>
 </body>
 </html>

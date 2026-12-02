@@ -36,6 +36,8 @@
       "zcarpetas.js",
       "zpreguntas.js",
       "zskills.js",
+      "zentrena.js",
+      "zt-*.js",
       "arranque.js",
       "plugin-host.html",
       "memoria.js",
@@ -44,6 +46,9 @@
       "carpetas.js",
       "modelfile.js",
       "claude.js",
+      "opencode.js",
+      "zopencode.js",
+      "equipo.js",
       "skills.js",
       "plugins.js",
       "actualizador.js",
@@ -59,6 +64,11 @@
       {
         "from": "../cli",
         "to": "cli"
+      },
+      {
+        "from": "../training",
+        "to": "training",
+        "filter": ["*.py", "*.md", "*.json"]
       },
       {
         "from": "../catalog",

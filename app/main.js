@@ -683,6 +683,10 @@ function catLimpio(j) {                          // solo variantes con etiqueta 
   j.modelos = j.modelos.filter(m => m && typeof m.id === 'string').map(m => ({ ...m, variantes: (m.variantes || []).filter(v => v && TAG_OK.test(String(v.tag || ''))) })).filter(m => m.variantes.length);
   return j;
 }
+// ---------- equipo (gráfica, VRAM, RAM y su velocidad): se detecta una vez y se usa para estimar la velocidad de cada modelo ----------
+const EQUIPO = require('./equipo.js');
+let hwProm = null;
+const equipo = () => (hwProm = hwProm || EQUIPO.detectar().catch(() => null));
 async function getCatalog(force) {
   if (!force && catMem && Date.now() - catMem.t < 600000) return catMem.j;
   const cacheF = path.join(app.getPath('userData'), 'modelos.json');
@@ -698,7 +702,14 @@ async function getCatalog(force) {
     if (c[0]) [j, origen] = c[0];
   }
   const ram = { total: +(os.totalmem() / MEM.GB).toFixed(2), disp: memAvailable() ? +(memAvailable() / MEM.GB).toFixed(2) : 0 };
-  const res = j ? { ...catLimpio(j), origen, ram } : { modelos: [], origen: 'ninguno', ram };
+  const hw = isLocalHost() ? await equipo() : null;   // equipo remoto: su hardware no es este
+  const extra = hw ? { hw, hwTexto: EQUIPO.resumen(hw), hwConsejos: EQUIPO.consejos(hw) } : {};
+  const base = j ? catLimpio(j) : { modelos: [] };
+  if (hw) {                                       // velocidad estimada de cada variante y los mejores para este equipo
+    base.modelos = base.modelos.map(x => ({ ...x, variantes: x.variantes.map(v => ({ ...v, est: EQUIPO.estimar(v, hw) })) }));
+    extra.recomendados = EQUIPO.recomendar(base.modelos, hw);
+  }
+  const res = j ? { ...base, origen, ram, ...extra } : { modelos: [], origen: 'ninguno', ram, ...extra };
   if (j) catMem = { t: Date.now(), j: res };
   return res;
 }
@@ -872,12 +883,126 @@ async function claudeStream(sender, id, o) {
   finally { streams.delete(id); }
 }
 
+// ---------- OpenCode (opencode.ai): agente de programación de código abierto con los modelos de Ollama ----------
+// La lógica está en opencode.js. ZenAI escribe su configuración en ~/.zenai/opencode.json y no toca la del usuario.
+const OC = require('./opencode.js');
+const OC_CFG = path.join(ZDIR, 'opencode.json'), OC_AJ = path.join(ZDIR, 'opencode-ajustes.json'), OC_CHAT = path.join(ZDIR, 'opencode-chat');
+let ocDet = undefined, ocAyuda = null, ocInst = null;
+async function ocDetectar(forzar) {
+  if (ocDet === undefined || forzar) { ocDet = await OC.detectar().catch(() => null); ocAyuda = null; }
+  return ocDet;
+}
+async function ocCapacidades(bin) {
+  if (!ocAyuda) { const r = await OC.ejecutarSimple(bin, ['run', '--help'], { timeout: 20000 }); ocAyuda = OC.capacidades(r.out + '\n' + r.err); if (!r.out && !r.err) ocAyuda = { json: true, sesion: true, modelo: true }; }
+  return ocAyuda;
+}
+const ocMcp = () => ({ command: [process.env.APPIMAGE || process.execPath, cliPath(), 'mcp'], environment: { ELECTRON_RUN_AS_NODE: '1' } });
+async function ocInstalados() { try { return ((await oll('/api/tags')).models || []).map(m => m.name).filter(Boolean); } catch { return []; } }
+async function ocRecomendar() {
+  const hw = await equipo(), lista = [...OC.PRINCIPALES, ...OC.PEQUENOS], est = {};
+  if (hw) for (const v of lista) est[v.tag] = EQUIPO.estimar(v, hw);
+  return { ...OC.recomendar({ estimaciones: est, instalados: await ocInstalados() }), estimaciones: est };
+}
+async function ocEstado(forzar) {
+  const d = await ocDetectar(forzar), aj = readJson(OC_AJ, null);
+  return { instalado: !!d, version: d ? d.version : '', bin: d ? d.bin : '', ajustes: aj, configurado: !!(aj && aj.principal && fs.existsSync(OC_CFG)), archivo: OC_CFG, instalando: !!ocInst };
+}
+// o: { principal, pequeno, contexto }. Con contexto, crea copias ligeras con num_ctx (la API /v1 de Ollama que usa OpenCode no lo acepta por petición).
+async function ocConfigurar(o) {
+  o = o || {};
+  const inst = await ocInstalados(), hay = t => inst.some(i => i === t || i === t + ':latest' || i.replace(/:latest$/, '') === t);
+  const prev = readJson(OC_AJ, {}) || {}, ok = t => typeof t === 'string' && /^[\w.\-:\/@]{1,200}$/.test(t);
+  let principal = ok(o.principal) ? o.principal : prev.principal, pequeno = ok(o.pequeno) ? o.pequeno : prev.pequeno;
+  if (!principal || !pequeno) { const r = await ocRecomendar(); principal = principal || r.principal; pequeno = pequeno || r.pequeno; }
+  for (const t of [principal, pequeno]) if (!hay(t)) throw new Error('Falta el modelo ' + t + '. Descárgalo en Modelos o elige otro en Ajustes › OpenCode.');
+  const contexto = [0, 8192, 16384, 32768, 65536].includes(+o.contexto) ? +o.contexto : (prev.contexto != null ? prev.contexto : 32768);
+  let efP = principal, efS = pequeno;
+  if (contexto) {
+    const crear = async t => { const n = OC.nombreContexto(t, contexto); if (!hay(n)) await oll('/api/create', { model: n, from: t, parameters: { num_ctx: contexto }, stream: false }); return n; };
+    efP = await crear(principal); efS = pequeno === principal ? efP : await crear(pequeno);
+  }
+  const d = await ocDetectar(), formato = d && d.major >= 2 ? 'v2' : 'v1';
+  const cfg = OC.construirConfig({ formato, host: hostOf(), modelos: (await ocInstalados()).filter(t => !OC.esVarianteCtx(t) || t === efP || t === efS), principal: efP, pequeno: efS, contexto, mcp: ocMcp() });
+  writeSafe(OC_CFG, cfg);
+  writeSafe(OC_AJ, { principal, pequeno, contexto, efectivo: { principal: efP, pequeno: efS }, formato, ts: Date.now() });
+  return ocEstado();
+}
+// configuración lista (si nunca se configuró, se hace con lo recomendado que esté instalado)
+async function ocListo() {
+  const d = await ocDetectar();
+  if (!d) throw new Error('No encuentro OpenCode. Instálalo desde Ajustes › OpenCode.');
+  let aj = readJson(OC_AJ, null);
+  if (!aj || !fs.existsSync(OC_CFG)) { await ocConfigurar({}); aj = readJson(OC_AJ, null); }
+  else {                                          // la ruta de la app cambia al actualizarse: el comando del MCP se rehace
+    const c = readJson(OC_CFG, {}), cmd = JSON.stringify(ocMcp().command);
+    if (!JSON.stringify(c).includes(cmd.slice(1, -1))) await ocConfigurar({});
+    aj = readJson(OC_AJ, aj);
+  }
+  return { d, aj, cfg: readJson(OC_CFG, {}) };
+}
+function ocInstalar(sender, id) {
+  if (ocInst) throw new Error('Ya se está instalando.');
+  const send = x => { if (!sender.isDestroyed()) sender.send('stream', { id, ...x }); };
+  const ac = new AbortController(); streams.set(id, ac); ocInst = ac;
+  (async () => {
+    const env = OC.entorno(), b = n => OC.buscarEnPath(n, env);
+    const pasos = OC.planInstalacion({ npm: b('npm'), curl: IS_WIN ? null : b('curl'), bash: IS_WIN ? null : (b('bash') || '/bin/bash'), scoop: IS_WIN ? b('scoop') : null, choco: IS_WIN ? b('choco') : null });
+    const r = await OC.instalar({ pasos, env, signal: ac.signal, log: l => send({ items: [{ status: l }] }) });
+    const d = await ocDetectar(true);
+    if (r.cancelado) send({ items: [], done: true, aborted: true });
+    else if (!r.ok || !d) send({ items: [], done: true, error: r.ok ? 'Se instaló, pero no encuentro el comando opencode. Pulsa Comprobar.' : 'No se pudo instalar OpenCode. Mira el registro.' });
+    else { send({ items: [{ status: 'Instalado: OpenCode ' + d.version }] }); try { await ocConfigurar({}); send({ items: [{ status: 'Configurado con tus modelos de Ollama.' }] }); } catch (e) { send({ items: [{ status: 'Falta configurarlo: ' + e.message }] }); } send({ items: [{ done: true }], done: true }); }
+  })().catch(e => send({ items: [], done: true, error: e.message })).finally(() => { ocInst = null; streams.delete(id); });
+  return true;
+}
+function ocCarpeta(nombre) {
+  const cs = CARP.carpetas();
+  return cs.find(c => c.nombre === nombre) || cs[0] || null;
+}
+async function ocTerminal(nombre) {
+  const { d, cfg } = await ocListo(), c = ocCarpeta(String(nombre || ''));
+  if (!c) throw new Error('Conecta antes una carpeta (chip Carpetas o el botón de esta sección).');
+  const env = OC.entornoConfig({ archivo: OC_CFG, config: cfg });
+  const f = path.join(ZDIR, IS_WIN ? 'opencode-abrir.cmd' : 'opencode-abrir.sh');
+  fs.writeFileSync(f, OC.scriptTerminal({ bin: d.bin, dir: c.ruta, env }), { mode: 0o700 });
+  for (const o of OC.comandoTerminal({ script: f, dir: c.ruta })) {
+    const ok = await new Promise(res => {
+      let p; try { p = spawn(o.cmd, o.args, { ...o.opts, env: OC.entorno({ ...process.env, ...env }), stdio: 'ignore' }); } catch { return res(false); }
+      p.on('error', () => res(false)); p.on('spawn', () => { try { p.unref(); } catch {} res(true); });
+    });
+    if (ok) return c.nombre;
+  }
+  throw new Error('No encuentro una terminal que abrir. Ejecuta «sh ' + f + '» en la tuya.');
+}
+async function ocStream(sender, id, o) {
+  const send = x => { if (!sender.isDestroyed()) sender.send('stream', { id, ...x }); };
+  const ac = new AbortController(); streams.set(id, ac);
+  try {
+    const { d, aj, cfg } = await ocListo(), cap = await ocCapacidades(d.bin);
+    if (!cap.json) throw new Error('Tu versión de OpenCode (' + d.version + ') no tiene salida JSON. Actualízala desde Ajustes › OpenCode.');
+    const sesion = OC.SESION_OK.test(String(o.sesion || '')) ? o.sesion : '';
+    const prompt = claudePrompt(o.messages, !!sesion);
+    const c = o.carpetas ? ocCarpeta(String(o.carpeta || '')) : null;
+    const cwd = c ? c.ruta : OC_CHAT; fs.mkdirSync(cwd, { recursive: true });
+    const formato = aj.formato || (d.major >= 2 ? 'v2' : 'v1');
+    const env = OC.entorno({ ...process.env, ...OC.entornoConfig({ archivo: OC_CFG, config: cfg, extra: OC.permisos(formato, { editar: !!c }) }) });
+    const modelo = (aj.efectivo && aj.efectivo.principal) || aj.principal;
+    const correr = s => OC.ejecutarOpenCode({ bin: d.bin, args: OC.argsRun({ prompt: s ? prompt : claudePrompt(o.messages, false), modelo, sesion: s, cap }), cwd, env, send, signal: ac.signal });
+    let r = await correr(sesion);
+    if (sesion && r.code !== 0 && !r.reconocidos && /session|not found/i.test(r.err)) r = await correr('');   // sesión borrada: empieza otra con el resumen
+    if (ac.signal.aborted) { send({ items: [], done: true, aborted: true }); return; }
+    if (r.error || (r.code !== 0 && !r.reconocidos)) { send({ items: [], done: true, error: OC.errorAmable(r.error || r.err || r.bruto || 'OpenCode terminó con error ' + r.code) }); return; }
+    send({ items: [{ done: true, done_reason: 'stop', oc_session: r.sid, prompt_eval_count: (r.tokens.input || 0) + (r.tokens.cache || 0), eval_count: r.tokens.output || 0 }], done: true });
+  } catch (e) { send({ items: [], done: true, error: e.message }); }
+  finally { streams.delete(id); }
+}
+
 // ---------- recetas y conexión con Claude: la app llama al comando zenai (mismo código que la terminal) ----------
-function runCli(args, timeout = 60000) {
+function runCli(args, timeout = 60000, envExtra) {
   return new Promise((ok, ko) => {
     const src = cliPath();
     if (!fs.existsSync(src)) return ko(new Error('No encuentro el comando (cli/zenai.js).'));
-    execFile(process.execPath, [src, ...args, '--host', hostOf()], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NO_COLOR: '1' }, windowsHide: true, timeout, maxBuffer: 8 * 1024 * 1024 },
+    execFile(process.execPath, [src, ...args, '--host', hostOf()], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NO_COLOR: '1', ...(envExtra || {}) }, windowsHide: true, timeout, maxBuffer: 8 * 1024 * 1024 },
       (e, so, se) => {
         if (e) return ko(new Error(String(se || e.message).replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').filter(Boolean).slice(-2).join(' ') || 'El comando zenai falló.'));
         ok(so);
@@ -885,6 +1010,7 @@ function runCli(args, timeout = 60000) {
   });
 }
 const RECETA_OK = /^[a-z0-9-]{1,40}$/;
+const TRAB_TIPO = /^[a-z0-9-]{1,40}$/, TRAB_ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const recetaFlags = o => [...(o && o.rapido ? ['--rapido'] : []), ...(o && o.pensar ? ['--pensar'] : []), ...(o && o.sinEntrenar ? ['--sin-entrenar'] : [])];
 
 const H = {
@@ -919,7 +1045,13 @@ const H = {
     notify('ZenAI', o.body.slice(0, 140), () => { if (showWin() && chat) win.webContents.send('focus-chat', { id: chat }); });
     return true;
   },
-  'pick': async (_e, kind) => {
+  'pick': async (_e, kind, filtros) => {
+    if (kind === 'dir') { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] }); return r.canceled || !r.filePaths[0] ? null : { dir: r.filePaths[0], name: path.basename(r.filePaths[0]) }; }
+    if (kind === 'ruta') {                         // cualquier archivo: solo devuelve la ruta (para datasets, modelos, listas de preguntas…)
+      const ext = Array.isArray(filtros) ? filtros.filter(x => /^[a-z0-9]{1,10}$/i.test(x)).slice(0, 20) : [];
+      const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: ext.length ? [{ name: ext.join(', '), extensions: ext }] : [] });
+      return r.canceled || !r.filePaths[0] ? null : { file: r.filePaths[0], name: path.basename(r.filePaths[0]), size: fs.statSync(r.filePaths[0]).size };
+    }
     const f = kind === 'gguf' ? { name: 'Adaptador LoRA', extensions: ['gguf'] } : { name: 'Ejemplos JSONL', extensions: ['jsonl', 'json', 'txt'] };
     const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [f] });
     if (r.canceled || !r.filePaths[0]) return null;
@@ -934,11 +1066,40 @@ const H = {
   'receta:iniciar': async (_e, id, o) => { if (!RECETA_OK.test(String(id))) throw new Error('Receta no válida'); await ensureEngine(); return JSON.parse(await runCli(['receta-fondo', id, ...recetaFlags(o)])); },
   'receta:estado': async (_e, id) => { if (!RECETA_OK.test(String(id))) throw new Error('Receta no válida'); return JSON.parse(await runCli(['receta-estado', id, '--max', '80'])); },
   'receta:parar': async (_e, id) => { if (!RECETA_OK.test(String(id))) throw new Error('Receta no válida'); return JSON.parse(await runCli(['receta-parar', id])); },
+  // trabajos de Entrenar (los ejecuta el comando zenai en un proceso aparte que sigue aunque cierres la app)
+  'trabajo:tipos': async () => JSON.parse(await runCli(['trabajo-tipos'])),
+  'trabajo:lanzar': async (_e, tipo, o) => { if (!TRAB_TIPO.test(String(tipo))) throw new Error('Tipo no válido'); await ensureEngine(); return JSON.parse(await runCli(['trabajo-fondo', tipo, '-'], 120000, { ZENAI_TRABAJO_OPCIONES: JSON.stringify(o || {}) })); },   // por entorno, no por argumentos: así un token no se ve en la lista de procesos
+  'trabajo:estado': async (_e, id) => { if (!TRAB_ID.test(String(id))) throw new Error('Trabajo no válido'); return JSON.parse(await runCli(['trabajo-estado', id, '--max', '120'])); },
+  'trabajo:lista': async () => JSON.parse(await runCli(['trabajo-lista'])),
+  'trabajo:parar': async (_e, id) => { if (!TRAB_ID.test(String(id))) throw new Error('Trabajo no válido'); return JSON.parse(await runCli(['trabajo-parar', id])); },
+  'trabajo:borrar': async (_e, id) => { if (!TRAB_ID.test(String(id))) throw new Error('Trabajo no válido'); return JSON.parse(await runCli(['trabajo-borrar', id])); },
+  'trabajo:archivo': (_e, id, nombre) => {           // lee un resultado pequeño (JSON, JSONL, texto) de la carpeta del trabajo
+    if (!TRAB_ID.test(String(id)) || !/^[\w.-]{1,80}$/.test(String(nombre)) || /^\.+$/.test(String(nombre))) throw new Error('Archivo no válido');
+    const f = path.join(os.homedir(), '.zenai', 'trabajos', id, nombre);
+    if (!fs.existsSync(f)) return null; if (fs.statSync(f).size > 4 * 1024 * 1024) throw new Error('El archivo es demasiado grande para mostrarlo.');
+    return fs.readFileSync(f, 'utf8');
+  },
+  'trabajo:abrir': (_e, id) => { if (!TRAB_ID.test(String(id))) throw new Error('Trabajo no válido'); const d = path.join(os.homedir(), '.zenai', 'trabajos', id); return fs.existsSync(d) ? shell.openPath(d) : ''; },
+  'receta:crear': async (_e, o) => JSON.parse(await runCli(['receta-crear', JSON.stringify(o || {})])),
+  'receta:lista': async () => JSON.parse(await runCli(['receta-lista'])),
   'modelo:exportar': (e, nombre) => modeloExportar(e.sender, String(nombre || '')),
   'modelo:elegir': () => elegirImportar(),
   'modelo:importar': (e, id, o) => { modeloImportar(e.sender, id, o || {}).catch(err => e.sender.send('stream', { id, items: [], done: true, error: err.message })); return true; },
   'claude:detectar': async () => !!(await claudeDetectar()),
   'claude:stream': (e, id, o) => { if (typeof id !== 'string') throw new Error('id no válido'); claudeStream(e.sender, id, o || {}); return true; },
+  'opencode:estado': (_e, forzar) => ocEstado(!!forzar),
+  'opencode:recomendar': () => ocRecomendar(),
+  'opencode:instalar': (e, id) => { if (typeof id !== 'string') throw new Error('id no válido'); return ocInstalar(e.sender, id); },
+  'opencode:configurar': (_e, o) => ocConfigurar(o && typeof o === 'object' ? o : {}),
+  'opencode:probar': async () => {                  // qué modelos ve OpenCode con la configuración de ZenAI
+    const { d, cfg } = await ocListo();
+    const r = await OC.ejecutarSimple(d.bin, ['models', 'ollama'], { timeout: 30000, env: OC.entorno({ ...process.env, ...OC.entornoConfig({ archivo: OC_CFG, config: cfg }) }) });
+    return { ok: r.code === 0, texto: (r.out || r.err).trim().slice(0, 4000) };
+  },
+  'opencode:terminal': (_e, nombre) => ocTerminal(nombre),
+  'opencode:stream': (e, id, o) => { if (typeof id !== 'string') throw new Error('id no válido'); ocStream(e.sender, id, o || {}); return true; },
+  'equipo:estimar': async (_e, lista) => { const hw = await equipo(); return (Array.isArray(lista) ? lista : []).slice(0, 200).map(v => (hw && v && typeof v === 'object' ? EQUIPO.estimar({ tag: String(v.tag || ''), disco_gb: +v.disco_gb || 0, params: String(v.params || '') }, hw) : null)); },
+  'equipo:get': async () => { const hw = await equipo(); return hw ? { hw, texto: EQUIPO.resumen(hw), consejos: EQUIPO.consejos(hw) } : null; },
   'dir:add': () => carpetaAnadir(),
   'dir:remove': (_e, nombre) => CARP.carpetaQuitar(String(nombre || '')),
   'fs:op': (_e, op, a) => CARP.fsOp(String(op || ''), a && typeof a === 'object' ? a : {}),

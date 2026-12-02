@@ -487,6 +487,27 @@ t('CLI: parseArgs (--web, -s, --var repetido)', () => {
   assert.strictEqual(a.flags.web, true); assert.strictEqual(a.flags.skill, 'traductor'); assert.deepStrictEqual(a.flags.var, ['idioma=francés', 'x=1']); assert.deepStrictEqual(a._, ['hola', 'mundo']);
 });
 
+t('Equipo: estimar velocidad y recomendar según GPU y RAM', () => {
+  const E = require('../equipo.js');
+  const hw = { gpu: { nombre: 'NVIDIA GeForce RTX 3060 Ti', vram_gb: 8, bw_gbs: E.bwGpu('NVIDIA GeForce RTX 3060 Ti', 8), aceleracion: true }, ram: { total_gb: 32, mts: 2133, canales: 2, bw_gbs: 34.1 }, cpu: { nombre: 'i7-10700F', hilos: 16 } };
+  const v = (tag, disco_gb, params) => ({ tag, disco_gb, params });
+  const p = E.estimar(v('qwen2.5:3b', 1.9, '3B'), hw), g = E.estimar(v('qwen2.5:14b', 9, '14B'), hw), oss = E.estimar(v('gpt-oss:20b', 13, '21B'), hw), xl = E.estimar(v('llama3.3:70b', 43, '70B'), hw);
+  assert(p.tps > g.tps && p.nivel === 'rapido', JSON.stringify(p));
+  assert.strictEqual(g.nivel, 'lento'); assert(oss.tps > g.tps, 'el MoE debe ir más rápido que un denso más pequeño'); assert.strictEqual(xl.nivel, 'nocabe');
+  const r = E.recomendar([{ id: 'q', variantes: [v('qwen2.5:3b', 1.9, '3B'), v('qwen2.5:7b', 4.7, '7B'), v('qwen2.5:14b', 9, '14B')] }], hw);
+  assert(r.length && r.every((x) => x.tps >= 12) && r[0].tag === 'qwen2.5:7b', JSON.stringify(r));
+  assert(/3060 Ti/.test(E.resumen(hw)));
+  assert(E.consejos({ ...hw, ram: { ...hw.ram, max_mts: 3200 } }).some((c) => /XMP/.test(c)));
+});
+t('CLI: recetas personalizadas', () => {
+  assert.throws(() => CLI.recetaNueva({ nombre: 'zen-py', tema: 'algo largo', base: 'x' }), /ejemplo/);
+  assert.throws(() => CLI.recetaNueva({ nombre: 'zen-x', tema: 'cocina española', base: 'qwen2.5:7b' }), /documentación/);
+  const R = CLI.recetaNueva({ nombre: 'Cocina', tema: 'cocina española casera', base: 'qwen2.5:7b', fuentes: ['https://ejemplo.org/a', 'ftp://no'] });
+  assert.strictEqual(R.nombre, 'zen-cocina'); assert.strictEqual(R.tipo, 'qa'); assert.strictEqual(R.profesor, 'qwen2.5:7b');
+  assert.deepStrictEqual(R.fuentes, ['https://ejemplo.org/a']); assert(R.constitucion.length > 3); assert(/cocina/.test(R.sistema));
+  assert(CLI.recetasTodas()['zen-py']);
+});
+
 (async () => {
   let fallos = 0;
   for (const [n, f] of tests) {

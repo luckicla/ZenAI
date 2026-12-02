@@ -53,9 +53,15 @@ const bw = (i, pct) => i.style.setProperty('--p', String(Math.max(0, Math.min(10
 const mdl = n => String(n || '').replace(/:latest$/, '');
 function startStream(path, body, cb) {
   const id = uid();
-  const zc = body && body.zclaude;                // chat con Claude Code: mismo formato de eventos, otro motor
-  handlers.set(id, d => { if (zc) for (const it of d.items) if (it.claude_session) { zc.chat.claudeSession = it.claude_session; if (chats.includes(zc.chat)) persist(); } cb(d); if (d.done) handlers.delete(id); });
-  const p = zc ? call('claude:stream', id, { messages: body.messages, sesion: zc.chat.claudeSession || '', carpetas: !!zc.chat.fs }) : call('stream', id, path, body);
+  const zc = body && body.zclaude, zo = body && body.zoc;   // chat con Claude Code u OpenCode: mismo formato de eventos, otro motor
+  handlers.set(id, d => {
+    if (zc) for (const it of d.items) if (it.claude_session) { zc.chat.claudeSession = it.claude_session; if (chats.includes(zc.chat)) persist(); }
+    if (zo) for (const it of d.items) if (it.oc_session) { zo.chat.ocSession = it.oc_session; if (chats.includes(zo.chat)) persist(); }
+    cb(d); if (d.done) handlers.delete(id);
+  });
+  const p = zc ? call('claude:stream', id, { messages: body.messages, sesion: zc.chat.claudeSession || '', carpetas: !!zc.chat.fs })
+    : zo ? call('opencode:stream', id, { messages: body.messages, sesion: zo.chat.ocSession || '', carpetas: !!zo.chat.fs, carpeta: zo.chat.ocCarpeta || '' })
+    : call('stream', id, path, body);
   return p.then(() => id, e => { handlers.delete(id); cb({ items: [], done: true, error: e.message }); return null; });
 }
 ZAPI.on('stream', d => { const h = handlers.get(d.id); if (h) h(d); });
@@ -407,14 +413,25 @@ function fit(ramGb) {                             // Cabe / Justo / No cabe seg�
   if (!CAT || !CAT.ram || !(ramGb > 0)) return null;
   const u = ramUtil(); return ramGb <= u * 0.75 ? 'cabe' : ramGb <= u ? 'justo' : 'nocabe';
 }
+// con el equipo detectado: velocidad estimada (v.est, del proceso principal); si no, solo «cabe» por RAM
+const NIVEL_FIT = { rapido: 'cabe', fluido: 'cabe', lento: 'justo', nocabe: 'nocabe' };
+const fitV = v => (v && v.est ? NIVEL_FIT[v.est.nivel] : fit(v && v.ram_gb));
+const tpsTxt = n => (n >= 10 ? Math.round(n) : String(n).replace('.', ','));
+function velHtml(v) {
+  const e = v && v.est; if (!e) return '';
+  if (!e.cabe) return ' <span class="fit nocabe" title="No cabe entre la memoria de tu gráfica y tu RAM"><i class="fdot nocabe"></i>No cabe</span>';
+  const t = { rapido: 'Rápido', fluido: 'Fluido', lento: 'Lento' }[e.nivel], tip = 'En tu equipo: ' + (e.gpu_pct >= 100 ? 'todo en la gráfica' : e.gpu_pct > 0 ? 'un ' + e.gpu_pct + ' % en la gráfica y el resto en la RAM' : 'en la CPU') + '. Unas ' + tpsTxt(e.tps) + ' palabras por segundo (estimación).';
+  return ' <span class="fit vel ' + e.nivel + '" title="' + esc(tip) + '"><i class="fdot ' + NIVEL_FIT[e.nivel] + '"></i>' + t + ' · ~' + tpsTxt(e.tps) + ' tok/s</span>';
+}
 function selVar(m) {
   const vs = vsorted(m), v = vs.find(x => x.tag === catSel[m.id]); if (v) return v;
-  const ok = vs.filter(x => fit(x.ram_gb) === 'cabe'); return ok.length ? ok[ok.length - 1] : vs[0];
+  const r = CAT && CAT.recomendados && CAT.recomendados.find(x => x.id === m.id), rv = r && vs.find(x => x.tag === r.tag); if (rv) return rv;
+  const ok = vs.filter(x => (x.est ? x.est.cabe && x.est.tps >= 10 : fit(x.ram_gb) === 'cabe')); return ok.length ? ok[ok.length - 1] : vs[0];
 }
 function catSorted(list) {                        // «prioridad» (mayor primero) o, si no hay: sin censura y luego portátil; el ajuste lo desactiva
   const first = CFG.sinCensuraPrimero !== false, rec = m => (m.recomendado_portatil ? 1 : 0);
   const pri = m => (typeof m.prioridad === 'number' ? m.prioridad : (m.sin_censura ? 2 : 0) + rec(m));
-  const fr = m => { const f = fit(vsorted(m)[0].ram_gb); return f ? FIT_R[f] : 1; };
+  const fr = m => { const f = fitV(vsorted(m)[0]); return f ? FIT_R[f] : 1; };
   return list.slice().sort((a, b) => (first ? pri(b) - pri(a) : rec(b) - rec(a)) || fr(a) - fr(b) || a.nombre.localeCompare(b.nombre));
 }
 function catFiltered() {
@@ -423,8 +440,8 @@ function catFiltered() {
     toks.every(t => norm([m.nombre, m.id, m.autor, m.desc, (m.tipos || []).join(' '), m.sin_censura ? 'sin censura' : '', m.variantes.map(v => v.tag).join(' ')].join(' ')).includes(t))));
 }
 function catCard(m, rec) {
-  const vs = vsorted(m), v = selVar(m), f = fit(v.ram_gb), sl = slowInfo(v), inst = instName(v.tag), active = inst && inst === ($('#model').value || CFG.modelo);
-  const chips = vs.map(x => { const fx = fit(x.ram_gb), on = x.tag === v.tag; return '<button class="vchip' + (on ? ' on' : '') + '" type="button" role="radio" aria-checked="' + on + '" data-mid="' + esc(m.id) + '" data-vt="' + esc(x.tag) + '" title="' + esc(x.tag + (fx ? ' · ' + FIT_T[fx] : '')) + '">' + (fx ? '<i class="fdot ' + fx + '"></i>' : '') + esc(x.params || x.tag) + (instName(x.tag) ? ic('check', 'ok') : '') + '</button>'; }).join('');
+  const vs = vsorted(m), v = selVar(m), f = v.est ? null : fit(v.ram_gb), sl = v.est ? null : slowInfo(v), inst = instName(v.tag), active = inst && inst === ($('#model').value || CFG.modelo);
+  const chips = vs.map(x => { const fx = fitV(x), on = x.tag === v.tag; return '<button class="vchip' + (on ? ' on' : '') + '" type="button" role="radio" aria-checked="' + on + '" data-mid="' + esc(m.id) + '" data-vt="' + esc(x.tag) + '" title="' + esc(x.tag + (x.est ? ' · ~' + tpsTxt(x.est.tps) + ' tok/s en tu equipo' : fx ? ' · ' + FIT_T[fx] : '')) + '">' + (fx ? '<i class="fdot ' + fx + '"></i>' : '') + esc(x.params || x.tag) + (instName(x.tag) ? ic('check', 'ok') : '') + '</button>'; }).join('');
   const info = [v.disco_gb ? v.disco_gb + ' GB en disco' : '', v.ram_gb ? '~' + v.ram_gb + ' GB de RAM' : '', v.ctx_max ? 'contexto hasta ' + ctxLabel(v.ctx_max) : ''].filter(Boolean).join(' · ');
   const mine = pullOf(v.tag);
   const act = inst ? '<span class="tag mutd">Instalado</span>' + (active ? '<span class="tag">En uso</span>' : '<button class="btn sm" data-use="' + esc(inst) + '" type="button">Usar</button>')
@@ -436,7 +453,7 @@ function catCard(m, rec) {
     (m.desc ? '<p class="mdesc">' + esc(m.desc) + '</p>' : '') + (meta ? '<p class="mmeta">' + meta + '</p>' : '') +
     (m.sin_censura && m.nota_censura ? '<p class="mnote">' + esc(m.nota_censura) + '</p>' : '') +
     '<div class="vrow" role="radiogroup" aria-label="Variantes de ' + esc(m.nombre) + '">' + chips + '</div>' +
-    '<div class="mact"><div class="minfo">' + esc(info) + (f ? ' <span class="fit ' + f + '" title="' + esc('Tu equipo: ' + CAT.ram.total + ' GB de RAM, unos ' + ramUtil().toFixed(1) + ' GB útiles para el modelo') + '"><i class="fdot ' + f + '"></i>' + FIT_T[f] + '</span>' : '') + (sl ? ' <span class="fit lento" title="' + esc(slowTip) + '">' + ic('alert') + slowTxt(sl) + '</span>' : '') + '</div><div class="sc">' + act + '</div></div>' +
+    '<div class="mact"><div class="minfo">' + esc(info) + (f ? ' <span class="fit ' + f + '" title="' + esc('Tu equipo: ' + CAT.ram.total + ' GB de RAM, unos ' + ramUtil().toFixed(1) + ' GB útiles para el modelo') + '"><i class="fdot ' + f + '"></i>' + FIT_T[f] + '</span>' : '') + (sl ? ' <span class="fit lento" title="' + esc(slowTip) + '">' + ic('alert') + slowTxt(sl) + '</span>' : '') + velHtml(v) + '</div><div class="sc">' + act + '</div></div>' +
     (mine ? '<div class="cprog" data-tag="' + esc(v.tag) + '"><div class="bar"><i style="--p:' + (mine.pct / 100) + '"></i></div><small>' + esc(pullText(mine)) + '</small></div>' : '') + '</div>';
 }
 function renderCatalog() {
@@ -444,9 +461,11 @@ function renderCatalog() {
   const tipos = Object.keys(TIPOS).filter(t => CAT.modelos.some(m => (m.tipos || []).includes(t)));
   $('#cat-fil').innerHTML = [['', 'Todos']].concat(tipos.map(t => [t, TIPOS[t]])).map(([t, l]) => '<button class="chip" type="button" data-tipo="' + t + '" aria-pressed="' + (catF.tipo === t) + '"><span>' + l + '</span></button>').join('') +
     (CAT.modelos.some(m => m.sin_censura) ? '<button class="chip unc" id="cat-unc" type="button" aria-pressed="' + catF.unc + '">' + ic('alert') + '<span>Sin censura</span></button>' : '');
-  $('#cat-meta').textContent = (CAT.ram ? 'Tu equipo: ' + CAT.ram.total + ' GB de RAM · ' : '') + 'catálogo' + (CAT.actualizado ? ' del ' + CAT.actualizado : '') + ' (' + (ORIGEN[CAT.origen] || CAT.origen) + ')';
+  $('#cat-meta').textContent = 'Catálogo' + (CAT.actualizado ? ' del ' + CAT.actualizado : '') + ' (' + (ORIGEN[CAT.origen] || CAT.origen) + ')';
+  const eq = $('#cat-hw'); if (eq) { eq.hidden = !CAT.hwTexto; eq.innerHTML = CAT.hwTexto ? '<b>Tu equipo</b><span>' + esc(CAT.hwTexto) + '</span>' + (CAT.hwConsejos || []).map(c => '<small>' + ic('info') + esc(c) + '</small>').join('') : ''; }
   const l = catFiltered(), plain = !catF.q && !catF.tipo && !catF.unc;
-  const recs = plain && CAT.ram ? l.filter(m => m.recomendado_portatil && vsorted(m).some(v => fit(v.ram_gb) === 'cabe' && !slowInfo(v))).slice(0, 3) : [];
+  const recs = !plain ? [] : CAT.recomendados && CAT.recomendados.length ? CAT.recomendados.map(r => l.find(m => m.id === r.id)).filter(Boolean)
+    : CAT.ram ? l.filter(m => m.recomendado_portatil && vsorted(m).some(v => fit(v.ram_gb) === 'cabe' && !slowInfo(v))).slice(0, 3) : [];
   $('#cat-list').innerHTML = l.length ? (recs.length ? '<div class="rechead">' + ic('sparkle') + 'Recomendado para tu equipo</div>' + recs.map(m => catCard(m, true)).join('') + '<div class="rechead mut">Más modelos</div>' : '') + l.filter(m => !recs.includes(m)).map(m => catCard(m)).join('')
     : '<div class="empty"><span class="eic">' + ic('search') + '</span><b>Ningún modelo coincide</b><span>Prueba con otra palabra o quita los filtros.</span><button class="btn sm" id="cat-reset" type="button">Quitar filtros</button></div>';
 }
@@ -459,6 +478,9 @@ function renderModels() {
       '<button class="btn sm ghost" data-exp="' + esc(m.name) + '" type="button" title="Guardar el modelo en una carpeta para copiarlo a otro equipo">Exportar</button>' +
       '<button class="btn sm ghost danger" data-del="' + esc(m.name) + '" type="button">Borrar</button></div></div>';
   }).join('') : '<div class="srow"><span class="mut">Aún no hay modelos. Baja uno del catálogo.</span></div>';
+  if (models.length) call('equipo:estimar', models.map(m => ({ tag: m.name, disco_gb: m.size / 1e9, params: (variantOf(m.name) || {}).params || (m.details && m.details.parameter_size) || '' }))).then(est => {
+    (est || []).forEach((e, i) => { const row = $$('#inst-list .srow').find(r => r.dataset.model === models[i].name), sm = row && row.querySelector('small'); if (sm && e && !sm.querySelector('.vel')) sm.insertAdjacentHTML('beforeend', velHtml({ est: e }).replace(/^ /, ' · ')); });
+  }).catch(() => {});
   renderCatalog();
 }
 function refocus(match) { const el = $$('#p-models button').find(match); if (el) el.focus(); }
@@ -1052,7 +1074,8 @@ async function send(o) {
   };
   await refreshPlan();                            // num_ctx según la RAM libre y el modelo
   let fallback = null;
-  if (!s.cancelled) { try { fallback = await compactIfNeeded(chat, model, s, cont ? null : body); } catch {} }
+  const conOC = !!(chat.opencode && window.ZOpenCode && ZOpenCode.ok());   // OpenCode lleva su propia sesión: aquí no se resume
+  if (!s.cancelled && !conOC) { try { fallback = await compactIfNeeded(chat, model, s, cont ? null : body); } catch {} }
   if (s.cancelled) { abortEarly(); return; }
   if (!cont) { body.innerHTML = waitHtml(); } s.tl = null; s.skip = false;
   const start = chat.sumUpTo || 0;
@@ -1064,7 +1087,7 @@ async function send(o) {
   const wired = await ATT.wire(hist, { num, extra: sysChars(chat) + (chat.summary || '').length });   // adjuntos → images / texto, según num_ctx
   if (s.cancelled) { abortEarly(); return; }
   // herramientas: web (si el modelo las soporta) y plugins activos; sin herramientas, internet va en modo RAG
-  const conClaude = !!(chat.claude && CLAUDE_OK);       // Claude Code trae sus propias herramientas (y las de ZenAI por MCP)
+  const conClaude = !!(chat.claude && CLAUDE_OK) || conOC;   // Claude Code y OpenCode traen sus propias herramientas (y las de ZenAI por MCP)
   const toolsOK = !conClaude && canTools(model), plug = window.ZSK && !conClaude ? await ZSK.pluginTools() : { tools: [] };
   // los modelos pequeños casi nunca deciden buscar por su cuenta (y acaban diciendo que no tienen internet):
   // con menos de 14B se busca SIEMPRE antes de responder (RAG); los grandes deciden con las herramientas
@@ -1105,7 +1128,7 @@ async function send(o) {
   const turn = (msgs, tl, useThink) => new Promise(resolve => {
     const calls = []; let content = '', got = false, reason = '';
     s.t1 = Date.now(); th.got = false; th.c = ZThink.splitter(); s.waiting = true; syncBusy();
-    startStream('/api/chat', { model, messages: msgs, stream: true, ...(conClaude ? { zclaude: { chat } } : {}), ...(useThink ? { think: true } : {}), ...(tl && tl.length ? { tools: tl } : {}), keep_alive: keepAlive(), options: sopts }, d => {
+    startStream('/api/chat', { model, messages: msgs, stream: true, ...(conOC ? { zoc: { chat } } : conClaude ? { zclaude: { chat } } : {}), ...(useThink ? { think: true } : {}), ...(tl && tl.length ? { tools: tl } : {}), keep_alive: keepAlive(), options: sopts }, d => {
       // Ollama rechaza `think` en modelos que no razonan: se reintenta sin él y se recuerda por modelo
       if (d.done && d.error && useThink && !got && !d.items.length && /think/i.test(d.error) && !/tool/i.test(d.error)) {
         NOTHINK.add(model); saveUI({ noThink: [...NOTHINK] }); turn(msgs, tl, false).then(resolve); return;
@@ -1118,6 +1141,11 @@ async function send(o) {
           if (m.thinking) addT(m.thinking);
           if (m.content) { const r = th.c.push(m.content); addT(r.t); addC(r.c); content += r.c; }
           if (m.tool_calls && m.tool_calls.length) calls.push(...m.tool_calls);
+          if (m.ztool) {                          // herramienta que usó OpenCode: misma tarjeta que las de ZenAI (se actualiza por key)
+            const tl = (ai.tools = ai.tools || []), x = tl.find(t => t.key && t.key === m.ztool.key);
+            if (x) Object.assign(x, m.ztool); else tl.push({ id: tl.length + 1, results: [], ...m.ztool });
+            dirty();
+          }
         }
         if (it.done) {
           reason = it.done_reason || '';
@@ -1166,12 +1194,12 @@ async function send(o) {
     else ai.stopped = true;
     chat.msgs.push({ role: 'assistant', content: '', error: friendlyErr(err.error, err.code) });
   } else if (!has && !cont) { const k = chat.msgs.indexOf(ai); if (k >= 0) chat.msgs.splice(k, 1); }
-  if (has || err) { if (s.ft) ai.ttft = s.ft - t0; ai.meta = model + (tps ? ' · ' + tps + ' tokens/s' : '') + (ai.ttft ? ' · ' + ZPerf.fmtPrimera(ai.ttft) : ''); }
+  if (has || err) { if (s.ft) ai.ttft = s.ft - t0; ai.meta = (conOC ? 'OpenCode' : model) + (tps ? ' · ' + tps + ' tokens/s' : '') + (ai.ttft ? ' · ' + ZPerf.fmtPrimera(ai.ttft) : ''); }
   syncBusy();
   if (err || (!has && !cont)) { clearTimeout(s.timer); document.documentElement.classList.remove('gen'); if (cur === chat) renderChat(true); }
   else finish();
-  if (!err && !stopped) bgSched(chat, model);
-  warmSched(0, true);
+  if (!err && !stopped && !conOC) bgSched(chat, model);
+  if (!conOC) warmSched(0, true);                 // con OpenCode no: volvería a cargar el modelo del chat encima del suyo
   persist(); syncCtxChip(); renderList(); ZUI.say(err ? 'Error en la respuesta' : 'Respuesta completa');
   if (!err && !stopped && Date.now() - s.t0 > 20000) call('notify', { body: 'Respuesta lista · ' + chat.title, chat: chat.id }).catch(() => {});
 }
@@ -1218,11 +1246,12 @@ function syncCaps() {                             // chip Internet y chip de ski
   const f = $('#fs-chip'), fon = !!(cur && cur.fs);
   if (f) { f.setAttribute('aria-pressed', String(fon)); f.setAttribute('aria-label', 'Carpetas ' + (fon ? 'activadas' : 'desactivadas')); }
   if (window.ZSK) ZSK.syncChip();
+  if (window.ZOpenCode) ZOpenCode.syncChip();
 }
 let CLAUDE_OK = false;
 call('claude:detectar').then(ok => { CLAUDE_OK = !!ok; const c = $('#claude-chip'); if (c) c.hidden = !CLAUDE_OK; }).catch(() => {});
 $('#claude-chip').onclick = () => {
-  if (!cur) newChat(); cur.claude = !cur.claude; syncCaps(); if (chats.includes(cur)) persist();
+  if (!cur) newChat(); cur.claude = !cur.claude; if (cur.claude) cur.opencode = false; syncCaps(); if (chats.includes(cur)) persist();
   toast(cur.claude ? 'Este chat habla con Claude Code (tu plan de Claude). Ve tu ZenAI: modelos, Mi info, bases de datos' + (cur.fs ? ' y tus carpetas' : '') + '.' : 'Este chat vuelve a usar el modelo local', { ms: 4200, key: 'cl' });
 };
 async function fsToggle() {
@@ -1317,19 +1346,61 @@ function recetaPintar(e) {
   if (!p.hidden) p.innerHTML = datos.map(([k, v]) => '<span>' + esc(k) + ' <b>' + v + '</b></span>').join('') + (e.entrenado ? '<span><b>Entrenado</b></span>' : '');
   l.hidden = !(e && e.ultimas_lineas);
   if (!l.hidden) { const abajo = l.scrollTop + l.clientHeight >= l.scrollHeight - 8; l.textContent = e.ultimas_lineas; if (abajo) l.scrollTop = l.scrollHeight; }
-  $('#r-status').textContent = run ? 'En marcha…' : e && e.entrenado ? 'Listo: elige zen-py en el chat.' : '';
+  $('#r-status').textContent = run ? 'En marcha…' : e && e.entrenado ? 'Listo: elige ' + recetaId() + ' en el chat.' : '';
 }
+// recetas: la de ejemplo (zen-py) y las tuyas (~/.zenai/recetas/<id>/receta.json)
+let RECETAS_L = [];
+const recetaId = () => ($('#r-id') && $('#r-id').value) || 'zen-py';
+function recetaInfo() {
+  const r = RECETAS_L.find(x => x.id === recetaId()); if (!r) return;
+  $('#r-titulo').textContent = r.titulo;
+  $('#r-desc').innerHTML = r.ejemplo ? $('#r-desc').dataset.orig || $('#r-desc').innerHTML
+    : esc('Tema: ' + r.tema + '. Modelo base ' + r.base + ', profesor ' + r.profesor + '. Documentación: ' + [r.carpeta && 'tu carpeta', r.fuentes && r.fuentes + ' páginas'].filter(Boolean).join(' y ') + '. Igual que la de ejemplo: descarga, genera ejemplos, filtra, se autocorrige, entrena en tu GPU y se compara con el original. El resultado se llama ') + '<b>' + esc(r.id) + '</b>.';
+}
+async function recetasCargar(elegir) {
+  try { RECETAS_L = await call('receta:lista'); } catch { RECETAS_L = [{ id: 'zen-py', titulo: 'ZenPy: Python y scripts de ciberseguridad', ejemplo: true }]; }
+  const s = $('#r-id'), v = elegir || s.value || 'zen-py'; if (!$('#r-desc').dataset.orig) $('#r-desc').dataset.orig = $('#r-desc').innerHTML;
+  s.innerHTML = RECETAS_L.map(r => '<option value="' + esc(r.id) + '">' + esc(r.titulo) + (r.ejemplo ? ' (ejemplo)' : '') + '</option>').join('');
+  s.value = RECETAS_L.some(r => r.id === v) ? v : 'zen-py'; recetaInfo();
+}
+async function recetaNueva() {
+  const ms = await ZT.modelos();
+  const f = ZT.form([
+    { id: 'nombre', tipo: 'texto', etiqueta: 'Nombre del modelo', placeholder: 'zen-cocina' },
+    { id: 'tipo', tipo: 'lista', etiqueta: 'Qué tiene que saber hacer', opciones: [['qa', 'Responder preguntas y redactar'], ['codigo', 'Escribir código']], def: 'qa' },
+    { id: 'tema', tipo: 'texto', etiqueta: 'Tema, en una frase', full: true, placeholder: 'recetas de cocina española casera, con cantidades y tiempos' },
+    { id: 'base', tipo: 'modelo', etiqueta: 'Modelo base (el que aprende)', def: ms.find(m => /qwen2\.5:7b|llama3\.1:8b/.test(m)) || ms[0] },
+    { id: 'profesor', tipo: 'modelo', etiqueta: 'Profesor (escribe los ejemplos)', ayuda: 'Mejor uno más grande que el base, aunque vaya lento.', def: ms.find(m => /14b|32b|20b/.test(m)) || ms[0] },
+    { id: 'carpeta', tipo: 'carpeta', etiqueta: 'Tus documentos', ayuda: 'PDF, Word, texto, Markdown, código… de aquí saca los ejemplos.' },
+    { id: 'fuentes', tipo: 'area', etiqueta: 'Páginas web (una por línea, opcional)', lineas: true, filas: 3, placeholder: 'https://…' },
+    { id: 'sistema', tipo: 'area', etiqueta: 'Cómo debe comportarse (opcional)', filas: 3, avanzado: true, placeholder: 'Eres zen-cocina, un cocinero…' },
+    { id: 'n', tipo: 'numero', etiqueta: 'Ejemplos por trozo de documento', def: 4, min: 1, max: 10, avanzado: true },
+    { id: 'trozosPorFuente', tipo: 'numero', etiqueta: 'Trozos por documento', def: 8, min: 1, max: 50, avanzado: true },
+    { id: 'preguntasConstitucion', tipo: 'numero', etiqueta: 'Preguntas de autocrítica (0 = sin autocrítica)', def: 100, min: 0, max: 1000, avanzado: true },
+  ]);
+  ZUI.sheet({ title: 'Nueva receta', node: f.el, wide: true, actions: [{ t: 'Cancelar' }, { t: 'Crear receta', pri: true, run: async (close, b) => {
+    f.error(''); b.disabled = true;
+    try { const r = await call('receta:crear', f.valores()); close(); await recetasCargar(r.id); recetaRefrescar(); toast('Receta «' + r.id + '» creada. Dale a Empezar cuando quieras.'); }
+    catch (e) { f.error(String(e.message || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')); }
+    finally { b.disabled = false; }
+    return false;
+  } }] });
+}
+$('#r-id').onchange = () => { recetaInfo(); recetaRefrescar(); };
+$('#r-nueva').onclick = () => recetaNueva().catch(e => toast(e.message));
+
 async function recetaRefrescar() {
-  try { const e = await call('receta:estado', 'zen-py'); recetaPintar(e); clearTimeout(recetaTimer); if (e.en_marcha) recetaTimer = setTimeout(recetaRefrescar, 3000); }
+  if (!RECETAS_L.length) await recetasCargar();
+  try { const e = await call('receta:estado', recetaId()); recetaPintar(e); clearTimeout(recetaTimer); if (e.en_marcha) recetaTimer = setTimeout(recetaRefrescar, 3000); }
   catch (err) { $('#r-status').textContent = err.message; }
 }
 $('#r-start').onclick = async () => {
   $('#r-start').disabled = true; $('#r-status').textContent = 'Arrancando…';
-  try { await call('receta:iniciar', 'zen-py', { rapido: $('#r-rapido').checked, pensar: $('#r-pensar').checked, sinEntrenar: $('#r-sin').checked }); setTimeout(recetaRefrescar, 800); }
+  try { await call('receta:iniciar', recetaId(), { rapido: $('#r-rapido').checked, pensar: $('#r-pensar').checked, sinEntrenar: $('#r-sin').checked }); setTimeout(recetaRefrescar, 800); }
   catch (err) { $('#r-status').textContent = err.message; }
   finally { $('#r-start').disabled = false; }
 };
-$('#r-stop').onclick = async () => { try { await call('receta:parar', 'zen-py'); $('#r-status').textContent = 'Parando tras el paso actual…'; setTimeout(recetaRefrescar, 1500); } catch (err) { $('#r-status').textContent = err.message; } };
+$('#r-stop').onclick = async () => { try { await call('receta:parar', recetaId()); $('#r-status').textContent = 'Parando tras el paso actual…'; setTimeout(recetaRefrescar, 1500); } catch (err) { $('#r-status').textContent = err.message; } };
 $('#mcp-claude').onclick = async () => {
   const b = $('#mcp-claude'); b.disabled = true;
   try { await call('mcp:claude'); $('#mcp-status').textContent = 'Hecho. Cierra y vuelve a abrir Claude Desktop.'; }
@@ -1361,7 +1432,7 @@ function memNote() {
   return 'Ahora: contexto de ' + ctxLabel(p.num_ctx) + ' con ' + esc($('#model').value) + (p.kv !== (CFG.memoria || 'q8') ? ' · el motor actual usa ' + p.kv + (p.motorPropio ? ' (se reiniciará)' : ' (no lo arrancó ZenAI: reinícialo para aplicar el cambio)') : '') + '.';
 }
 let setTab = 'apariencia';
-const SET_TABS = [['apariencia', 'Apariencia'], ['modelo', 'Modelo'], ['internet', 'Internet'], ['avanzado', 'Avanzado'], ['atajos', 'Atajos']];
+const SET_TABS = [['apariencia', 'Apariencia'], ['modelo', 'Modelo'], ['internet', 'Internet'], ['opencode', 'OpenCode'], ['avanzado', 'Avanzado'], ['atajos', 'Atajos']];
 const ANIM_D = { full: 'Todo el movimiento: transiciones entre vistas, muelle en hojas y paleta, reflejos del cristal.', soft: 'Lo esencial, sin reflejos ni cascadas: la mejor opción en equipos modestos.', none: 'Sin movimiento: solo cambios de color y avisos con un fundido breve.' };
 // selectores deslizantes: una píldora se desplaza (transform) bajo el botón activo
 function segSync(root) {
@@ -1456,10 +1527,11 @@ function renderSettings() {
     '<h3 class="gt">Lista de chats</h3><div class="group">' +
     key('Moverse por los chats', ['↑', '↓']) + key('Renombrar el chat', ['F2']) + key('Borrar el chat (con Deshacer)', ['⌫']) + key('Menú contextual', ['Shift', 'F10']) + '</div>';
   const tabs = $('#set-tabs'); if (!tabs.firstChild) tabs.innerHTML = tabsHtml(SET_TABS, setTab);
-  body.innerHTML = pane('apariencia', apar) + pane('modelo', mod) + pane('internet', web) + pane('avanzado', avz) + pane('atajos', atj);
+  body.innerHTML = pane('apariencia', apar) + pane('modelo', mod) + pane('internet', web) + pane('opencode', '<div id="oc-set"></div>') + pane('avanzado', avz) + pane('atajos', atj);
   scr.scrollTop = top; syncRanges(body); segSync(body); tabsInd(tabs);
   if (fk) { const f = body.querySelector(fk); if (f) f.focus(); }
   call('version').then(v => { const e = $('#s-ver'); if (e) e.textContent = 'v' + v; });
+  if (window.ZOpenCode) ZOpenCode.ajustes($('#oc-set'));
 }
 $('#set-body').onclick = async e => {
   const t = e.target, th = t.closest('.tcard'), sg = t.closest('[data-seg]'), lg = t.closest('[data-logo-id]'), ft = t.closest('[data-font-id]');

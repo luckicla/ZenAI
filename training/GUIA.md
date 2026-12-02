@@ -1,5 +1,17 @@
 # Personalizar y entrenar con ZenAI
 
+## Desde la app
+
+Todo lo de esta guía se puede hacer desde Entrenar, sin terminal. El orden recomendado es:
+
+1. **Inicio:** mira qué cabe en tu equipo (GPU, memoria y tiempo estimado) antes de empezar.
+2. **Datos:** genera ejemplos a partir de tus documentos y límpialos.
+3. **Afinar:** entrena el modelo (SFT, DPO…) con los valores por defecto o a mano.
+4. **Evaluar:** compara el resultado con el modelo base.
+5. **Exportar:** fusiona, cuantiza o exporta el modelo para usarlo en Ollama o en otra herramienta.
+
+Los entrenamientos corren en segundo plano: puedes cerrar la ventana y seguir más tarde desde la lista de trabajos.
+
 ## La verdad primero
 - **Personalizar** (instrucciones + ejemplos) funciona en cualquier ordenador y es instantáneo, pero no cambia los pesos del modelo.
 - **Fine-tuning real** (LoRA/QLoRA) necesita una GPU: una **NVIDIA** en casa (8 GB bastan para modelos de hasta ~8B) o **Google Colab** gratis. Un Mac Intel o un portátil sin GPU no sirven para esto.

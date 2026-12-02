@@ -201,7 +201,8 @@ t('app: todo lo que carga index.html o requiere main.js va en el paquete (packag
   const html = fs.readFileSync(path.join(APP, 'index.html'), 'utf8'), main = fs.readFileSync(path.join(APP, 'main.js'), 'utf8');
   const usados = [...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]).concat([...main.matchAll(/require\('\.\/([^']+)'\)/g)].map(m => m[1]));
   assert(usados.includes('zcarpetas.js') && usados.includes('carpetas.js'));
-  for (const f of usados) assert(files.includes(f), f + ' no está en package.json → build.files');
+  const cubre = (f) => files.some((g) => g === f || (g.includes('*') && new RegExp('^' + g.replace(/[.]/g, '\\.').replace(/\*/g, '[^/]*') + '$').test(f)));
+  for (const f of usados) assert(cubre(f), f + ' no está en package.json → build.files');
 });
 
 t('Claude Code: prompt (con y sin sesión) y traducción de stream-json al formato del chat', async () => {
@@ -377,6 +378,36 @@ t('MCP: initialize, tools/list con esquemas y anotaciones, y llamadas reales sin
   const e = await s.pedir('metodo/raro', {}); assert.strictEqual(e.error.code, -32601);
   await s.cerrar();
   assert.deepStrictEqual(s.basura, [], 'stdout solo lleva JSON-RPC');
+});
+
+t('Trabajos: lanzar en segundo plano, progreso desde Python, parar y listar', async () => {
+  const home = tmp(), py = spawnSync('python3', ['--version']).status === 0 ? 'python3' : null;
+  const prog = `
+const CLI = require(${JSON.stringify(CLIJS)}), fs = require('fs'), path = require('path');
+CLI.registrarTrabajo('prueba', { titulo: (o) => 'Prueba ' + o.n, seccion: 'datos', validar(o) { if (!(o.n > 0)) throw new Error('n debe ser positivo'); return o; },
+  async correr(o, t) {
+    t.paso('Contar'); for (let i = 1; i <= o.n; i++) { t.progreso(i / o.n, i + ' de ' + o.n); }
+    fs.writeFileSync(t.F('hecho.txt'), 'ok');
+    if (o.py) { fs.writeFileSync(t.F('s.py'), 'import json\\nprint("hola desde python")\\nprint("##zen " + json.dumps({"fase": "Python", "progreso": 0.5, "resultado": {"precision": 0.9}}))\\n'); await t.python(t.F('s.py'), [], { gpu: false }); }
+    if (o.fallar) throw new Error('fallo a propósito');
+  } });
+(async () => {
+  const id = 'prueba-' + process.argv[2]; fs.mkdirSync(path.join(CLI._trabDir(), id), { recursive: true });
+  fs.writeFileSync(path.join(CLI._trabDir(), id, 'opciones.json'), process.argv[3]);
+  fs.writeFileSync(path.join(CLI._trabDir(), id, 'estado.json'), JSON.stringify({ id, tipo: 'prueba', titulo: 'x', creado: new Date().toISOString() }));
+  await CLI.trabajoCorrer({}, id);
+  console.log('@@' + JSON.stringify({ info: CLI.trabajoInfo(id), lista: CLI.trabajoLista() }));
+})();`;
+  const f = path.join(home, 'p.js'); fs.writeFileSync(f, prog);
+  const run = (id, o) => { const r = spawnSync(process.execPath, [f, id, JSON.stringify(o)], { env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1', ...(py ? { ZENAI_PY: py } : {}) }, encoding: 'utf8' }); return { ...JSON.parse(r.stdout.split('@@').pop()), salida: r.stdout }; };
+  const a = run('a', { n: 5, py: !!py });
+  assert.strictEqual(a.info.ok, true, a.info.ultimas_lineas); assert.strictEqual(a.info.progreso, 1); assert.strictEqual(a.info.fase, 'Terminado');
+  assert(fs.existsSync(path.join(a.info.carpeta, 'hecho.txt')));
+  if (py) { assert(/hola desde python/.test(a.salida), a.salida); assert.deepStrictEqual(a.info.resultado, { precision: 0.9 }); }
+  const b = run('b', { n: 2, fallar: true });
+  assert.strictEqual(b.info.ok, false); assert.strictEqual(b.info.error, 'fallo a propósito'); assert.strictEqual(b.lista.length, 2);
+  assert.throws(() => CLI.trabajoLanzar('no-existe', {}), /desconocido/);
+  assert.throws(() => CLI.trabajoInfo('../etc'), /no válido/);
 });
 
 (async () => {
