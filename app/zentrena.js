@@ -36,7 +36,7 @@
   }
   function pintarPestanas() {
     const nav = $('#zt-tabs'); if (!nav) return;
-    nav.innerHTML = secciones.map(s => '<button type="button" role="tab" data-id="' + esc(s.id) + '" aria-selected="' + (s.id === actual) + '"' + (s.id === actual ? ' class="on"' : '') + '>' + ico(s.icono || 'flask') + '<span>' + esc(s.titulo) + '</span></button>').join('');
+    nav.innerHTML = secciones.map(s => '<button type="button" role="tab" title="' + esc(s.titulo) + '" data-id="' + esc(s.id) + '" aria-selected="' + (s.id === actual) + '"' + (s.id === actual ? ' class="on"' : '') + '>' + ico(s.icono || 'flask') + '<span>' + esc(s.titulo) + '</span></button>').join('');
   }
   function abrir(id) {
     const s = secciones.find(x => x.id === id); if (!s) return;
