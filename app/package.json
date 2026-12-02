@@ -66,7 +66,7 @@
       {
         "from": "../training",
         "to": "training",
-        "filter": ["*.py", "*.md"]
+        "filter": ["*.py", "*.md", "*.json"]
       },
       {
         "from": "../catalog",

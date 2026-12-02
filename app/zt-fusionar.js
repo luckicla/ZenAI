@@ -212,7 +212,7 @@
   ZT.resultado('exportar-hf', (t, el) => { const r = t.resultado || {}; el.innerHTML = '<p class="ztnota">Subido a <span class="mono">' + esc(r.url || r.repo || '') + '</span>' + (r.privado ? ' (privado)' : '') + '.</p>'; });
 
   ZT.seccion({
-    id: 'fusionar', titulo: 'Fusionar y exportar', icono: 'merge', orden: 60,
+    id: 'fusionar', titulo: 'Exportar', icono: 'merge', orden: 60,
     async render(p) {
       p.innerHTML = ZT.cabecera('Fusionar y exportar', 'Junta varios modelos en uno, crea versiones más ligeras, convierte un LoRA en modelo y saca tus modelos de Ollama: a un .gguf o a Hugging Face.');
       let eq = null; try { eq = await ZT.equipo(); } catch {}

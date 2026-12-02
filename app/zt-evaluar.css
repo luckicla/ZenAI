@@ -21,3 +21,4 @@
 .zte-px{margin-bottom:14px}
 .zte-px>summary{padding:6px 4px;font-size:13px;font-weight:550;color:var(--mut);cursor:pointer}
 @media (max-width:760px){.zte-lado{grid-template-columns:1fr}}
+.ztb>.zte-ms{padding:12px 16px 14px;gap:8px}.zte-ms .row{display:flex;align-items:center;gap:10px}
