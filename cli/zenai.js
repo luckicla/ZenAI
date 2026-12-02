@@ -4027,6 +4027,7 @@ async function main() {
     case 'receta-crear': { let o; try { o = JSON.parse(resto[0] || '{}'); } catch (_) { throw new Error('receta-crear espera un JSON.'); } return out(JSON.stringify(recetaResumen(recetaGuardar(o)))); }
     case 'receta-lista': return out(JSON.stringify(Object.values(recetasTodas()).map(recetaResumen)));
     case 'receta-borrar': { const R = recetaDe(resto[0]); if (!R || R.ejemplo) throw new Error('No se puede borrar esa receta.'); if (!f.si) throw new Error('Añade --si para confirmar.'); fs.rmSync(path.join(CONFIG_DIR, 'recetas', R.nombre), { recursive: true, force: true }); return out('{"borrada":true}'); }
+    case 'afinar': return cmdAfinar(f);
     case 'medir-rechazos': return cmdMedirRechazos(cfg, resto, f);
     case 'trabajo': return trabajoCorrer(cfg, resto[0]);
     case 'trabajo-fondo': { let o; try { o = JSON.parse(resto[1] || '{}'); } catch (_) { throw new Error('trabajo-fondo <tipo> <json>: el JSON no es válido.'); } return out(JSON.stringify(trabajoLanzar(resto[0], o))); }
