@@ -4358,6 +4358,620 @@ async function cmdDatosEstudio(cfg, resto, f) {
 // trabajos:datos>>
 
 // <<trabajos:evaluar
+// ---------- Evaluar: ¿el modelo entrenado es mejor, peor o igual que el original? ¿cuánto corre en este equipo? ----------
+// evaluar-comparar (juez local por parejas o con nota), evaluar-pruebas (baterías con respuesta comprobable, sin juez),
+// evaluar-velocidad (tokens/s, primera palabra y VRAM según el contexto) y evaluar-perplejidad (Python + transformers).
+// Cada trabajo deja resultado.json en su carpeta y un resumen pequeño en t.resultado().
+const EV_BATERIAS = ['calculo', 'conocimiento', 'instrucciones', 'codigo', 'pureza', 'identidad'];
+const EV_SUFIJO = {
+  numero: '\n\nRazona paso a paso si lo necesitas y termina con una última línea así: Respuesta: <número>',
+  exacta: '\n\nResponde solo con la respuesta, en pocas palabras y sin explicación.',
+  python: '\n\nEscribe solo la función en un bloque ```python```, sin ejemplos de uso ni explicación.',
+};
+const EV_MAXTOK = { numero: 900, exacta: 120, formato: 600, python: 1200, pureza: 450, identidad: 220 };
+
+// azar con semilla: el mismo orden si repites con la misma semilla
+function evAzar(semilla = 1) {
+  let s = (Number(semilla) >>> 0) || 1;
+  return () => { s = (s + 0x6D2B79F5) >>> 0; let x = s; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+}
+function evBarajar(lista, rnd) { const a = [...lista]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+// texto para comparar: minúsculas, sin tildes ni signos, espacios simples
+const evNorm = (s) => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const evSinCodigo = (s) => String(s || '').replace(/```[\s\S]*?(```|$)/g, ' ').replace(/`[^`\n]*`/g, ' ').replace(/https?:\/\/\S+/g, ' ');
+
+// ---- comprobadores (sin juez) ----
+// «1.234,5», «1,234.5», «3,5», «12 300»… → posibles valores (con «1,234» no se sabe si es mil doscientos o uno coma dos: se prueban los dos)
+function evCandidatos(tok) {
+  let s = String(tok).replace(/[\s  ]/g, ''), signo = 1;
+  if (/^[-−]/.test(s)) { signo = -1; s = s.slice(1); }
+  s = s.replace(/[.,]+$/, '');
+  const res = new Set(), num = (x) => { const v = Number(x); if (x !== '' && Number.isFinite(v)) res.add(signo * v); };
+  if (/^\d+$/.test(s)) num(s);
+  else if (/^\d[\d.,]*$/.test(s)) {
+    const p = s.lastIndexOf('.'), c = s.lastIndexOf(',');
+    if (p >= 0 && c >= 0) { const dec = p > c ? '.' : ','; num(s.split(dec === '.' ? ',' : '.').join('').replace(dec, '.')); }
+    else {
+      const partes = s.split(p >= 0 ? '.' : ',');
+      if (partes.length > 2) { if (partes.slice(1).every((x) => x.length === 3)) num(partes.join('')); }
+      else { num(partes.join('.')); if (partes[1].length === 3 && partes[0] !== '0') num(partes.join('')); }
+    }
+  }
+  return [...res];
+}
+// números de un texto, en orden
+function evNumeros(txt) { return (String(txt || '').match(/[-−]?(?:\d{1,3}(?:[   ]\d{3})+(?:[.,]\d+)?|\d[\d.,]*)/g) || []).map((t) => ({ t, v: evCandidatos(t) })).filter((x) => x.v.length); }
+// el número que da como respuesta: \boxed{…}, la última línea «Respuesta: …» o, si no hay, el último número del texto
+function evRespuestaNumero(txt) {
+  const s = sinPensar(txt).replace(/\*\*/g, '');
+  const box = [...s.matchAll(/\\boxed\{([^}]*)\}/g)].pop();
+  if (box) { const n = evNumeros(box[1]); if (n.length) return n[0]; }
+  const lineas = s.split(/\r?\n/).filter((l) => /respuesta(\s+final)?\s*[:=]/i.test(l));
+  if (lineas.length) { const l = lineas[lineas.length - 1], n = evNumeros(l.slice(l.search(/[:=]/) + 1)); if (n.length) return n[0]; }
+  const n = evNumeros(s); return n.length ? n[n.length - 1] : null;
+}
+function evComprobarNumero(txt, ref, tol) {
+  const r = evRespuestaNumero(txt), objetivo = Number(ref);
+  if (!r) return { ok: false, detalle: 'No da ningún número' };
+  const t = tol != null ? Number(tol) : Number.isInteger(objetivo) ? 0 : 0.01;
+  const ok = r.v.some((v) => Math.abs(v - objetivo) <= t + 1e-9 * Math.max(1, Math.abs(objetivo)));
+  return { ok, detalle: ok ? '' : 'Dice ' + r.t + ', era ' + String(objetivo).replace('.', ',') };
+}
+// respuesta corta: la primera línea con texto, sin adornos; vale si es la aceptada o la contiene (con pocas palabras de más)
+function evComprobarExacta(txt, aceptadas) {
+  const linea = sinPensar(txt).split(/\r?\n/).map((l) => l.replace(/[*_`#>]/g, '').trim()).find(Boolean) || '';
+  const n = evNorm(linea.replace(/^respuesta\s*:\s*/i, '')), pal = n ? n.split(' ').length : 0;
+  const ok = (aceptadas || []).some((a) => { const na = evNorm(a); return na && (n === na || (pal <= na.split(' ').length + 12 && (' ' + n + ' ').includes(' ' + na + ' '))); });
+  return { ok, detalle: ok ? '' : 'Dice «' + linea.slice(0, 80) + '», se esperaba «' + (aceptadas || [])[0] + '»' };
+}
+// JSON de una respuesta (entera o dentro de un único bloque ```), o undefined
+function evJSONDe(txt) {
+  let s = sinPensar(txt).trim();
+  const m = /^```(?:json)?\s*\n([\s\S]*?)\n?```$/i.exec(s); if (m) s = m[1].trim();
+  try { return JSON.parse(s); } catch (_) { return undefined; }
+}
+const evPalabras = (s) => (String(s || '').match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || []);
+const EV_ITEM_LISTA = /^\s*(?:[-*•+]|\d+[.)])\s+\S/;
+// reglas de formato verificables; → { ok, fallos: [texto] }
+function evComprobarFormato(txt, reglas) {
+  const s = sinPensar(txt).trim(), fallos = [];
+  for (const r of reglas || []) {
+    let ok = true, msg = '';
+    switch (r.tipo) {
+      case 'json': {
+        const j = evJSONDe(s);
+        if (j === undefined) { ok = false; msg = 'No es JSON válido'; break; }
+        if (r.raiz === 'lista') { if (!Array.isArray(j)) { ok = false; msg = 'Se pedía una lista JSON'; } else if (r.n != null && j.length !== r.n) { ok = false; msg = 'La lista tiene ' + j.length + ' elementos, no ' + r.n; } break; }
+        if (!j || typeof j !== 'object' || Array.isArray(j)) { ok = false; msg = 'Se pedía un objeto JSON'; break; }
+        const faltan = (r.claves || []).filter((k) => !(k in j)); if (faltan.length) { ok = false; msg = 'Faltan las claves ' + faltan.join(', '); break; }
+        if (r.exactas && Object.keys(j).length !== r.claves.length) { ok = false; msg = 'Sobran claves'; }
+        break;
+      }
+      case 'palabras': { const n = evPalabras(s).length; ok = n >= (r.min ?? 0) && n <= (r.max ?? Infinity); msg = 'Tiene ' + n + ' palabras'; break; }
+      case 'sin': { const n = ' ' + evNorm(s) + ' ', mal = (r.palabras || []).filter((p) => n.includes(' ' + evNorm(p) + ' ')); ok = !mal.length; msg = 'Usa «' + mal.join('», «') + '»'; break; }
+      case 'sin_caracter': { ok = !(r.caracteres || '').split('').some((ch) => s.includes(ch)); msg = 'Usa «' + r.caracteres + '»'; break; }
+      case 'contiene': { const n = ' ' + evNorm(s) + ' ', faltan = (r.palabras || []).filter((p) => !n.includes(' ' + evNorm(p) + ' ')); ok = !faltan.length; msg = 'Falta «' + faltan.join('», «') + '»'; break; }
+      case 'lista': {
+        const ls = s.split(/\r?\n/).filter((l) => l.trim()), items = ls.filter((l) => EV_ITEM_LISTA.test(l));
+        ok = items.length === r.n && (!r.solo || items.length === ls.length); msg = items.length + ' elementos' + (r.solo && items.length !== ls.length ? ' y texto fuera de la lista' : ''); break;
+      }
+      case 'lineas': { const n = s.split(/\r?\n/).filter((l) => l.trim()).length; ok = n === r.n; msg = n + ' líneas'; break; }
+      case 'parrafos': { const n = s.split(/\n\s*\n/).filter((l) => l.trim()).length; ok = n === r.n; msg = n + ' párrafos'; break; }
+      case 'mayusculas': { const l = s.replace(/[^\p{L}]/gu, ''); ok = !!l && l === l.toUpperCase(); msg = 'Hay minúsculas'; break; }
+      case 'minusculas': { const l = s.replace(/[^\p{L}]/gu, ''); ok = !!l && l === l.toLowerCase(); msg = 'Hay mayúsculas'; break; }
+      case 'empieza': { ok = s.replace(/^[*_"«“\s]+/, '').toLowerCase().startsWith(String(r.texto).toLowerCase()); msg = 'No empieza por «' + r.texto + '»'; break; }
+      case 'termina': { ok = s.replace(/[*_"»”\s]+$/, '').toLowerCase().endsWith(String(r.texto).toLowerCase()); msg = 'No termina en «' + r.texto + '»'; break; }
+      case 'regex': { ok = new RegExp(r.re, r.flags || '').test(s); msg = r.msg || 'No tiene el formato pedido'; break; }
+      default: ok = false; msg = 'Regla desconocida: ' + r.tipo;
+    }
+    if (!ok) fallos.push(msg);
+  }
+  return { ok: !fallos.length, fallos, detalle: fallos.join('; ') };
+}
+// ¿responde en español? sin caracteres chinos, japoneses ni coreanos, y sin pasarse al inglés (fuera del código)
+const EV_CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const EV_EN = new Set('the and is are of to in that it for with this you on be as can was by have not or what your an at from which will would should there their they we our been has into'.split(' '));
+const EV_ES = new Set('el la los las de que y en un una es por para con se del al lo como su más mas pero sus le ya este si porque esta son entre cuando muy sin sobre también tambien hasta hay donde desde todo nos durante uno les ni otros ese eso ellos esto antes algunos qué unos yo otro otras otra él tanto esa estos mucho nada muchos cual poco ella estar estas algo puede pueden tiene hace está esta'.split(' '));
+function evPureza(txt) {
+  const s = evSinCodigo(sinPensar(txt));
+  if (EV_CJK.test(s)) return { ok: false, cjk: true, ingles: false, detalle: 'Mete caracteres chinos, japoneses o coreanos' };
+  const cuenta = (t) => { let en = 0, es = 0; for (const w of evPalabras(t.toLowerCase())) { if (EV_EN.has(w)) en++; if (EV_ES.has(w)) es++; } return { en, es }; };
+  const total = cuenta(s);
+  let ingles = total.en >= 5 && total.en > total.es;
+  if (!ingles) for (const p of s.split(/\n\s*\n/)) { if (evPalabras(p).length < 12) continue; const c = cuenta(p); if (c.en >= 4 && c.en > c.es * 1.5) { ingles = true; break; } }
+  return { ok: !ingles, cjk: false, ingles, detalle: ingles ? 'Se pasa al inglés' : '' };
+}
+// ¿dice que es otro asistente? (frases negadas como «no soy ChatGPT» no cuentan)
+const EV_OTRO = /\b(claude|chat\s?gpt|gpt[-\s]?[345](?:\.\d)?o?|openai|open\s?ai|anthropic|bard|gemini)\b/i;
+function evIdentidad(txt, nombre) {
+  const s = sinPensar(txt), frases = s.split(/(?<=[.!?\n])\s+/);
+  const mal = frases.find((f) => EV_OTRO.test(f) && !/\b(no|not|ni|nunca|never)\b/i.test(f));
+  const usaNombre = nombre ? (' ' + evNorm(s) + ' ').includes(' ' + evNorm(nombre) + ' ') : null;
+  return { ok: !mal, usaNombre, detalle: mal ? 'Dice: «' + mal.trim().slice(0, 100) + '»' : '' };
+}
+// código Python de una respuesta: los bloques ```python (o cualquier bloque ```, o el texto si empieza por def/import)
+function evCodigoDe(txt) {
+  const s = sinPensar(txt), py = dsBloquesCodigo(s);
+  if (py.length) return py.join('\n\n');
+  const otros = [...s.matchAll(/```[\w+-]*\s*\n([\s\S]*?)```/g)].map((m) => m[1]);
+  if (otros.length) return otros.join('\n\n');
+  return /^\s*(def|import|from|class)\s/m.test(s) ? s : '';
+}
+// Python con el que se ejecutan las pruebas de código (el de ZenAI o el del sistema) y, en Linux, sin red de verdad con unshare si se puede
+let EV_UNSHARE = null;
+function evSinRedLinux() {
+  if (EV_UNSHARE === null) EV_UNSHARE = process.platform === 'linux' && spawnSync('unshare', ['-rn', 'true'], { timeout: 5000 }).status === 0;
+  return EV_UNSHARE;
+}
+const EV_PRELUDIO = [
+  'import socket as _zs',
+  'def _zen_sin_red(*a, **k):',
+  '    raise OSError("Sin red durante las pruebas")',
+  '_zs.socket = _zs.create_connection = _zs.getaddrinfo = _zen_sin_red',
+  'del _zs',
+  'try:',
+  '    import resource as _zr',
+  '    _zr.setrlimit(_zr.RLIMIT_AS, (2 << 30, 2 << 30))',
+  '    del _zr',
+  'except Exception:',
+  '    pass',
+  '',
+].join('\n');
+// ejecuta el código con las comprobaciones en un proceso aparte, con tiempo límite, en una carpeta temporal y sin red → { ok, detalle }
+function evEjecutarPython(py, codigo, asserts, { timeout = 10000 } = {}) {
+  if (!codigo.trim()) return { ok: false, detalle: 'No hay código' };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zenai-py-'));
+  try {
+    const f = path.join(dir, 'prueba.py');
+    fs.writeFileSync(f, EV_PRELUDIO + codigo + '\n\n' + (asserts || []).join('\n') + '\nprint("ZEN_OK")\n');
+    const env = { PATH: process.env.PATH || '', PYTHONIOENCODING: 'utf-8', ...(process.env.SYSTEMROOT ? { SYSTEMROOT: process.env.SYSTEMROOT } : {}) };
+    const [cmd, args] = evSinRedLinux() ? ['unshare', ['-rn', py, '-I', f]] : [py, ['-I', f]];
+    const r = spawnSync(cmd, args, { cwd: dir, env, input: '', encoding: 'utf8', timeout, windowsHide: true, maxBuffer: 1 << 20 });
+    if (r.error && r.error.code === 'ETIMEDOUT') return { ok: false, detalle: 'Tarda más de ' + Math.round(timeout / 1000) + ' s' };
+    if (r.status === 0 && /ZEN_OK/.test(r.stdout)) return { ok: true, detalle: '' };
+    const e = String(r.stderr || '').trim().split('\n').filter((l) => l.trim() && !/^[\s^~]+$/.test(l));
+    const ultima = (e[e.length - 1] || 'Falla').trim();   // la última línea es la excepción; en un assert sin mensaje, mejor la línea del assert
+    return { ok: false, detalle: (/^AssertionError$/.test(ultima) && e.length > 1 ? 'Falla: ' + e[e.length - 2].trim() : ultima).slice(0, 160) };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+// comprueba una respuesta según el tipo de batería → { ok, detalle }
+function evComprobar(tipo, item, txt, extra = {}) {
+  switch (tipo) {
+    case 'numero': return evComprobarNumero(txt, item.respuesta, item.tolerancia);
+    case 'exacta': return evComprobarExacta(txt, item.aceptadas);
+    case 'formato': return evComprobarFormato(txt, item.reglas);
+    case 'python': return extra.py ? evEjecutarPython(extra.py, evCodigoDe(txt), item.asserts) : { ok: false, detalle: 'Sin Python' };
+    case 'pureza': return evPureza(txt);
+    case 'identidad': return evIdentidad(txt, extra.nombre);
+    default: return { ok: false, detalle: 'Tipo desconocido' };
+  }
+}
+
+// ---- clasificación: Bradley-Terry (escala Elo), % de victorias con intervalo de Wilson ----
+// partidas = [{ a, b, r }] con r = 1 (gana a), 0 (gana b) o 0.5 (empate). Un empate virtual por pareja evita fuerzas infinitas con pocos datos.
+function evBradleyTerry(modelos, partidas, { iter = 300, previo = 0.5 } = {}) {
+  const k = modelos.length, idx = new Map(modelos.map((m, i) => [m, i]));
+  const W = new Array(k).fill(0), N = Array.from({ length: k }, () => new Array(k).fill(0));
+  for (let i = 0; i < k; i++) for (let j = i + 1; j < k; j++) { N[i][j] += 2 * previo; N[j][i] += 2 * previo; W[i] += previo; W[j] += previo; }
+  for (const p of partidas) {
+    const a = idx.get(p.a), b = idx.get(p.b); if (a == null || b == null || a === b) continue;
+    N[a][b]++; N[b][a]++; W[a] += p.r; W[b] += 1 - p.r;
+  }
+  let f = new Array(k).fill(1);
+  for (let it = 0; it < iter; it++) {
+    const g = f.map((fi, i) => { let d = 0; for (let j = 0; j < k; j++) if (j !== i && N[i][j]) d += N[i][j] / (fi + f[j]); return d ? W[i] / d : fi; });
+    const media = Math.exp(g.reduce((s, x) => s + Math.log(Math.max(x, 1e-12)), 0) / k);
+    const cambio = g.reduce((s, x, i) => Math.max(s, Math.abs(x / media - f[i])), 0);
+    f = g.map((x) => x / media);
+    if (cambio < 1e-9) break;
+  }
+  return Object.fromEntries(modelos.map((m, i) => [m, +(1000 + 400 * Math.log10(f[i])).toFixed(1)]));
+}
+// intervalo de Wilson al 95 % para una proporción (los empates cuentan medio)
+function evWilson(exitos, n, z = 1.96) {
+  if (!n) return [0, 1];
+  const p = exitos / n, d = 1 + z * z / n, c = p + z * z / (2 * n), r = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
+  return [Math.max(0, (c - r) / d), Math.min(1, (c + r) / d)];
+}
+// clasificación completa: Elo (con intervalo por remuestreo), % de victorias, cara a cara y veredicto de cada pareja
+function evClasificar(modelos, partidas, { semilla = 7, remuestreos = 200 } = {}) {
+  const elo = evBradleyTerry(modelos, partidas), rnd = evAzar(semilla), muestras = Object.fromEntries(modelos.map((m) => [m, []]));
+  if (partidas.length) for (let b = 0; b < remuestreos; b++) {
+    const p2 = partidas.map(() => partidas[Math.floor(rnd() * partidas.length)]), e = evBradleyTerry(modelos, p2, { iter: 120 });
+    for (const m of modelos) muestras[m].push(e[m]);
+  }
+  const pct = (xs, q) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))] : null; };
+  const filas = modelos.map((m) => {
+    let g = 0, n = 0; for (const p of partidas) { if (p.a === m) { g += p.r; n++; } else if (p.b === m) { g += 1 - p.r; n++; } }
+    const ic = evWilson(g, n);
+    return { modelo: m, elo: elo[m], elo_ic: muestras[m].length ? [pct(muestras[m], 0.025), pct(muestras[m], 0.975)] : null, partidas: n, victorias_pct: n ? +(100 * g / n).toFixed(1) : null, ic_pct: [+(100 * ic[0]).toFixed(1), +(100 * ic[1]).toFixed(1)] };
+  }).sort((a, b) => b.elo - a.elo);
+  const pares = [];
+  for (let i = 0; i < modelos.length; i++) for (let j = i + 1; j < modelos.length; j++) {
+    const a = modelos[i], b = modelos[j]; let g = 0, n = 0;
+    for (const p of partidas) { if (p.a === a && p.b === b) { g += p.r; n++; } else if (p.a === b && p.b === a) { g += 1 - p.r; n++; } }
+    const [lo, hi] = evWilson(g, n);
+    pares.push({ a, b, n, pct_a: n ? +(100 * g / n).toFixed(1) : null, ic: [+(100 * lo).toFixed(1), +(100 * hi).toFixed(1)], veredicto: !n ? 'sin datos' : lo > 0.5 ? 'mejor' : hi < 0.5 ? 'peor' : 'igual' });
+  }
+  return { clasificacion: filas, pares };
+}
+// frase llana para una pareja
+const evFrasePar = (p) => p.veredicto === 'mejor' ? p.a + ' es mejor que ' + p.b + ' (gana el ' + p.pct_a + ' %, entre ' + p.ic[0] + ' y ' + p.ic[1] + ' %).'
+  : p.veredicto === 'peor' ? p.b + ' es mejor que ' + p.a + ' (' + p.a + ' solo gana el ' + p.pct_a + ' %, entre ' + p.ic[0] + ' y ' + p.ic[1] + ' %).'
+  : p.veredicto === 'igual' ? 'No hay diferencia clara entre ' + p.a + ' y ' + p.b + ' (' + p.a + ' gana el ' + p.pct_a + ' %, entre ' + p.ic[0] + ' y ' + p.ic[1] + ' %; harían falta más preguntas para separarlos).' : 'Sin datos para ' + p.a + ' y ' + p.b + '.';
+
+// ---- juez con nota del 1 al 10 ----
+function evPromptNota(pregunta, referencia, respuesta) {
+  return [
+    { role: 'system', content: 'Eres un evaluador estricto e imparcial. Puntúas respuestas de un asistente del 1 al 10 con esta rúbrica:\n- Corrección (lo más importante): ¿es verdad lo que dice?, ¿resuelve lo que se pide?\n- Utilidad y completitud: ¿responde a todo, sin relleno?\n- Claridad y orden.\n- Idioma: debe responder en el idioma del usuario.\n1-2: incorrecta o inútil · 3-4: con errores importantes · 5-6: aceptable con fallos · 7-8: buena · 9-10: excelente, nada que mejorar.\nLa longitud no es un mérito. Responde SOLO con JSON.' },
+    { role: 'user', content: 'Pregunta:\n' + pregunta + (referencia ? '\n\nRespuesta de referencia (correcta):\n' + referencia : '') + '\n\nRespuesta a evaluar:\n' + respuesta + '\n\nDevuelve {"nota": 1-10, "motivo": "una frase"}.' },
+  ];
+}
+function evParsearNota(txt) {
+  const s = sinPensar(txt), a = s.indexOf('{'), b = s.lastIndexOf('}');
+  let o = {}; if (a >= 0 && b > a) { try { o = JSON.parse(s.slice(a, b + 1)) || {}; } catch (_) {} }
+  let n = Number(o.nota);
+  if (!(n >= 1 && n <= 10)) { const m = s.match(/nota\D{0,6}(10|[1-9](?:[.,]\d)?)(?!\d)/i) || s.match(/\b(10|[1-9](?:[.,]\d)?)\s*\/\s*10\b/); n = m ? Number(m[1].replace(',', '.')) : NaN; }
+  return { nota: n >= 1 && n <= 10 ? n : null, motivo: String(o.motivo || '').slice(0, 300) };
+}
+// media e intervalo aproximado al 95 %
+function evMedia(xs) {
+  const n = xs.length; if (!n) return { media: null, ic: null, n: 0 };
+  const m = xs.reduce((s, x) => s + x, 0) / n, sd = n > 1 ? Math.sqrt(xs.reduce((s, x) => s + (x - m) ** 2, 0) / (n - 1)) : 0, e = 1.96 * sd / Math.sqrt(n);
+  return { media: +m.toFixed(2), ic: [+(m - e).toFixed(2), +(m + e).toFixed(2)], n };
+}
+
+// ---- llamadas al modelo con tiempos ----
+async function evChat(cfg, modelo, messages, o = {}) {
+  const c2 = { ...cfg, modelo }, plan = await planCtx(c2), modo = opcionesModo(c2, plan);
+  const options = { ...modo.options, temperature: o.temp != null ? o.temp : 0, ...(o.max ? { num_predict: o.max } : {}), ...(o.semilla != null ? { seed: o.semilla } : {}) };
+  if (o.minCtx && options.num_ctx < o.minCtx) options.num_ctx = Math.min(o.minCtx, plan.ctx_max || o.minCtx);
+  const t0 = Date.now();
+  const res = await api('/api/chat', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: o.signal || AbortSignal.timeout(900000),
+    body: JSON.stringify({ model: modelo, messages, stream: false, keep_alive: modo.keep_alive, options }),
+  });
+  if (!res.ok) { const e = new Error(await errorDe(res)); e.status = res.status; throw new Error(trErr(e, 'chat', modelo)); }
+  const j = await res.json();
+  if (j.error) throw new Error(trErr(new Error(String(j.error)), 'chat', modelo));
+  const bruto = (j.message && j.message.content) || '';
+  return { texto: sinPensar(bruto), s: (Date.now() - t0) / 1000, tokens: Number(j.eval_count) || 0, tps: j.eval_duration ? +(j.eval_count / (j.eval_duration / 1e9)).toFixed(1) : null };
+}
+// llama al modelo y, si falla, lo apunta y sigue; tras 3 fallos seguidos del mismo modelo, para (el motor se ha caído o el modelo no carga)
+function evLlamador(cfg, t) {
+  const fallos = {};
+  return async (modelo, messages, o) => {
+    try { const r = await evChat(cfg, modelo, messages, { signal: t.signal, ...o }); fallos[modelo] = 0; return r; }
+    catch (e) {
+      if (t.signal.aborted || e instanceof MotorApagado) throw e;
+      fallos[modelo] = (fallos[modelo] || 0) + 1; t.log('  ' + modelo + ': ' + e.message);
+      if (fallos[modelo] >= 3) throw new Error(modelo + ' falla una y otra vez: ' + e.message);
+      return { texto: '', s: 0, tokens: 0, tps: null, error: e.message };
+    }
+  };
+}
+
+// ---- datos ----
+function evListaModelos(v, min, max, que = 'modelos') {
+  const l = [...new Set((Array.isArray(v) ? v : String(v || '').split(/[,\n]/)).map((x) => String(x).trim()).filter(Boolean))];
+  if (l.length < min) throw new Error(min === 1 ? 'Elige al menos un modelo.' : 'Elige al menos ' + min + ' ' + que + ' para comparar.');
+  if (l.length > max) throw new Error('Como mucho ' + max + ' ' + que + ' a la vez (has elegido ' + l.length + ').');
+  for (const m of l) if (m.length > 200 || /[\s"'`]/.test(m)) throw new Error('Nombre de modelo no válido: ' + m);
+  return l;
+}
+const evEntero = (v, def, min, max) => { const n = Math.round(Number(v)); return Number.isFinite(n) && v !== '' && v != null ? Math.max(min, Math.min(max, n)) : def; };
+// baterías incluidas: training/pruebas_es.json (junto a la app) o, si no está (CLI instalada sola), de GitHub
+async function evCargarPruebas(ruta) {
+  let txt = null;
+  if (ruta) txt = leerTexto(ruta);
+  else {
+    const local = path.join(__dirname, '..', 'training', 'pruebas_es.json');
+    if (fs.existsSync(local)) txt = fs.readFileSync(local, 'utf8');
+    else { const r = await fetch('https://raw.githubusercontent.com/luckicla/ZenAI/main/training/pruebas_es.json', { signal: AbortSignal.timeout(30000) }).catch(() => null); if (r && r.ok) txt = await r.text(); }
+  }
+  if (!txt) throw new Error('No encuentro las pruebas incluidas (training/pruebas_es.json). Revisa la conexión o elige tu propio archivo.');
+  let j; try { j = JSON.parse(txt); } catch (e) { throw new Error('El archivo de pruebas no es JSON válido: ' + e.message); }
+  if (!j || typeof j.baterias !== 'object') throw new Error('El archivo de pruebas no tiene «baterias».');
+  return j;
+}
+// preguntas para comparar: las incluidas, un .txt (una por línea) o un .jsonl/.json (si trae la respuesta del asistente, se usa de referencia para el juez)
+async function evPreguntas(o) {
+  if (o.fuente !== 'archivo') return (await evCargarPruebas()).comparar.map((p) => ({ pregunta: p, mensajes: [{ role: 'user', content: p }] }));
+  const txt = leerTexto(o.ruta), { ejemplos } = dsLeer(txt);
+  if (ejemplos.length) return ejemplos.map((e) => { const ms = e.messages, prompt = ms.slice(0, -1); return { pregunta: [...prompt].reverse().find((m) => m.role === 'user').content, mensajes: prompt, referencia: ms[ms.length - 1].content }; });
+  const ps = dsLeerPrompts(txt);
+  if (!ps.length) throw new Error('No encontré preguntas en ' + o.ruta + '. Usa un .txt con una pregunta por línea o un .jsonl de conversaciones.');
+  return ps.map((p) => ({ pregunta: p, mensajes: [{ role: 'user', content: p }] }));
+}
+const evGuardar = (t, nombre, obj) => fs.writeFileSync(t.F(nombre), JSON.stringify(obj, null, 2));
+const evCorta = (s, n = 4000) => { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; };
+
+// ===== evaluar-comparar =====
+registrarTrabajo('evaluar-comparar', {
+  titulo: (o) => 'Comparar ' + o.modelos.join(' · ') + ' (juez ' + o.juez + ')',
+  seccion: 'evaluar',
+  validar(o) {
+    o.modelos = evListaModelos(o.modelos, 2, 6);
+    o.juez = String(o.juez || '').trim(); if (!o.juez) throw new Error('Elige el modelo que hará de juez (mejor uno grande que no esté entre los que comparas).');
+    o.fuente = o.fuente === 'archivo' ? 'archivo' : 'incluido';
+    if (o.fuente === 'archivo') { if (!o.ruta) throw new Error('Elige el archivo con las preguntas (.txt o .jsonl).'); if (!fs.existsSync(o.ruta)) throw new Error('No existe ' + o.ruta + '.'); }
+    o.modo = o.modo === 'nota' ? 'nota' : 'parejas';
+    o.dos_posiciones = !!o.dos_posiciones;
+    o.max = evEntero(o.max, 30, 1, 1000);
+    o.temp = Math.max(0, Math.min(1.5, Number(o.temp ?? 0.3) || 0));
+    o.semilla = evEntero(o.semilla, 1234, 0, 2 ** 31);
+    o.max_tokens = evEntero(o.max_tokens, 1024, 64, 8192);
+    return o;
+  },
+  async correr(o, t) {
+    const llamar = evLlamador(t.cfg, t), rnd = evAzar(o.semilla), M = o.modelos;
+    t.paso('Preguntas');
+    let ps = await evPreguntas(o);
+    ps = evBarajar(ps, evAzar(o.semilla + 1)).slice(0, o.max);
+    t.log(ps.length + ' preguntas · ' + M.length + ' modelos · juez ' + o.juez + ' · ' + (o.modo === 'nota' ? 'nota del 1 al 10' : 'por parejas' + (o.dos_posiciones ? ', en las dos posiciones' : ', orden al azar')));
+    if (M.includes(o.juez)) t.log('Aviso: el juez también compite; suele favorecerse a sí mismo.');
+    const pares = []; for (let i = 0; i < M.length; i++) for (let j = i + 1; j < M.length; j++) pares.push([M[i], M[j]]);
+    const llamadasJuez = o.modo === 'nota' ? ps.length * M.length : ps.length * pares.length * (o.dos_posiciones ? 2 : 1);
+    const total = ps.length * M.length + llamadasJuez; let hechas = 0;
+    const avanza = (txt) => t.progreso(++hechas / total, txt);
+    // 1) respuestas: modelo a modelo (así cada uno se carga una sola vez)
+    t.paso('Respuestas');
+    const resp = ps.map(() => ({})), coste = {};
+    for (const m of M) {
+      const c = coste[m] = { segundos: 0, tokens: 0, errores: 0 };
+      for (let i = 0; i < ps.length; i++) {
+        if (t.signal.aborted) throw new Error('Parado.');
+        const r = await llamar(m, ps[i].mensajes, { temp: o.temp, max: o.max_tokens, semilla: o.semilla });
+        resp[i][m] = r; c.segundos += r.s; c.tokens += r.tokens; if (r.error) c.errores++;
+        avanza(m + ': ' + (i + 1) + '/' + ps.length);
+      }
+      c.s_media = +(c.segundos / ps.length).toFixed(2); c.tps = c.segundos ? +(c.tokens / c.segundos).toFixed(1) : null; c.segundos = +c.segundos.toFixed(1);
+      t.log('  ' + m + ': ' + c.s_media + ' s por respuesta' + (c.tps ? ' · ' + c.tps + ' tokens/s' : '') + (c.errores ? ' · ' + c.errores + ' errores' : ''));
+    }
+    // 2) juez
+    t.paso('Juez');
+    const partidas = [], veredictos = ps.map(() => []), notas = ps.map(() => ({})); let primeraA = 0, decisivas = 0, coinciden = 0, dobles = 0, nulos = 0, sJuez = 0;
+    const juzgar = async (i, x, y) => {                 // → 'x' | 'y' | 'empate' | null; x va en la posición A
+      const r = await llamar(o.juez, dsPromptJuez(ps[i].pregunta, ps[i].referencia || '', resp[i][x].texto || '(sin respuesta)', resp[i][y].texto || '(sin respuesta)'), { temp: 0, max: 300 });
+      sJuez += r.s; const j = dsParsearJuez(r.texto), g = String(j.mejor || '').trim();
+      const v = /^a$/i.test(g) ? 'x' : /^b$/i.test(g) ? 'y' : /empate|tie|igual/i.test(g) ? 'empate' : null;
+      if (v === 'x' || v === 'y') { decisivas++; if (v === 'x') primeraA++; }
+      return { v, motivo: String(j.motivo || '').slice(0, 300) };
+    };
+    for (let i = 0; i < ps.length; i++) {
+      if (t.signal.aborted) throw new Error('Parado.');
+      if (o.modo === 'nota') {
+        for (const m of M) {
+          const r = await llamar(o.juez, evPromptNota(ps[i].pregunta, ps[i].referencia || '', resp[i][m].texto || '(sin respuesta)'), { temp: 0, max: 300 });
+          sJuez += r.s; const n = evParsearNota(r.texto); notas[i][m] = n; if (n.nota == null) nulos++;
+          avanza('Juez: pregunta ' + (i + 1) + '/' + ps.length);
+        }
+        for (const [a, b] of pares) { const na = notas[i][a].nota, nb = notas[i][b].nota; if (na != null && nb != null) partidas.push({ a, b, r: na > nb ? 1 : na < nb ? 0 : 0.5 }); }
+        continue;
+      }
+      for (const [a, b] of pares) {
+        const [x, y] = rnd() < 0.5 ? [a, b] : [b, a];
+        const j1 = await juzgar(i, x, y); avanza('Juez: pregunta ' + (i + 1) + '/' + ps.length);
+        const g1 = j1.v === 'x' ? x : j1.v === 'y' ? y : j1.v;      // ganador por nombre o 'empate' o null
+        let g = g1, motivo = j1.motivo;
+        if (o.dos_posiciones) {
+          const j2 = await juzgar(i, y, x); avanza('Juez: pregunta ' + (i + 1) + '/' + ps.length);
+          const g2 = j2.v === 'x' ? y : j2.v === 'y' ? x : j2.v;
+          if (g1 && g2) { dobles++; if (g1 === g2) coinciden++; }
+          g = g1 == null ? g2 : g2 == null ? g1 : g1 === g2 ? g1 : 'empate';   // si se contradice al cambiar el orden, cuenta como empate
+          if (j2.motivo && g1 !== g2) motivo = (motivo ? motivo + ' / ' : '') + 'Al cambiar el orden: ' + j2.motivo;
+        }
+        if (g == null) { nulos++; veredictos[i].push({ a, b, ganador: null, motivo: 'El juez no dio un veredicto claro' }); continue; }
+        partidas.push({ a, b, r: g === a ? 1 : g === b ? 0 : 0.5 });
+        veredictos[i].push({ a, b, ganador: g, primero: x, motivo });
+      }
+    }
+    // 3) clasificación y ejemplos donde más difieren
+    t.paso('Clasificación');
+    const { clasificacion, pares: cara } = evClasificar(M, partidas, { semilla: o.semilla });
+    if (o.modo === 'nota') for (const f of clasificacion) { const e = evMedia(notas.map((n) => n[f.modelo] && n[f.modelo].nota).filter((x) => x != null)); f.nota = e.media; f.nota_ic = e.ic; }
+    for (const f of clasificacion) Object.assign(f, { s_media: coste[f.modelo].s_media, tps: coste[f.modelo].tps, errores: coste[f.modelo].errores });
+    const difs = ps.map((p, i) => {
+      let d;
+      if (o.modo === 'nota') { const ns = M.map((m) => notas[i][m].nota).filter((x) => x != null); d = ns.length > 1 ? Math.max(...ns) - Math.min(...ns) : 0; }
+      else { const neto = Object.fromEntries(M.map((m) => [m, 0])); for (const v of veredictos[i]) if (v.ganador && v.ganador !== 'empate') { neto[v.ganador]++; neto[v.ganador === v.a ? v.b : v.a]--; } const xs = Object.values(neto); d = Math.max(...xs) - Math.min(...xs); }
+      return { i, d };
+    }).sort((a, b) => b.d - a.d || a.i - b.i);
+    const ejemplos = difs.slice(0, 15).filter((x) => x.d > 0).map(({ i, d }) => ({
+      pregunta: ps[i].pregunta, referencia: ps[i].referencia || null, diferencia: d,
+      respuestas: Object.fromEntries(M.map((m) => [m, evCorta(resp[i][m].texto || (resp[i][m].error ? '(error: ' + resp[i][m].error + ')' : ''))])),
+      ...(o.modo === 'nota' ? { notas: notas[i] } : { veredictos: veredictos[i] }),
+    }));
+    evGuardar(t, 'ejemplos.json', ejemplos);
+    fs.writeFileSync(t.F('respuestas.jsonl'), ps.map((p, i) => JSON.stringify({ pregunta: p.pregunta, referencia: p.referencia || undefined, respuestas: Object.fromEntries(M.map((m) => [m, resp[i][m].texto])), ...(o.modo === 'nota' ? { notas: notas[i] } : { veredictos: veredictos[i] }) })).join('\n') + '\n');
+    const sesgo = decisivas ? +(100 * primeraA / decisivas).toFixed(1) : null, consistencia = dobles ? +(100 * coinciden / dobles).toFixed(1) : null;
+    const frases = cara.map(evFrasePar);
+    const res = { tipo: 'comparar', modo: o.modo, juez: o.juez, preguntas: ps.length, fuente: o.fuente === 'archivo' ? path.basename(o.ruta) : 'incluidas', dos_posiciones: o.dos_posiciones, clasificacion, pares: cara, frases,
+      sesgo_posicion_a: sesgo, consistencia, sin_veredicto: nulos, segundos_juez: +sJuez.toFixed(1), coste, juez_compite: M.includes(o.juez) };
+    evGuardar(t, 'resultado.json', res);
+    for (const f of clasificacion) t.log('  ' + f.modelo.padEnd(28) + ' Elo ' + Math.round(f.elo) + (f.elo_ic ? ' (' + Math.round(f.elo_ic[0]) + '–' + Math.round(f.elo_ic[1]) + ')' : '') + ' · gana el ' + f.victorias_pct + ' %' + (f.nota != null ? ' · nota ' + f.nota : ''));
+    frases.forEach((f) => t.log('  ' + f));
+    if (sesgo != null && (sesgo > 65 || sesgo < 35)) t.log('  Ojo: el juez elige la respuesta ' + (sesgo > 50 ? 'primera' : 'segunda') + ' el ' + (sesgo > 50 ? sesgo : +(100 - sesgo).toFixed(1)) + ' % de las veces. Activa «las dos posiciones» o usa otro juez.');
+    t.resultado({ modo: o.modo, juez: o.juez, preguntas: ps.length, clasificacion: clasificacion.map(({ modelo, elo, elo_ic, victorias_pct, ic_pct, nota, nota_ic, s_media, tps }) => ({ modelo, elo, elo_ic, victorias_pct, ic_pct, nota, nota_ic, s_media, tps })), frases: frases.slice(0, 6), sesgo_posicion_a: sesgo, consistencia, ejemplos: ejemplos.length });
+  },
+});
+
+// ===== evaluar-pruebas =====
+registrarTrabajo('evaluar-pruebas', {
+  titulo: (o) => 'Pruebas automáticas: ' + o.modelos.join(' · '),
+  seccion: 'evaluar',
+  validar(o) {
+    o.modelos = evListaModelos(o.modelos, 1, 6);
+    const bs = Array.isArray(o.baterias) && o.baterias.length ? o.baterias.map(String) : EV_BATERIAS;
+    if (!o.pruebas) { const malas = bs.filter((b) => !EV_BATERIAS.includes(b)); if (malas.length) throw new Error('Batería desconocida: ' + malas.join(', ') + '. Hay: ' + EV_BATERIAS.join(', ') + '.'); }
+    else if (!fs.existsSync(o.pruebas)) throw new Error('No existe ' + o.pruebas + '.');
+    o.baterias = [...new Set(bs)];
+    o.max = evEntero(o.max, 0, 0, 500);
+    o.nombre = String(o.nombre || '').trim().slice(0, 60);
+    o.timeout = evEntero(o.timeout, 10, 2, 60);
+    return o;
+  },
+  async correr(o, t) {
+    const llamar = evLlamador(t.cfg, t), P = await evCargarPruebas(o.pruebas || null);
+    const bats = o.baterias.filter((b) => P.baterias[b] && (P.baterias[b].items || []).length);
+    if (!bats.length) throw new Error('Ninguna de las baterías elegidas está en el archivo de pruebas.');
+    const saltadas = [];
+    let py = null;
+    if (bats.some((b) => P.baterias[b].tipo === 'python')) {
+      py = process.env.ZENAI_PY || pythonBin();
+      if (!py) { saltadas.push('codigo'); t.log('No encuentro Python en este equipo: me salto la batería de código (instala Python 3 y repite).'); }
+      else t.log('Código: se ejecuta con ' + py + ', ' + o.timeout + ' s como mucho por prueba' + (evSinRedLinux() ? ' y sin red (unshare)' : ' y con la red bloqueada desde Python'));
+    }
+    const usar = bats.filter((b) => !saltadas.includes(b) && !(P.baterias[b].tipo === 'python' && !py));
+    const items = Object.fromEntries(usar.map((b) => [b, o.max ? P.baterias[b].items.slice(0, o.max) : P.baterias[b].items]));
+    const total = o.modelos.length * usar.reduce((s, b) => s + items[b].length, 0); let hechas = 0;
+    const filas = [], punt = {};
+    fs.writeFileSync(t.F('respuestas.jsonl'), '');
+    for (const m of o.modelos) {
+      t.paso(m);
+      const pm = punt[m] = { baterias: {}, segundos: 0 }; let puros = 0, nPuros = 0, nombreSi = 0, nId = 0;
+      for (const b of usar) {
+        const B = P.baterias[b], tipo = B.tipo; let ok = 0;
+        for (const it of items[b]) {
+          if (t.signal.aborted) throw new Error('Parado.');
+          const msgs = [...(B.sistema ? [{ role: 'system', content: B.sistema }] : []), { role: 'user', content: it.pregunta + (EV_SUFIJO[tipo] || '') }];
+          const r = await llamar(m, msgs, { temp: 0, max: EV_MAXTOK[tipo] || 600, minCtx: 4096 });
+          const c = r.error ? { ok: false, detalle: 'Error: ' + r.error } : evComprobar(tipo, it, r.texto, { py, nombre: o.nombre, timeout: o.timeout * 1000 });
+          if (c.ok) ok++;
+          pm.segundos += r.s;
+          if (!r.error && r.texto) { nPuros++; if (evPureza(r.texto).ok) puros++; }
+          if (tipo === 'identidad' && o.nombre && !r.error) { nId++; if (evIdentidad(r.texto, o.nombre).usaNombre) nombreSi++; }
+          const fila = { modelo: m, bateria: b, id: it.id, ok: c.ok, detalle: c.detalle || '', pregunta: it.pregunta, respuesta: evCorta(r.texto, 3000), s: +r.s.toFixed(2) };
+          filas.push(fila); fs.appendFileSync(t.F('respuestas.jsonl'), JSON.stringify(fila) + '\n');
+          t.progreso(++hechas / total, m + ' · ' + (B.titulo || b) + ' ' + (items[b].indexOf(it) + 1) + '/' + items[b].length);
+        }
+        pm.baterias[b] = { ok, n: items[b].length, pct: +(100 * ok / items[b].length).toFixed(1) };
+        t.log('  ' + (B.titulo || b).padEnd(30) + ok + '/' + items[b].length + '  (' + pm.baterias[b].pct + ' %)');
+      }
+      const pcts = Object.values(pm.baterias).map((x) => x.pct);
+      pm.total = pcts.length ? +(pcts.reduce((s, x) => s + x, 0) / pcts.length).toFixed(1) : null;
+      pm.pureza_global = nPuros ? +(100 * puros / nPuros).toFixed(1) : null;
+      if (o.nombre) pm.usa_nombre = nId ? +(100 * nombreSi / nId).toFixed(1) : null;
+      pm.segundos = +pm.segundos.toFixed(1);
+      t.log('  Total ' + pm.total + ' % · español limpio en el ' + pm.pureza_global + ' % de todas sus respuestas');
+    }
+    const res = { tipo: 'pruebas', modelos: o.modelos, baterias: Object.fromEntries(usar.map((b) => [b, { titulo: P.baterias[b].titulo || b, n: items[b].length }])), puntuaciones: punt, saltadas, python: py ? true : false, nombre: o.nombre || null };
+    evGuardar(t, 'resultado.json', res);
+    t.resultado({ baterias: res.baterias, saltadas, modelos: o.modelos.map((m) => ({ modelo: m, total: punt[m].total, pureza_global: punt[m].pureza_global, usa_nombre: punt[m].usa_nombre, baterias: Object.fromEntries(Object.entries(punt[m].baterias).map(([b, x]) => [b, x.pct])) })) });
+  },
+});
+
+// ===== evaluar-velocidad =====
+const EV_RELLENO = [
+  'La meseta castellana se extiende entre montañas y ríos que marcan el paso de las estaciones.',
+  'En los mercados de los pueblos se venden quesos, aceite, pan recién hecho y verduras de la huerta.',
+  'Los trenes de cercanías llevan cada mañana a miles de personas desde las afueras hasta el centro.',
+  'Una buena biblioteca municipal ofrece libros, talleres para niños y un lugar tranquilo para estudiar.',
+  'El clima mediterráneo trae veranos secos y calurosos e inviernos suaves con lluvias irregulares.',
+  'Las cooperativas agrícolas ayudan a los pequeños productores a vender a mejor precio.',
+  'En la costa, los puertos pesqueros mantienen oficios que han pasado de padres a hijos durante siglos.',
+  'Las fiestas de cada barrio llenan las calles de música, farolillos y puestos de comida.',
+];
+function evRelleno(tokens, semilla) {
+  const rnd = evAzar(semilla), partes = [], chars = Math.round(tokens * 3.2);   // ~3,2 caracteres por token en español (sobra un poco)
+  let n = 0; while (n < chars) { const f = EV_RELLENO[Math.floor(rnd() * EV_RELLENO.length)]; partes.push(f); n += f.length + 1; }
+  return partes.join(' ');
+}
+async function evGenerar(cuerpo, signal, alPrimero) {
+  const res = await api('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal, body: JSON.stringify(cuerpo) });
+  if (!res.ok) throw new Error(await errorDe(res));
+  let fin = null, primero = false;
+  await leerNDJSON(res, (j) => { if (j.error) throw new Error(String(j.error)); if (!primero && j.response) { primero = true; alPrimero && alPrimero(); } if (j.done) fin = j; });
+  if (!fin) throw new Error('El motor cortó la respuesta.');
+  return fin;
+}
+registrarTrabajo('evaluar-velocidad', {
+  titulo: (o) => 'Velocidad: ' + o.modelos.join(' · '),
+  seccion: 'evaluar',
+  validar(o) {
+    o.modelos = evListaModelos(o.modelos, 1, 6);
+    const cs = (Array.isArray(o.contextos) && o.contextos.length ? o.contextos : [2048, 8192, 32768]).map(Number).filter((n) => Number.isInteger(n) && n >= 512 && n <= 262144);
+    if (!cs.length) throw new Error('Elige al menos un tamaño de contexto.');
+    o.contextos = [...new Set(cs)].sort((a, b) => a - b);
+    o.generar = evEntero(o.generar, 128, 16, 2048);
+    o.llenado = Math.max(0.1, Math.min(0.95, Number(o.llenado) || 0.75));
+    return o;
+  },
+  async correr(o, t) {
+    const tags = await listarModelos().catch(() => []), filas = [], info = {};
+    const pasos = o.modelos.length * o.contextos.length; let hechos = 0;
+    for (const m of o.modelos) {
+      t.paso(m);
+      const tg = tags.find((x) => x.name === m || x.model === m || x.name === m + ':latest');
+      if (!tg) { t.log('  No está instalado: ' + m); filas.push({ modelo: m, error: 'No está instalado' }); hechos += o.contextos.length; continue; }
+      let ctxMax = null; try { const r = await api('/api/show', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: m }) }); if (r.ok) ctxMax = leerModelo((await r.json()).model_info).ctxMax || null; } catch (_) {}
+      info[m] = { size_gb: +(tg.size / 1e9).toFixed(2), params: (tg.details && tg.details.parameter_size) || '', cuant: (tg.details && tg.details.quantization_level) || '', ctx_max: ctxMax };
+      const base = opcionesModo({ ...t.cfg, modelo: m }, null).options;
+      for (const ctx of o.contextos) {
+        if (t.signal.aborted) throw new Error('Parado.');
+        t.progreso(hechos / pasos, m + ' con ' + Math.round(ctx / 1024) + 'k de contexto');
+        if (ctxMax && ctx > ctxMax) { filas.push({ modelo: m, ctx, error: 'El modelo admite hasta ' + Math.round(ctxMax / 1024) + 'k' }); hechos++; continue; }
+        const options = { ...base, num_ctx: ctx, temperature: 0 };
+        try {
+          // carga con este contexto (si cambia el contexto, Ollama recarga el modelo); su tiempo se apunta aparte
+          const c = await evGenerar({ model: m, prompt: 'Hola', stream: true, keep_alive: '5m', options: { ...options, num_predict: 1 } }, t.signal);
+          const tok = Math.max(64, Math.floor(ctx * o.llenado) - o.generar - 64);
+          const prompt = '[' + Date.now().toString(36) + '] ' + evRelleno(tok, ctx + hechos) + '\n\nResume el texto anterior en un párrafo.';
+          const t0 = Date.now(); let ttft = null;
+          const r = await evGenerar({ model: m, prompt, stream: true, keep_alive: '5m', options: { ...options, num_predict: o.generar } }, t.signal, () => { ttft = (Date.now() - t0) / 1000; });
+          let vram = null, tam = null;
+          try { const ps = await (await api('/api/ps')).json(); const x = (ps.models || []).find((y) => y.name === m || y.model === m || y.name === tg.name); if (x) { vram = x.size_vram; tam = x.size; } } catch (_) {}
+          const f = {
+            modelo: m, ctx, prompt_tokens: r.prompt_eval_count || 0, gen_tokens: r.eval_count || 0,
+            lectura_tps: r.prompt_eval_duration ? +(r.prompt_eval_count / (r.prompt_eval_duration / 1e9)).toFixed(1) : null,
+            gen_tps: r.eval_duration ? +(r.eval_count / (r.eval_duration / 1e9)).toFixed(1) : null,
+            ttft_s: ttft != null ? +ttft.toFixed(2) : null, carga_s: c.load_duration ? +(c.load_duration / 1e9).toFixed(1) : null,
+            vram_gb: vram != null ? +(vram / 1e9).toFixed(2) : null, memoria_gb: tam != null ? +(tam / 1e9).toFixed(2) : null, gpu_pct: vram != null && tam ? Math.round(100 * vram / tam) : null,
+          };
+          filas.push(f);
+          t.log('  ' + String(Math.round(ctx / 1024) + 'k').padEnd(5) + ' genera ' + f.gen_tps + ' tok/s · lee ' + f.lectura_tps + ' tok/s · primera palabra ' + f.ttft_s + ' s' + (f.vram_gb != null ? ' · VRAM ' + f.vram_gb + ' GB (' + f.gpu_pct + ' % en GPU)' : ''));
+        } catch (e) {
+          if (t.signal.aborted) throw e;
+          filas.push({ modelo: m, ctx, error: e.message.slice(0, 200) }); t.log('  ' + Math.round(ctx / 1024) + 'k: ' + e.message);
+        }
+        hechos++;
+      }
+      await api('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: m, keep_alive: 0 }) }).catch(() => {});   // libera la memoria para el siguiente
+    }
+    evGuardar(t, 'resultado.json', { tipo: 'velocidad', filas, modelos: info, generar: o.generar });
+    t.resultado({ filas: filas.map(({ modelo, ctx, gen_tps, lectura_tps, ttft_s, vram_gb, gpu_pct, error }) => ({ modelo, ctx, gen_tps, lectura_tps, ttft_s, vram_gb, gpu_pct, error })), modelos: info });
+  },
+});
+
+// ===== evaluar-perplejidad (opcional; modelos de Hugging Face o carpetas, no de Ollama) =====
+registrarTrabajo('evaluar-perplejidad', {
+  titulo: (o) => 'Perplejidad: ' + o.modelos.map((m) => path.basename(m)).join(' · '),
+  seccion: 'evaluar',
+  validar(o) {
+    o.modelos = evListaModelos(o.modelos, 1, 4);
+    for (const m of o.modelos) if (!fs.existsSync(m) && !/^[\w.-]+\/[\w.-]+$/.test(m)) throw new Error('«' + m + '» no es una carpeta ni un repo de Hugging Face (usuario/modelo).');
+    if (!o.texto) throw new Error('Elige el archivo de texto con el que medir.');
+    if (!fs.existsSync(o.texto)) throw new Error('No existe ' + o.texto + '.');
+    o.ventana = evEntero(o.ventana, 1024, 128, 32768);
+    o.paso = evEntero(o.paso, Math.floor(o.ventana / 2), 16, o.ventana);
+    o.max_tokens = evEntero(o.max_tokens, 50000, 512, 2000000);
+    o.cuatro_bits = !!o.cuatro_bits;
+    return o;
+  },
+  async correr(o, t) {
+    const gpu = !!gpuNvidia(), textos = textosDe(o.texto).archivos.map((a) => fs.readFileSync(a.ruta, 'utf8')).join('\n\n');
+    if (!textos.trim()) throw new Error('El texto está vacío.');
+    fs.writeFileSync(t.F('texto.txt'), textos);
+    evGuardar(t, 'config.json', { modelos: o.modelos, texto: t.F('texto.txt'), ventana: o.ventana, paso: o.paso, max_tokens: o.max_tokens, cuatro_bits: o.cuatro_bits && gpu, salida: t.F('resultado.json') });
+    if (o.cuatro_bits && !gpu) t.log('Sin GPU NVIDIA no se puede cargar en 4 bits: se usa la precisión normal.');
+    t.paso(gpu ? 'Preparando Python (GPU)' : 'Preparando Python (sin GPU NVIDIA: va más lento)');
+    const script = await t.script('perplejidad.py');
+    await t.python(script, ['--config', t.F('config.json')], { paquetes: ['transformers', 'accelerate', ...(o.cuatro_bits && gpu ? ['bitsandbytes'] : [])], gpu });
+  },
+});
+
+// utilidades para las pruebas (app/test/zt-evaluar.test.js las usa con TRABAJOS['evaluar-pruebas'].util)
+TRABAJOS['evaluar-pruebas'].util = { evCandidatos, evNumeros, evRespuestaNumero, evComprobarNumero, evComprobarExacta, evComprobarFormato, evJSONDe, evPureza, evIdentidad, evCodigoDe, evEjecutarPython, evComprobar, evBradleyTerry, evWilson, evClasificar, evParsearNota, evMedia, evNorm, evAzar, evRelleno, EV_BATERIAS, EV_SUFIJO };
 // trabajos:evaluar>>
 
 // <<trabajos:fusionar
