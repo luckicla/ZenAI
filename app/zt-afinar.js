@@ -176,6 +176,7 @@
       extra.querySelectorAll('[data-nivel]').forEach(x => { const on = x.dataset.nivel === n; x.classList.toggle('pri', on); x.setAttribute('aria-pressed', on); });
       actualizar();
     }
+    document.addEventListener('zt-usar-datos', e => { if (e.detail && e.detail.archivo) f.poner({ datos: e.detail.archivo }); });
     extra.querySelector('.zta-presets').addEventListener('click', e => { const x = e.target.closest('[data-nivel]'); if (x) aplicar(x.dataset.nivel); });
     // cambiar el modo o la base vuelve a calcular el punto de partida, salvo que ya hayas tocado «Más opciones»
     let ultimo = '';

@@ -2646,6 +2646,7 @@ async function cmdDatos(cfg, resto, f) {
   const exigir = (v, msg) => { if (!v) { err(msg); process.exit(2); } };
   const motor = async () => { if (!(await motorActivo())) throw new MotorApagado(`El motor está apagado (${HOST}).\n  Enciéndelo con:  ${menta('zenai encender')}`); };
   const ctl = new AbortController(); process.on('SIGINT', () => { if (ctl.signal.aborted) process.exit(130); ctl.abort(); avisoErr('parando tras el paso actual (Ctrl+C otra vez para salir ya)…'); });
+  if (await cmdDatosEstudio(cfg, resto, f)) return;
   switch (sub) {
     case 'validar': {
       exigir(ruta, 'Falta el archivo. Ej: zenai datos validar datos.jsonl');
@@ -3257,12 +3258,13 @@ function trabajoLanzar(tipo, o = {}) {
   trabEstado(id, { id, tipo, seccion: def.seccion || '', titulo, creado: new Date().toISOString(), fase: 'Arrancando', progreso: 0 });
   const log = fs.openSync(path.join(dir, 'registro.log'), 'a');
   const env = { ...process.env, NO_COLOR: '1', ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) };
+  delete env.ZENAI_TRABAJO_OPCIONES;
   const p = spawn(process.execPath, [__filename, 'trabajo', id, '--host', HOST], { detached: true, stdio: ['ignore', log, log], env, windowsHide: true });
   trabEstado(id, { pid: p.pid }); p.unref(); fs.closeSync(log);
   return { id, pid: p.pid };
 }
 // entorno de Python de ZenAI con paquetes extra (con GPU NVIDIA: Unsloth; sin ella, PyTorch para CPU si el trabajo lo permite)
-function pyListo({ paquetes = [], gpu = true } = {}) {
+function pyListo({ paquetes = [], gpu = true, sinTorch = false } = {}) {
   if (process.env.ZENAI_PY) return process.env.ZENAI_PY;   // tu propio Python (avanzado; también lo usan las pruebas)
   let py;
   if (gpu || gpuNvidia()) py = prepararEntorno();
@@ -3274,7 +3276,7 @@ function pyListo({ paquetes = [], gpu = true } = {}) {
       correr(uv, ['venv', PY_DIR, '--python', '3.12', '--seed'], 'No se pudo crear el entorno de Python.');
       py = venvPy();
     }
-    paquetes = ['torch', 'transformers', 'accelerate', ...paquetes];
+    if (!sinTorch) paquetes = ['torch', 'transformers', 'accelerate', ...paquetes];
   }
   const falta = paquetes.filter((p) => spawnSync(py, ['-c', 'import ' + (p.split(/[=<>\[]/)[0].replace(/-/g, '_')) ], { windowsHide: true, timeout: 120000 }).status !== 0);
   if (falta.length) {
@@ -3314,7 +3316,7 @@ async function trabajoCorrer(cfg, id) {
     log(x) { out(String(x)); },
     script: (archivo) => scriptEntreno(archivo, dir),
     python(script, args, opc = {}) {
-      const py = pyListo({ paquetes: opc.paquetes || [], gpu: opc.gpu !== false });
+      const py = pyListo({ paquetes: opc.paquetes || [], gpu: opc.gpu !== false, sinTorch: !!opc.sinTorch });
       const ob = binarioOllama() || '';
       return new Promise((ok, ko) => {
         hijo = spawn(py, ['-u', script, ...args.map(String)], { cwd: dir, windowsHide: true, env: { ...process.env, OLLAMA_HOST: HOST, ...(ob ? { OLLAMA_BIN: ob } : {}), PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' } });
@@ -4227,7 +4229,7 @@ registrarTrabajo('datos-convertir', {
     if (o.hf) {
       t.paso('Descargando ' + o.hf + ' de Hugging Face');
       const s = await t.script('datos_hf.py'); ruta = t.F('hf.jsonl');
-      await t.python(s, [o.hf, '--split', o.split, '--max', o.maxFilas, '--salida', ruta, ...(o.config ? ['--config', o.config] : [])], { paquetes: ['datasets'], gpu: false });
+      await t.python(s, [o.hf, '--split', o.split, '--max', o.maxFilas, '--salida', ruta, ...(o.config ? ['--config', o.config] : [])], { paquetes: ['datasets'], gpu: false, sinTorch: true });
     }
     t.paso('Convirtiendo');
     const r = dtLeer(ruta, o); let filas = r.filas;
@@ -4705,7 +4707,7 @@ async function main() {
     case 'afinar': return cmdAfinar(f);
     case 'medir-rechazos': return cmdMedirRechazos(cfg, resto, f);
     case 'trabajo': return trabajoCorrer(cfg, resto[0]);
-    case 'trabajo-fondo': { let o; try { o = JSON.parse(resto[1] || '{}'); } catch (_) { throw new Error('trabajo-fondo <tipo> <json>: el JSON no es válido.'); } return out(JSON.stringify(trabajoLanzar(resto[0], o))); }
+    case 'trabajo-fondo': { let o; try { o = JSON.parse(resto[1] === '-' ? process.env.ZENAI_TRABAJO_OPCIONES || '{}' : resto[1] || '{}'); } catch (_) { throw new Error('trabajo-fondo <tipo> <json>: el JSON no es válido.'); } return out(JSON.stringify(trabajoLanzar(resto[0], o))); }
     case 'trabajo-estado': return out(JSON.stringify(trabajoInfo(resto[0], Number(f.max) || 60)));
     case 'trabajo-lista': return out(JSON.stringify(trabajoLista(Number(f.max) || 50)));
     case 'trabajo-parar': return out(JSON.stringify({ parado: trabajoParar(resto[0]) }));

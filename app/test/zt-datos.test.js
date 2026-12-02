@@ -202,7 +202,7 @@ t('convertir: archivo a ShareGPT y CSV; Hugging Face con un Python simulado', as
   let args;
   const h = await correr('datos-convertir', { hf: 'alguien/datos', split: 'train', maxFilas: 5, formato: 'messages', colPregunta: 'q', colRespuesta: 'a' }, {
     script: async n => { assert.strictEqual(n, 'datos_hf.py'); return 'x.py'; },
-    python: async (s, ar, op) => { args = ar; assert.deepStrictEqual(op, { paquetes: ['datasets'], gpu: false }); jsonl(ar[ar.indexOf('--salida') + 1], [{ q: 'uno', a: 'dos' }, { q: 'tres', a: 'cuatro' }]); },
+    python: async (s, ar, op) => { args = ar; assert.deepStrictEqual(op, { paquetes: ['datasets'], gpu: false, sinTorch: true }); jsonl(ar[ar.indexOf('--salida') + 1], [{ q: 'uno', a: 'dos' }, { q: 'tres', a: 'cuatro' }]); },
   });
   assert.deepStrictEqual(args.slice(0, 5), ['alguien/datos', '--split', 'train', '--max', 5]);
   assert.strictEqual(h.r.filas, 2); assert.strictEqual(h.r.hf, 'alguien/datos'); assert.deepStrictEqual(leerJSONL(h.F('salida.jsonl'))[1], sft('tres', 'cuatro'));

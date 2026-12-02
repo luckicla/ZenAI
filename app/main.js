@@ -884,11 +884,11 @@ async function claudeStream(sender, id, o) {
 }
 
 // ---------- recetas y conexión con Claude: la app llama al comando zenai (mismo código que la terminal) ----------
-function runCli(args, timeout = 60000) {
+function runCli(args, timeout = 60000, envExtra) {
   return new Promise((ok, ko) => {
     const src = cliPath();
     if (!fs.existsSync(src)) return ko(new Error('No encuentro el comando (cli/zenai.js).'));
-    execFile(process.execPath, [src, ...args, '--host', hostOf()], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NO_COLOR: '1' }, windowsHide: true, timeout, maxBuffer: 8 * 1024 * 1024 },
+    execFile(process.execPath, [src, ...args, '--host', hostOf()], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NO_COLOR: '1', ...(envExtra || {}) }, windowsHide: true, timeout, maxBuffer: 8 * 1024 * 1024 },
       (e, so, se) => {
         if (e) return ko(new Error(String(se || e.message).replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').filter(Boolean).slice(-2).join(' ') || 'El comando zenai falló.'));
         ok(so);
@@ -954,7 +954,7 @@ const H = {
   'receta:parar': async (_e, id) => { if (!RECETA_OK.test(String(id))) throw new Error('Receta no válida'); return JSON.parse(await runCli(['receta-parar', id])); },
   // trabajos de Entrenar (los ejecuta el comando zenai en un proceso aparte que sigue aunque cierres la app)
   'trabajo:tipos': async () => JSON.parse(await runCli(['trabajo-tipos'])),
-  'trabajo:lanzar': async (_e, tipo, o) => { if (!TRAB_TIPO.test(String(tipo))) throw new Error('Tipo no válido'); await ensureEngine(); return JSON.parse(await runCli(['trabajo-fondo', tipo, JSON.stringify(o || {})], 120000)); },
+  'trabajo:lanzar': async (_e, tipo, o) => { if (!TRAB_TIPO.test(String(tipo))) throw new Error('Tipo no válido'); await ensureEngine(); return JSON.parse(await runCli(['trabajo-fondo', tipo, '-'], 120000, { ZENAI_TRABAJO_OPCIONES: JSON.stringify(o || {}) })); },   // por entorno, no por argumentos: así un token no se ve en la lista de procesos
   'trabajo:estado': async (_e, id) => { if (!TRAB_ID.test(String(id))) throw new Error('Trabajo no válido'); return JSON.parse(await runCli(['trabajo-estado', id, '--max', '120'])); },
   'trabajo:lista': async () => JSON.parse(await runCli(['trabajo-lista'])),
   'trabajo:parar': async (_e, id) => { if (!TRAB_ID.test(String(id))) throw new Error('Trabajo no válido'); return JSON.parse(await runCli(['trabajo-parar', id])); },

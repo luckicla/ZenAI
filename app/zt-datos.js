@@ -147,7 +147,7 @@
     p.querySelector('code').textContent = archivo;
     const [copiar, usar] = p.querySelectorAll('button');
     copiar.onclick = () => navigator.clipboard.writeText(archivo).then(() => window.ZUI && ZUI.toast('Ruta copiada'));
-    usar.onclick = () => { document.dispatchEvent(new CustomEvent('zt-usar-datos', { detail: { archivo } })); ZT.abrir('afinar'); };
+    usar.onclick = () => { ZT.abrir('afinar'); document.dispatchEvent(new CustomEvent('zt-usar-datos', { detail: { archivo } })); };
     el.appendChild(p);
   }
   const resumen = (el, html) => el.insertAdjacentHTML('beforeend', '<p class="ztd-res">' + html + '</p>');
