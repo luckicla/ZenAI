@@ -17,6 +17,7 @@
 // pero el consumo real cambia con el modelo, el rango de LoRA y la versión de la librería.
 
 // capas, ancho, vocabulario de un modelo típico de cada tamaño (Qwen2.5 / Llama 3)
+(() => {   // en una función: en la app, «api» ya es window.api y no se puede redeclarar en el ámbito global
 const TAMANOS = [
   { id: '0.5b', nombre: '0,5B', params: 0.5, capas: 24, ancho: 896, vocab: 152000 },
   { id: '1.5b', nombre: '1,5B', params: 1.5, capas: 28, ancho: 1536, vocab: 152000 },
@@ -67,3 +68,4 @@ const textoCelda = (c, ablit) => c.nivel === 'no' ? 'No' : ablit ? (c.nivel === 
 
 const api = { TAMANOS, CONTEXTOS, vramEntrenar, vramAblit, planificar, textoCelda };
 if (typeof module === 'object' && module.exports) module.exports = api; else window.ZTPlan = api;
+})();

@@ -410,6 +410,22 @@ CLI.registrarTrabajo('prueba', { titulo: (o) => 'Prueba ' + o.n, seccion: 'datos
   assert.throws(() => CLI.trabajoInfo('../etc'), /no válido/);
 });
 
+t('Interfaz: los scripts de index.html no chocan entre sí ni con window.api', () => {
+  // en Electron, window.api (contextBridge) no se puede redeclarar: un «const api» global rompe el script entero
+  const dir = path.join(__dirname, '..'), html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  const srcs = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]).filter((s) => !/^https?:/.test(s));
+  const vistos = new Map([['api', 'preload.js (window.api)']]);
+  for (const s of srcs) {
+    const txt = fs.readFileSync(path.join(dir, s), 'utf8');
+    let prof = 0;                                   // solo declaraciones fuera de toda llave/paréntesis
+    for (const l of txt.split('\n')) {
+      if (prof === 0) { const m = /^(?:const|let|class)\s+([A-Za-z_$][\w$]*)/.exec(l); if (m) { assert(!vistos.has(m[1]), s + ' declara «' + m[1] + '» en el ámbito global, que ya usa ' + vistos.get(m[1])); vistos.set(m[1], s); } }
+      const sinCad = l.replace(/\/\/.*$/, '').replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, '');
+      for (const c of sinCad) { if ('{(['.includes(c)) prof++; else if ('})]'.includes(c)) prof--; }
+    }
+  }
+});
+
 (async () => {
   SRV = await ollama(); HOME = tmp();
   fs.mkdirSync(path.join(HOME, '.zenai'), { recursive: true });
