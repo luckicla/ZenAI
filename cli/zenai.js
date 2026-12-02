@@ -3000,6 +3000,221 @@ const MCP_EXTRA = [];
 const registrarMCP = (f) => MCP_EXTRA.push(f);
 // ===== secciones de Entrenar (cada una registra sus trabajos aquí; no muevas estas marcas) =====
 // <<trabajos:afinar
+// Afinar: entrenamiento manual con todas las opciones (training/entrenar_local.py). La interfaz está en app/zt-afinar.js
+// y las cuentas de memoria y tiempo en app/zt-afinar-calc.js; aquí solo lo mínimo para validar y lanzar.
+// tags de Ollama que sabe entrenar el script (los mismos que BASES en entrenar_local.py) → miles de millones de parámetros
+const AF_BASES = { 'llama3.2:1b': 1.24, 'llama3.2:3b': 3.21, 'llama3.1:8b': 8.03, 'llama3.3:70b': 70.6, 'qwen2.5:0.5b': 0.49, 'qwen2.5:1.5b': 1.54, 'qwen2.5:3b': 3.09,
+  'qwen2.5:7b': 7.62, 'qwen2.5:14b': 14.7, 'qwen2.5:32b': 32.8, 'qwen2.5-coder:1.5b': 1.54, 'qwen2.5-coder:3b': 3.09, 'qwen2.5-coder:7b': 7.62, 'qwen2.5-coder:14b': 14.7,
+  'qwen2.5-coder:32b': 32.8, 'qwen3:0.6b': 0.6, 'qwen3:1.7b': 1.7, 'qwen3:4b': 4.0, 'qwen3:8b': 8.2, 'qwen3:14b': 14.8, 'qwen3:32b': 32.8, 'gemma2:2b': 2.6, 'gemma2:9b': 9.2,
+  'gemma2:27b': 27.2, 'gemma3:1b': 1.0, 'gemma3:4b': 4.3, 'gemma3:12b': 12.2, 'gemma3:27b': 27.4, 'mistral:7b': 7.25, 'mistral-nemo:12b': 12.2, 'phi3.5:3.8b': 3.82,
+  'phi4-mini:3.8b': 3.84, 'phi4:14b': 14.7 };
+const AF_ALIAS = { 'llama3.2': 'llama3.2:3b', 'llama3.1': 'llama3.1:8b', 'llama3.3': 'llama3.3:70b', 'qwen2.5': 'qwen2.5:7b', 'qwen2.5-coder': 'qwen2.5-coder:7b', qwen3: 'qwen3:8b',
+  gemma2: 'gemma2:9b', gemma3: 'gemma3:4b', mistral: 'mistral:7b', 'mistral-nemo': 'mistral-nemo:12b', 'phi3.5': 'phi3.5:3.8b', 'phi4-mini': 'phi4-mini:3.8b', phi4: 'phi4:14b' };
+const AF_MODOS = ['sft', 'texto', 'dpo', 'orpo', 'kto'];
+// «qwen2.5:3b-instruct-q4_K_M» → «qwen2.5:3b»; null si el script no la conoce
+function afTag(tag) {
+  const t = String(tag || '').trim().toLowerCase();
+  if (!t || /^(hf\.co|huggingface\.co)\//.test(t)) return null;
+  if (AF_BASES[t]) return t;
+  const [n, tam = ''] = t.split(':');
+  if (!tam || tam === 'latest') return AF_ALIAS[n] || null;
+  const k = n + ':' + tam.split('-')[0];
+  return AF_BASES[k] ? k : null;
+}
+// lee el archivo de datos según el modo → { filas (lo que se escribe para el script), errores:[{linea,msg}], stats }
+function afLeer(txt, modo, ruta = '') {
+  if (modo === 'sft') {
+    const { ejemplos, errores } = dsLeer(txt);
+    return { filas: ejemplos, errores, stats: dsValidar(ejemplos) };
+  }
+  const s = String(txt || '').replace(/^﻿/, '').trim(), filas = [], errores = [];
+  if (modo === 'texto' && /\.(txt|md|markdown)$/i.test(ruta)) return { filas: s ? [{ text: s }] : [], errores, stats: { n: s ? 1 : 0, caracteres: s.length } };
+  let objs = [];
+  if (s[0] === '[') { try { objs = JSON.parse(s).map((o, i) => [i + 1, o]); } catch (e) { return { filas, errores: [{ linea: 1, msg: 'JSON no válido: ' + e.message }], stats: { n: 0 } }; } }
+  else s.split(/\r?\n/).forEach((l, i) => { l = l.trim(); if (!l) return; try { objs.push([i + 1, JSON.parse(l)]); } catch (_) { errores.push({ linea: i + 1, msg: 'JSON no válido' }); } });
+  const txtDe = (x) => Array.isArray(x) ? String((x[x.length - 1] || {}).content || '') : x && typeof x === 'object' ? String(x.content || '') : String(x == null ? '' : x);
+  const prompt = (o) => o.prompt != null ? o.prompt : o.instruction != null ? o.instruction : o.pregunta != null ? o.pregunta : o.question;
+  let buenos = 0, malos = 0, chars = 0;
+  for (const [linea, o] of objs) {
+    const mal = (msg) => errores.push({ linea, msg });
+    if (!o || typeof o !== 'object' || Array.isArray(o)) { mal('cada línea debe ser un objeto JSON'); continue; }
+    if (modo === 'texto') {
+      const t = o.text != null ? o.text : o.texto != null ? o.texto : o.content;
+      if (typeof t !== 'string' || !t.trim()) { mal('falta "text"'); continue; }
+      chars += t.length; filas.push({ text: t }); continue;
+    }
+    const p = prompt(o);
+    if (p == null || !(Array.isArray(p) ? p.length : String(p).trim())) { mal('falta "prompt"'); continue; }
+    const ch = o.chosen != null ? o.chosen : o.elegida, rj = o.rejected != null ? o.rejected : o.rechazada;
+    if (modo === 'kto' && ch == null && rj == null) {
+      const c = o.completion != null ? o.completion : o.response != null ? o.response : o.respuesta, lab = o.label != null ? o.label : o.buena;
+      if (!txtDe(c).trim()) { mal('falta "completion"'); continue; }
+      if (typeof lab !== 'boolean' && !/^(true|false|1|0|s[ií]|no|buena|mala)$/i.test(String(lab))) { mal('falta "label" (true si es buena, false si es mala)'); continue; }
+      const b = typeof lab === 'boolean' ? lab : /^(true|1|s[ií]|buena)$/i.test(String(lab));
+      b ? buenos++ : malos++;
+      filas.push({ prompt: p, completion: txtDe(c), label: b }); continue;
+    }
+    if (!txtDe(ch).trim() || !txtDe(rj).trim()) { mal(modo === 'kto' ? 'faltan "completion" y "label" (o "chosen" y "rejected")' : 'faltan "chosen" y "rejected"'); continue; }
+    if (txtDe(ch).trim() === txtDe(rj).trim()) { mal('"chosen" y "rejected" son iguales'); continue; }
+    buenos++; malos++;
+    filas.push({ prompt: p, chosen: txtDe(ch), rejected: txtDe(rj) });
+  }
+  return { filas, errores, stats: modo === 'texto' ? { n: filas.length, caracteres: chars } : { n: filas.length, buenos, malos } };
+}
+// límites de cada cifra: [mínimo, máximo, entero]
+const AF_RANGOS = { rango: [1, 512, 1], alpha: [1, 2048, 1], dropout: [0, 0.5], lr: [1e-7, 1e-2], epocas: [0.05, 50], pasos_max: [0, 1e6, 1], lote: [1, 128, 1], acumular: [1, 512, 1],
+  largo: [128, 131072, 1], calentamiento: [0, 5000], peso_decay: [0, 1], neftune: [0, 20], beta: [0.001, 10], semilla: [0, 2147483647, 1], eval_cada: [0, 1e6, 1],
+  guardar_cada: [0, 1e6, 1], parar_si_no_mejora: [0, 100, 1], pct_val: [0, 50] };
+const AF_LISTAS = { programa: ['linear', 'cosine', 'constant'], optim: ['adamw_8bit', 'paged_adamw_8bit', 'adamw_torch'], bits: [4, 8, 16],
+  cuant: ['q4_k_m', 'q4_k_s', 'q5_k_m', 'q6_k', 'q8_0', 'f16'], checkpointing: ['unsloth', 'si', 'no'] };
+const AF_NOMBRES = { rango: 'El rango (r)', alpha: 'Alpha', dropout: 'El dropout', lr: 'El learning rate', epocas: 'Las épocas', pasos_max: 'Los pasos máximos', lote: 'El lote',
+  acumular: 'La acumulación', largo: 'El largo', calentamiento: 'El calentamiento', peso_decay: 'El weight decay', neftune: 'NEFTune', beta: 'Beta', semilla: 'La semilla',
+  eval_cada: '«Evaluar cada»', guardar_cada: '«Guardar cada»', parar_si_no_mejora: '«Parar si no mejora»', pct_val: 'El porcentaje de validación' };
+const afExiste = (f) => { try { return fs.statSync(f).isFile(); } catch (_) { return false; } };
+const afCarpeta = (f) => { try { return fs.statSync(f).isDirectory(); } catch (_) { return false; } };
+// carpeta de puntos de control de un trabajo anterior de afinar (para reanudar)
+function afPasosDe(id) {
+  const sal = path.join(trabDir(id), 'salida');
+  let ds = []; try { ds = fs.readdirSync(sal); } catch (_) {}
+  for (const d of ds) { const p = path.join(sal, d, 'pasos'); try { if (fs.readdirSync(p).some((x) => /^checkpoint-\d+$/.test(x))) return p; } catch (_) {} }
+  return null;
+}
+function afValidar(o0) {
+  const o = { ...o0 }, avisos = [];
+  o.modo = String(o.modo || 'sft').toLowerCase();
+  if (!AF_MODOS.includes(o.modo)) throw new Error('Modo desconocido: ' + o.modo + '. Elige ' + AF_MODOS.join(', ') + '.');
+  // datos
+  if (!o.datos) throw new Error('Elige el archivo de datos.');
+  o.datos = path.resolve(String(o.datos));
+  if (!afExiste(o.datos)) throw new Error('No encuentro el archivo de datos: ' + o.datos);
+  if (fs.statSync(o.datos).size > 2 * 1024 * 1024 * 1024) throw new Error('El archivo de datos pasa de 2 GB: trocéalo.');
+  if (o.modo !== 'texto' && /\.(txt|md|markdown)$/i.test(o.datos)) throw new Error('Un .txt o .md solo sirve en modo texto. Para ' + o.modo + ' hace falta un JSONL.');
+  const comprobar = (ruta, que) => {
+    const r = afLeer(leerTexto(ruta), o.modo, ruta);
+    if (!r.filas.length) throw new Error('El archivo ' + que + ' no tiene ejemplos válidos para el modo ' + o.modo + (r.errores[0] ? ' (línea ' + r.errores[0].linea + ': ' + r.errores[0].msg + ')' : '') + '. Formato: ' + ({ sft: '{"user": "...", "assistant": "..."}', texto: '{"text": "..."} o un .txt', dpo: '{"prompt", "chosen", "rejected"}', orpo: '{"prompt", "chosen", "rejected"}', kto: '{"prompt", "completion", "label"}' })[o.modo] + '.');
+    if (r.errores.length > Math.max(2, r.filas.length * 0.1)) throw new Error(r.errores.length + ' líneas no valen en ' + path.basename(ruta) + ' (la ' + r.errores[0].linea + ': ' + r.errores[0].msg + '). Revísalo con «zenai datos validar».');
+    if (r.errores.length) avisos.push(r.errores.length + ' líneas no valen en ' + path.basename(ruta) + ' y se saltarán (la ' + r.errores[0].linea + ': ' + r.errores[0].msg + ').');
+    return r;
+  };
+  const r = comprobar(o.datos, 'de datos');
+  o.n = r.filas.length;
+  if (r.stats.avisos) avisos.push(...r.stats.avisos);
+  if (o.modo === 'sft') o.tok_media = r.stats.tokMedia;
+  if (o.modo === 'kto' && (!r.stats.buenos || !r.stats.malos)) throw new Error('KTO necesita respuestas buenas y malas; en tus datos solo hay ' + (r.stats.buenos ? 'buenas' : 'malas') + '.');
+  if (['dpo', 'orpo', 'kto'].includes(o.modo) && o.n < 20) avisos.push('Solo ' + o.n + ' ejemplos de preferencias: conviene tener cientos.');
+  if (o.val) { o.val = path.resolve(String(o.val)); if (!afExiste(o.val)) throw new Error('No encuentro el archivo de validación: ' + o.val); comprobar(o.val, 'de validación'); }
+  else delete o.val;
+  // nombre y base
+  o.nombre = nombreZen(o.nombre || '');
+  if (!o.nombre || o.nombre === 'zen-') throw new Error('Ponle un nombre al modelo (letras, números, guiones).');
+  if (o.nombre.length > 60) throw new Error('El nombre es demasiado largo (máximo 60 caracteres).');
+  o.hf = String(o.hf || '').trim();
+  if (o.hf) {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(o.hf) && !(path.isAbsolute(o.hf) && afCarpeta(o.hf))) throw new Error('«' + o.hf + '» no es un repo de Hugging Face (org/modelo) ni una carpeta que exista.');
+    delete o.base;
+  } else {
+    const tag = afTag(o.base);
+    if (!tag) throw new Error(o.base ? 'No sé de qué modelo de Hugging Face viene «' + o.base + '». Elige uno de la lista o escribe el repo en el campo de Hugging Face (p. ej. unsloth/Qwen3-8B).' : 'Elige el modelo base.');
+    o.base = tag;
+    if (AF_BASES[tag] > 40) avisos.push(tag + ' es enorme: hace falta una GPU de 48 GB o más.');
+  }
+  if (o.nombre === o.base) throw new Error('El nombre no puede ser el del modelo base.');
+  o.sistema = String(o.sistema || '').slice(0, 8000);
+  // cifras
+  for (const k in AF_RANGOS) {
+    if (o[k] === undefined || o[k] === null || o[k] === '') { delete o[k]; continue; }
+    const v = Number(o[k]), [mi, ma, ent] = AF_RANGOS[k];
+    if (!Number.isFinite(v)) throw new Error(AF_NOMBRES[k] + ' debe ser un número.');
+    if (v < mi || v > ma) throw new Error(AF_NOMBRES[k] + ' debe estar entre ' + mi + ' y ' + ma + '.');
+    if (ent && !Number.isInteger(v)) throw new Error(AF_NOMBRES[k] + ' debe ser un número entero.');
+    o[k] = v;
+  }
+  for (const k in AF_LISTAS) {
+    if (o[k] === undefined || o[k] === null || o[k] === '') { delete o[k]; continue; }
+    const v = k === 'bits' ? Number(o[k]) : String(o[k]).toLowerCase();
+    if (!AF_LISTAS[k].includes(v)) throw new Error('«' + o[k] + '» no vale para ' + k + '. Opciones: ' + AF_LISTAS[k].join(', ') + '.');
+    o[k] = v;
+  }
+  if (o.modulos != null && o.modulos !== '') {
+    const ms = String(o.modulos).toLowerCase().split(/[,\s]+/).filter(Boolean);
+    if (!(ms.length === 1 && ms[0] === 'todos') && !ms.every((m) => ['q', 'k', 'v', 'o', 'gate', 'up', 'down'].includes(m))) throw new Error('Módulos: usa q, k, v, o, gate, up, down (separados por comas) o «todos».');
+    o.modulos = ms.join(',');
+  } else delete o.modulos;
+  if (o.modo === 'kto' && o.lote === 1) { o.lote = 2; avisos.push('KTO necesita al menos 2 ejemplos por lote: uso 2.'); }
+  if (o.parar_si_no_mejora && !o.val && o.n < 30) { avisos.push('Con menos de 30 ejemplos no se separa validación: no se puede parar si no mejora.'); delete o.parar_si_no_mejora; }
+  // seguir entrenando
+  if (o.desde_lora) { o.desde_lora = path.resolve(String(o.desde_lora)); if (!afExiste(path.join(o.desde_lora, 'adapter_config.json'))) throw new Error('«' + o.desde_lora + '» no es la carpeta de un LoRA (falta adapter_config.json).'); }
+  else delete o.desde_lora;
+  if (o.reanudar) { if (!afPasosDe(String(o.reanudar))) throw new Error('El trabajo ' + o.reanudar + ' no tiene puntos de control para reanudar.'); }
+  else delete o.reanudar;
+  for (const k of ['empaquetar', 'solo_respuestas']) if (o[k] == null || o[k] === '') delete o[k]; else o[k] = !!o[k];
+  for (const k of ['rslora', 'sin_ollama', 'gguf', 'solo_lora']) o[k] = !!o[k];
+  o.guardar_lora = o.guardar_lora !== false;
+  o.avisos = avisos;
+  return o;
+}
+// opciones validadas → argumentos de entrenar_local.py
+function afArgs(o, { datos, val, salida, metricas, reanudar } = {}) {
+  const a = ['--zen', '--modo', o.modo, '--datos', datos || o.datos, '--nombre', o.nombre, '--salida', salida || 'salida'];
+  if (val) a.push('--val', val);
+  if (o.hf) a.push('--hf', o.hf); else a.push('--base', o.base);
+  if (o.sistema) a.push('--sistema', o.sistema);
+  if (metricas) a.push('--metricas', metricas);
+  const num = { rango: 'rango', alpha: 'alpha', dropout: 'dropout', lr: 'lr', epocas: 'epocas', pasos_max: 'pasos-max', lote: 'lote', acumular: 'acumular', largo: 'largo',
+    calentamiento: 'calentamiento', peso_decay: 'peso-decay', neftune: 'neftune', beta: 'beta', semilla: 'semilla', eval_cada: 'eval-cada', guardar_cada: 'guardar-cada',
+    parar_si_no_mejora: 'parar-si-no-mejora', pct_val: 'pct-val', programa: 'programa', optim: 'optim', bits: 'bits', cuant: 'cuant', checkpointing: 'checkpointing', modulos: 'modulos' };
+  for (const k in num) if (o[k] != null && o[k] !== '') a.push('--' + num[k], String(o[k]));
+  if (o.empaquetar != null) a.push(o.empaquetar ? '--empaquetar' : '--no-empaquetar');
+  if (o.solo_respuestas != null) a.push(o.solo_respuestas ? '--solo-respuestas' : '--no-solo-respuestas');
+  if (o.rslora) a.push('--rslora');
+  if (o.sin_ollama) a.push('--sin-ollama');
+  if (o.gguf) a.push('--gguf');
+  if (o.solo_lora) a.push('--solo-lora');
+  if (o.guardar_lora === false) a.push('--no-guardar-lora');
+  if (o.desde_lora) a.push('--desde-lora', o.desde_lora);
+  if (reanudar) a.push('--reanudar', reanudar);
+  return a;
+}
+const AF_DEF = registrarTrabajo('afinar', {
+  titulo: (o) => 'Afinar ' + o.nombre + ' (' + o.modo + (o.base ? ' · ' + o.base : o.hf ? ' · ' + o.hf : '') + ')',
+  seccion: 'afinar',
+  gpu: true,
+  validar: afValidar,
+  async correr(o, t) {
+    t.paso('Preparando datos');
+    const r = afLeer(leerTexto(o.datos), o.modo, o.datos);
+    const escribir = (f, filas) => { fs.writeFileSync(f, o.modo === 'sft' ? dsAJSONL(filas) : filas.map((x) => JSON.stringify(x)).join('\n') + (filas.length ? '\n' : '')); return f; };
+    let train = r.filas, val = null;
+    if (o.val) val = afLeer(leerTexto(o.val), o.modo, o.val).filas;
+    else if (o.modo !== 'texto' || r.filas.length >= 10) { const d = dsDividir(r.filas, o.pct_val != null ? o.pct_val : 10, o.semilla || 3407); train = d.train; val = d.val.length ? d.val : null; }
+    const rutas = { datos: escribir(t.F('train.jsonl'), train), val: val ? escribir(t.F('val.jsonl'), val) : null, salida: t.F('salida'), metricas: t.F('metricas.jsonl') };
+    if (o.modo === 'texto' && /\.(txt|md|markdown)$/i.test(o.datos)) { rutas.datos = t.F('texto' + path.extname(o.datos).toLowerCase()); fs.copyFileSync(o.datos, rutas.datos); }
+    if (o.reanudar) rutas.reanudar = afPasosDe(o.reanudar);
+    t.log(train.length + ' ejemplos para entrenar · ' + (val ? val.length : 0) + ' para validar');
+    for (const a of o.avisos || []) t.log('Aviso: ' + a);
+    const vistas = Object.entries(o).filter(([k, v]) => !['avisos', 'sistema', 'n', 'tok_media'].includes(k) && v !== '' && v != null && v !== false).map(([k, v]) => k + '=' + v);
+    t.log('Opciones: ' + vistas.join(' · ') + (o.sistema ? ' · sistema: «' + o.sistema.slice(0, 80) + (o.sistema.length > 80 ? '…' : '') + '»' : ''));
+    const script = await t.script('entrenar_local.py');
+    await t.python(script, afArgs(o, rutas), { gpu: true });
+  },
+});
+AF_DEF._args = afArgs; AF_DEF._leer = afLeer; AF_DEF._tag = afTag; AF_DEF._bases = AF_BASES;
+// zenai afinar --datos datos.jsonl --base qwen2.5:3b --nombre zen-mio [--modo=sft] [--rango=32] [--largo=4096] … → lo lanza en segundo plano
+function cmdAfinar(f) {
+  if (f.ayuda || !f.datos) {
+    out('Uso:  zenai afinar --datos <archivo> --base <modelo de Ollama> --nombre <nombre> [opciones]\n' +
+      '  --modo=sft|texto|dpo|orpo|kto   --hf=<org/modelo>   --val <archivo>   --sistema "<prompt>"\n' +
+      '  --rango=16 --alpha=16 --lr=2e-4 --epocas=2 --lote=2 --acumular=4 --largo=2048 --bits=4 --cuant=q4_k_m\n' +
+      '  --pasos_max=0 --eval_cada=0 --parar_si_no_mejora=0 --beta=0.1 --modulos=todos --programa=cosine --optim=adamw_8bit\n' +
+      dim('  Sigue en segundo plano. Mira cómo va con:  zenai trabajo-estado <id>'));
+    return;
+  }
+  const o = {};
+  for (const [k, v] of Object.entries(f)) { const kk = k.replace(/-/g, '_'); if (['modelo', 'host'].includes(kk)) continue; o[kk] = v === 'true' ? true : v === 'false' ? false : v; }
+  const r = trabajoLanzar('afinar', o), e = trabEstado(r.id), op = leerJSON(path.join(trabDir(r.id), 'opciones.json'), {});
+  for (const a of op.avisos || []) out(dim('  Aviso: ' + a));
+  out(menta('✓ ') + (e.titulo || 'Afinar') + ' en marcha (' + r.id + ').' + dim('\n  Sigue con:  zenai trabajo-estado ' + r.id + '   ·   párala con:  zenai trabajo-parar ' + r.id));
+}
 // trabajos:afinar>>
 
 // <<trabajos:limites
