@@ -6631,7 +6631,7 @@ function cmdMcpInstalar() {
 // ---------- servidor MCP (Claude Code, Codex, Cursor…): zenai mcp ----------
 const MCP_INSTR = 'ZenAI es una app de IA local (Ollama) del usuario. LLAMA PRIMERO a zenai_contexto: en un vistazo te da sus modelos, carpetas conectadas, Mi info, bases de datos, recetas, skills y configuración. ' +
   'Con estas herramientas puedes usar sus modelos locales, buscar en «Mi info» (su base personal), consultar sus bases de datos SQLite, lanzar y vigilar recetas de entrenamiento y preparar, generar y evaluar datos. ' +
-  'Las respuestas de entrenamiento deben venir de modelos locales (zenai_datos_generar, zenai_datos_constitucion) o del propio usuario: no escribas tú las respuestas que el modelo va a aprender.';
+  'Las respuestas de entrenamiento deben venir de modelos locales (zenai_datos_generar, zenai_datos_constitucion) o del propio usuario: no escribas tú las respuestas que el modelo va a aprender.' + ' También tiene regresión múltiple para investigar inversiones con backtest honesto y cartera simulada (empieza por zenai_regresion_datos).';
 const txtJ = (o) => JSON.stringify(o, null, 2);
 // resumen de todo ZenAI en un vistazo (para que un agente se sitúe en segundos)
 async function contextoZenAI(cfg) {
@@ -6833,6 +6833,7 @@ async function main() {
     case 'receta-crear': { let o; try { o = JSON.parse(resto[0] || '{}'); } catch (_) { throw new Error('receta-crear espera un JSON.'); } return out(JSON.stringify(recetaResumen(recetaGuardar(o)))); }
     case 'receta-lista': return out(JSON.stringify(Object.values(recetasTodas()).map(recetaResumen)));
     case 'receta-borrar': { const R = recetaDe(resto[0]); if (!R || R.ejemplo) throw new Error('No se puede borrar esa receta.'); if (!f.si) throw new Error('Añade --si para confirmar.'); fs.rmSync(path.join(CONFIG_DIR, 'recetas', R.nombre), { recursive: true, force: true }); return out('{"borrada":true}'); }
+    case 'regresion': return cmdRegresion(cfg, resto, f);
     case 'afinar': return cmdAfinar(f);
     case 'medir-rechazos': return cmdMedirRechazos(cfg, resto, f);
     case 'trabajo': return trabajoCorrer(cfg, resto[0]);
