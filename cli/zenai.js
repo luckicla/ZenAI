@@ -3009,6 +3009,432 @@ function trabajoBorrar(id) { if (trabPid(id)) throw new Error('Para el trabajo a
 // trabajos:evaluar>>
 
 // <<trabajos:fusionar
+// Fusionar y exportar: mezclar modelos (mergekit), cuantizar, LoRA → modelo, exportar a GGUF y subir a Hugging Face.
+// Las funciones puras van en FZ (las prueba app/test/zt-fusionar.test.js a través de TRABAJOS[tipo].util).
+const FZ = (() => {
+  const METODOS = {
+    linear: { base: false, min: 2, peso: true, densidad: false },
+    slerp: { base: false, min: 2, max: 2, peso: false, densidad: false },
+    task_arithmetic: { base: true, min: 1, peso: true, densidad: false },
+    ties: { base: true, min: 2, peso: true, densidad: true },
+    dare_ties: { base: true, min: 2, peso: true, densidad: true },
+    model_stock: { base: true, min: 2, peso: false, densidad: false },
+  };
+  const DTYPES = ['bfloat16', 'float16', 'float32'];
+  // tipos que admite «ollama create --quantize» (q8_0, q4_K_S y q4_K_M según la documentación de Ollama; el resto solo en algunas versiones)
+  const CUANTS = ['q4_K_S', 'q4_K_M', 'q5_K_M', 'q6_K', 'q8_0'], CUANTS_SEGURAS = ['q4_K_S', 'q4_K_M', 'q8_0'];
+  const esRepoHF = (s) => /^[A-Za-z0-9][\w.-]{0,95}\/[\w.-]{1,96}$/.test(s) && !s.includes('..');
+  const num = (v, def) => (v === '' || v == null ? def : Number(v));
+
+  // modelo para mergekit: repo de Hugging Face (org/nombre) o carpeta con config.json y pesos .safetensors/.bin
+  function refModelo(s, que = 'El modelo') {
+    s = String(s || '').trim();
+    if (!s) throw new Error(que + ' está vacío: pon un repo de Hugging Face (p. ej. Qwen/Qwen2.5-3B-Instruct) o elige una carpeta.');
+    if (path.isAbsolute(s)) {
+      if (!fs.existsSync(s) || !fs.statSync(s).isDirectory()) throw new Error('No existe la carpeta ' + s + '.');
+      if (!fs.existsSync(path.join(s, 'config.json'))) throw new Error('La carpeta ' + s + ' no tiene config.json: elige la carpeta del modelo en formato Hugging Face (la «fusionado» de un entrenamiento, no la del LoRA).');
+      if (!fs.readdirSync(s).some((f) => /\.(safetensors|bin)$/.test(f))) throw new Error('La carpeta ' + s + ' no tiene pesos (.safetensors). ¿Es un LoRA? Para eso usa «LoRA → modelo».');
+      return s;
+    }
+    if (esRepoHF(s)) return s;
+    if (/^[\w.-]+(:[\w.-]+)?$/.test(s)) throw new Error('«' + s + '» parece un modelo de Ollama. Para fusionar hacen falta los pesos originales: pon su repo de Hugging Face (p. ej. Qwen/Qwen2.5-3B-Instruct) o una carpeta safetensors.');
+    throw new Error('«' + s + '» no es un repo de Hugging Face (usuario/modelo) ni una ruta completa a una carpeta.');
+  }
+  // compara config.json de carpetas locales: [{ nombre, cfg }] → '' si casan, o el motivo
+  function compararConfigs(lista) {
+    const clave = (c) => ({ arq: (c.architectures || [])[0] || c.model_type || '?', capas: c.num_hidden_layers, ancho: c.hidden_size, vocab: c.vocab_size });
+    if (lista.length < 2) return '';
+    const a = clave(lista[0].cfg);
+    for (const x of lista.slice(1)) {
+      const b = clave(x.cfg);
+      if (a.arq !== b.arq) return 'No son de la misma arquitectura: ' + lista[0].nombre + ' es ' + a.arq + ' y ' + x.nombre + ' es ' + b.arq + '. Solo se pueden fusionar afinados del mismo modelo base.';
+      if (a.capas !== b.capas || a.ancho !== b.ancho) return 'Tienen distinto tamaño (' + lista[0].nombre + ': ' + a.capas + ' capas de ' + a.ancho + '; ' + x.nombre + ': ' + b.capas + ' capas de ' + b.ancho + '). Elige variantes del mismo tamaño (p. ej. todas de 3B).';
+      if (a.vocab && b.vocab && a.vocab !== b.vocab) return 'El vocabulario no coincide (' + a.vocab + ' frente a ' + b.vocab + ' palabras en ' + x.nombre + '). Suelen ser versiones distintas del modelo base.';
+    }
+    return '';
+  }
+  const leerCfg = (p) => { try { return JSON.parse(fs.readFileSync(path.join(p, 'config.json'), 'utf8')); } catch (_) { return null; } };
+
+  // YAML de mergekit (JSON entre comillas para los textos: es YAML válido y no hay que escapar nada a mano)
+  function yamlMergekit(o) {
+    const q = (s) => JSON.stringify(String(s)), n = (x) => String(+Number(x).toFixed(4));
+    const m = METODOS[o.metodo], L = [];
+    const modelos = o.metodo === 'slerp' || !m.base ? o.modelos : o.modelos.filter((x) => x.modelo !== o.base);
+    L.push('merge_method: ' + o.metodo);
+    const base = o.metodo === 'slerp' ? o.modelos[0].modelo : m.base ? o.base : '';
+    if (base) L.push('base_model: ' + q(base));
+    L.push('models:');
+    for (const x of modelos) {
+      L.push('  - model: ' + q(x.modelo));
+      const p = [];
+      if (m.peso) p.push('weight: ' + n(x.peso ?? 1));
+      if (m.densidad) p.push('density: ' + n(x.densidad ?? 0.5));
+      if (p.length) { L.push('    parameters:'); p.forEach((l) => L.push('      ' + l)); }
+    }
+    const g = [];
+    if (o.metodo === 'slerp') g.push('t: ' + n(o.t ?? 0.5));
+    if (o.metodo === 'linear' || o.metodo === 'ties' || o.metodo === 'dare_ties') g.push('normalize: ' + (o.normalizar !== false));
+    if (o.metodo === 'ties' || o.metodo === 'dare_ties') g.push('int8_mask: true');
+    if (g.length) { L.push('parameters:'); g.forEach((l) => L.push('  ' + l)); }
+    L.push('dtype: ' + (o.dtype || 'bfloat16'));
+    return L.join('\n') + '\n';
+  }
+
+  // ---------- Ollama: nombres, manifiestos y blobs ----------
+  function modelosDirOllama() {
+    if (process.env.OLLAMA_MODELS) return [process.env.OLLAMA_MODELS];
+    const ds = [path.join(os.homedir(), '.ollama', 'models')];
+    if (process.platform === 'linux') ds.push('/usr/share/ollama/.ollama/models', '/var/lib/ollama/.ollama/models');
+    return ds;
+  }
+  // «qwen2.5:3b» → registry.ollama.ai/library/qwen2.5/3b · «usuario/m» → registry.ollama.ai/usuario/m/latest · «hf.co/org/repo:Q4_K_M» → hf.co/org/repo/Q4_K_M
+  function partesNombre(nombre) {
+    let s = String(nombre || '').trim(), tag = 'latest';
+    const i = s.lastIndexOf(':'); if (i > s.lastIndexOf('/')) { tag = s.slice(i + 1); s = s.slice(0, i); }
+    let ps = s.split('/').filter(Boolean);
+    if (!ps.length || ps.some((p) => p === '..' || p === '.' || !/^[\w.-]+$/.test(p)) || !/^[\w.-]+$/.test(tag)) throw new Error('Nombre de modelo no válido: ' + nombre);
+    if (ps.length === 1) ps = ['registry.ollama.ai', 'library', ps[0]];
+    else if (ps.length === 2) ps = ['registry.ollama.ai', ...ps];
+    return [...ps, tag];
+  }
+  const blobRuta = (dir, digest) => path.join(dir, 'blobs', String(digest).replace(':', '-'));
+  // lee el manifiesto de un modelo → { modelo, adaptadores, proyector, template, system, params, license, messages, dir }
+  function leerManifiesto(nombre, dirs = modelosDirOllama()) {
+    const ps = partesNombre(nombre);
+    for (const dir of dirs) {
+      const f = path.join(dir, 'manifests', ...ps);
+      let m; try { m = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { continue; }
+      const r = { dir, modelo: '', adaptadores: [], proyector: '', template: '', system: '', params: {}, license: [], messages: [] };
+      const txt = (l) => { try { return fs.readFileSync(blobRuta(dir, l.digest), 'utf8'); } catch (_) { return ''; } };
+      for (const l of m.layers || []) {
+        const t = String(l.mediaType || '').replace('application/vnd.ollama.image.', '');
+        if (t === 'model') r.modelo = blobRuta(dir, l.digest);
+        else if (t === 'adapter') r.adaptadores.push(blobRuta(dir, l.digest));
+        else if (t === 'projector') r.proyector = blobRuta(dir, l.digest);
+        else if (t === 'template') r.template = txt(l);
+        else if (t === 'system') r.system = txt(l);
+        else if (t === 'license') r.license.push(txt(l));
+        else if (t === 'params') { try { r.params = JSON.parse(txt(l)) || {}; } catch (_) {} }
+        else if (t === 'messages') { try { r.messages = JSON.parse(txt(l)) || []; } catch (_) {} }
+      }
+      if (!r.modelo) throw new Error('El manifiesto de ' + nombre + ' no tiene pesos (¿modelo en la nube o solo de referencia?).');
+      return r;
+    }
+    return null;
+  }
+  const mfQ = (t) => '"""' + String(t).replace(/"""/g, '"') + '"""';
+  // Modelfile para el .gguf exportado (rutas relativas a la carpeta)
+  function modelfileExport(nombre, r, archivos) {
+    const L = ['# Exportado con ZenAI desde «' + nombre + '»', 'FROM ./' + archivos.modelo];
+    for (const a of archivos.adaptadores || []) L.push('ADAPTER ./' + a);
+    if (r.template) L.push('TEMPLATE ' + mfQ(r.template));
+    if (r.system) L.push('SYSTEM ' + mfQ(r.system));
+    for (const [k, v] of Object.entries(r.params || {})) for (const x of [].concat(v)) L.push('PARAMETER ' + k + ' ' + (typeof x === 'string' && /[\s"]/.test(x) ? JSON.stringify(x) : x));
+    for (const m of r.messages || []) if (m && m.role) L.push('MESSAGE ' + m.role + ' ' + mfQ(m.content || ''));
+    for (const l of r.license || []) if (l) L.push('LICENSE ' + mfQ(l));
+    return L.join('\n') + '\n';
+  }
+  const seguro = (s) => String(s).replace(/^registry\.ollama\.ai\/(library\/)?/, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'modelo';
+  // nombre de la variante: «llama3.2:3b-instruct-fp16» + q4_K_M → «llama3.2:3b-instruct-q4_k_m»
+  function nombreVariante(nombre, cuant) {
+    let s = String(nombre).trim(), tag = '';
+    const i = s.lastIndexOf(':'); if (i > s.lastIndexOf('/')) { tag = s.slice(i + 1); s = s.slice(0, i); }
+    tag = tag.replace(/^latest$/i, '').replace(/[-_]?(fp16|f16|bf16|fp32|f32|q\d(_k)?(_[msl])?|q\d_\d)$/i, '');
+    return (s + ':' + (tag ? tag + '-' : '') + cuant).toLowerCase();
+  }
+  const esCuantizado = (nivel) => !!nivel && !/^(f16|f32|bf16|fp16|fp32)$/i.test(String(nivel));
+  // LoRA de PEFT con otra escala: la fuerza del adaptador es lora_alpha / r, así que se multiplica lora_alpha
+  function escalarLora(cfg, escala) {
+    const c = JSON.parse(JSON.stringify(cfg || {})), e = Number(escala);
+    if (!(e > 0)) throw new Error('La escala tiene que ser mayor que 0.');
+    if (c.lora_alpha == null) throw new Error('adapter_config.json no tiene lora_alpha: no es un LoRA de PEFT.');
+    c.lora_alpha = +(c.lora_alpha * e).toFixed(6);
+    if (c.alpha_pattern && typeof c.alpha_pattern === 'object') for (const k in c.alpha_pattern) c.alpha_pattern[k] = +(c.alpha_pattern[k] * e).toFixed(6);
+    return c;
+  }
+  // busca zenai.json (lo deja el entrenamiento) junto a una carpeta o en sus padres → { base, hf, sistema, … }
+  function infoEntreno(p) {
+    let d = p && fs.existsSync(p) && fs.statSync(p).isDirectory() ? p : path.dirname(p || '.');
+    for (let k = 0; k < 3; k++) { const j = leerJSON(path.join(d, 'zenai.json'), null); if (j) return j; d = path.dirname(d); }
+    return null;
+  }
+  // README (model card) en español para Hugging Face
+  function tarjetaModelo({ repo, info = {}, descripcion = '', yaml = '', archivos = [] }) {
+    const nombre = repo.split('/').pop(), gguf = archivos.some((f) => /\.gguf$/i.test(f)), peft = archivos.includes('adapter_config.json');
+    const meta = ['---', 'language:', '- es'];
+    if (info.hf) meta.push('base_model: ' + info.hf);
+    meta.push('tags:', '- zenai', ...(yaml ? ['- mergekit', '- merge'] : []), ...(peft ? ['- lora', '- peft'] : []), ...(gguf ? ['- gguf'] : []));
+    if (peft) meta.push('library_name: peft');
+    meta.push('---');
+    const L = [meta.join('\n'), '', '# ' + nombre, '', descripcion || 'Modelo preparado en local con [ZenAI](https://github.com/luckicla/ZenAI).', ''];
+    if (info.hf || info.base) L.push('- **Modelo base:** ' + (info.hf || info.base));
+    if (info.modo) L.push('- **Entrenamiento:** ' + ({ sft: 'ajuste fino con conversaciones (SFT)', texto: 'continuación de texto', dpo: 'preferencias (DPO)' }[info.modo] || info.modo) + ' con LoRA');
+    if (info.metodo) L.push('- **Fusión:** ' + info.metodo + ' con mergekit');
+    if (gguf) L.push('- **Formato:** GGUF (llama.cpp, Ollama, LM Studio)');
+    else if (peft) L.push('- **Formato:** adaptador LoRA de PEFT');
+    else L.push('- **Formato:** safetensors (Transformers)');
+    if (info.sistema) L.push('', '## Prompt de sistema', '', 'Rinde mejor con el mismo prompt de sistema que se usó al entrenarlo:', '', '```', info.sistema, '```');
+    if (yaml) L.push('', '## Configuración de la fusión', '', '```yaml', yaml.trim(), '```');
+    L.push('', '## Cómo usarlo', '');
+    if (gguf) L.push('Con Ollama: descarga la carpeta y ejecuta `ollama create ' + nombre.toLowerCase() + ' -f Modelfile`, o directamente `ollama run hf.co/' + repo + '`.');
+    else if (peft) L.push('```python', 'from peft import AutoPeftModelForCausalLM', 'model = AutoPeftModelForCausalLM.from_pretrained("' + repo + '")', '```');
+    else L.push('```python', 'from transformers import AutoModelForCausalLM, AutoTokenizer', 'tok = AutoTokenizer.from_pretrained("' + repo + '")', 'model = AutoModelForCausalLM.from_pretrained("' + repo + '")', '```');
+    L.push('', '## Limitaciones', '', 'Hereda las limitaciones y la licencia del modelo base. Revisa sus respuestas antes de usarlas en algo importante.', '');
+    return L.join('\n');
+  }
+  const nombreOllamaOk = (s) => /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)?(:[\w.-]+)?$/i.test(String(s || ''));
+  return { METODOS, DTYPES, CUANTS, CUANTS_SEGURAS, esRepoHF, num, refModelo, compararConfigs, leerCfg, yamlMergekit, modelosDirOllama, partesNombre, blobRuta, leerManifiesto, modelfileExport, seguro, nombreVariante, esCuantizado, escalarLora, infoEntreno, tarjetaModelo, nombreOllamaOk, mfQ };
+})();
+
+// lanza «ollama <args>» y vuelca su salida al registro (sus barras de progreso usan \r)
+function fzOllama(args, t, ultimo) {
+  const bin = binarioOllama(); if (!bin) throw new Error('No encuentro el programa de Ollama en este equipo (hace falta para importar desde archivos).');
+  return new Promise((ok, ko) => {
+    const p = spawn(bin, args, { cwd: t.dir, windowsHide: true, env: { ...process.env, OLLAMA_HOST: HOST } });
+    let txt = '';
+    const ver = (d) => { const s = d.toString('utf8'); txt = (txt + s).slice(-4000); for (const l of s.split(/\r?\n|\r/)) if (l.trim()) { const m = /(\d+)%/.exec(l); if (m && ultimo) t.progreso(ultimo(+m[1] / 100), l.trim()); } };
+    p.stdout.on('data', ver); p.stderr.on('data', ver);
+    const parar = () => { try { p.kill(); } catch (_) {} }; t.signal.addEventListener('abort', parar);
+    p.on('error', ko);
+    p.on('close', (c) => { t.signal.removeEventListener('abort', parar); t.log(txt.replace(/\r/g, '\n').split('\n').filter((l) => l.trim()).slice(-8).join('\n')); c === 0 ? ok(txt) : ko(new Error(fzErrorOllama(txt))); });
+  });
+}
+function fzErrorOllama(txt) {
+  const s = String(txt || '');
+  if (/only supported for F16 and F32|quantiz.*(not supported|unsupported)|unsupported quantization/i.test(s)) return 'Ollama no puede cuantizar este origen a ese tipo. Usa q4_K_M, q4_K_S o q8_0 y un origen en 16 bits (fp16/bf16).';
+  if (/unsupported architecture|unknown architecture/i.test(s)) return 'Ollama no sabe importar esta arquitectura desde safetensors. Conviértela antes a GGUF (llama.cpp) y vuelve a intentarlo.';
+  if (/no space left/i.test(s)) return 'No queda espacio en el disco.';
+  const ult = s.replace(/\r/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean).pop() || '';
+  return 'Ollama no pudo crear el modelo' + (ult ? ': ' + ult.replace(/^Error:\s*/i, '') : '.');
+}
+// /api/create con progreso (para crear desde un modelo que ya está en Ollama)
+async function fzCrear(cuerpo, t, tramo = (x) => x) {
+  const r = await api('/api/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...cuerpo, stream: true }), signal: t.signal });
+  if (!r.ok) { let m = ''; try { m = (await r.json()).error; } catch (_) {} throw new Error(fzErrorOllama(m || ('HTTP ' + r.status))); }
+  let error = '', ultimo = '';
+  await leerNDJSON(r, (o) => {
+    if (o.error) error = o.error;
+    if (o.status && o.status !== ultimo) { ultimo = o.status; t.log('  ' + o.status); }
+    if (o.total) t.progreso(tramo(Math.min(1, (o.completed || 0) / o.total)), o.status);
+  });
+  if (error) throw new Error(fzErrorOllama(error));
+}
+async function fzShow(nombre) {
+  const r = await api('/api/show', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: nombre }) });
+  if (!r.ok) throw new Error('No encuentro «' + nombre + '» en Ollama. Descárgalo antes o revisa el nombre.');
+  return r.json();
+}
+async function fzTam(nombre) {
+  try { const r = await (await api('/api/tags')).json(); const m = (r.models || []).find((x) => x.name === nombre || x.name === nombre + ':latest'); return m ? +(m.size / 1e9).toFixed(2) : null; } catch (_) { return null; }
+}
+function fzCuant(c, permitirF16 = true) {
+  if (!c || (permitirF16 && /^f16$/i.test(c))) return '';
+  const k = FZ.CUANTS.find((x) => x.toLowerCase() === String(c).toLowerCase());
+  if (!k) throw new Error('Cuantización no válida: ' + c + '. Elige ' + FZ.CUANTS.join(', ') + '.');
+  return k;
+}
+
+registrarTrabajo('fusionar-modelos', {
+  seccion: 'fusionar', gpu: false, util: FZ,
+  titulo: (o) => 'Fusionar ' + o.modelos.length + ' modelos (' + o.metodo + ') → ' + o.nombre,
+  validar(o) {
+    const m = FZ.METODOS[o.metodo];
+    if (!m) throw new Error('Método no válido. Elige: ' + Object.keys(FZ.METODOS).join(', ') + '.');
+    const ls = (Array.isArray(o.modelos) ? o.modelos : []).filter((x) => x && String(x.modelo || '').trim());
+    o.modelos = ls.map((x, i) => {
+      const r = { modelo: FZ.refModelo(x.modelo, 'El modelo ' + (i + 1)) };
+      if (m.peso) { r.peso = FZ.num(x.peso, 1); if (!Number.isFinite(r.peso) || r.peso < -2 || r.peso > 5) throw new Error('El peso de ' + r.modelo + ' tiene que estar entre -2 y 5.'); }
+      if (m.densidad) { r.densidad = FZ.num(x.densidad, 0.5); if (!(r.densidad > 0 && r.densidad <= 1)) throw new Error('La densidad de ' + r.modelo + ' va de 0,05 a 1 (0,5 = se queda con la mitad de los cambios).'); }
+      return r;
+    });
+    if (new Set(o.modelos.map((x) => x.modelo)).size !== o.modelos.length) throw new Error('Hay un modelo repetido en la lista.');
+    if (m.base) { o.base = FZ.refModelo(o.base, 'El modelo base'); } else delete o.base;
+    const sinBase = m.base ? o.modelos.filter((x) => x.modelo !== o.base) : o.modelos;
+    if (o.metodo === 'slerp' && o.modelos.length !== 2) throw new Error('SLERP mezcla exactamente 2 modelos. Para más, usa linear, ties o dare_ties.');
+    if (sinBase.length < m.min) throw new Error(o.metodo + ' necesita al menos ' + m.min + ' modelo' + (m.min > 1 ? 's' : '') + (m.base ? ' además del base' : '') + '.');
+    if (m.peso && o.metodo === 'linear' && !o.modelos.some((x) => x.peso > 0)) throw new Error('Al menos un peso tiene que ser mayor que 0.');
+    if (o.metodo === 'slerp') { o.t = FZ.num(o.t, 0.5); if (!(o.t >= 0 && o.t <= 1)) throw new Error('t va de 0 (todo el primero) a 1 (todo el segundo).'); } else delete o.t;
+    o.dtype = o.dtype || 'bfloat16'; if (!FZ.DTYPES.includes(o.dtype)) throw new Error('dtype no válido: ' + o.dtype);
+    o.cuant = fzCuant(o.cuant || 'q4_K_M');
+    o.nombre = nombreZen(o.nombre || 'fusion'); if (!o.nombre) throw new Error('Ponle un nombre al modelo.');
+    o.normalizar = o.normalizar !== false;
+    const locales = [...(o.base ? [o.base] : []), ...o.modelos.map((x) => x.modelo)].filter((p) => path.isAbsolute(p)).map((p) => ({ nombre: path.basename(p), cfg: FZ.leerCfg(p) })).filter((x) => x.cfg);
+    const mal = FZ.compararConfigs(locales); if (mal) throw new Error(mal);
+    return o;
+  },
+  async correr(o, t) {
+    t.paso('Preparar');
+    const yml = FZ.yamlMergekit(o); fs.writeFileSync(t.F('config.yml'), yml); t.log(yml);
+    const script = await t.script('fusionar.py');
+    const refs = [...new Set([...(o.base ? [o.base] : []), ...o.modelos.map((x) => x.modelo)])];
+    await t.python(script, ['--config', t.F('config.yml'), '--salida', t.F('salida'), '--nombre', o.nombre, '--cuant', o.cuant || 'f16', '--sistema', o.sistema || '', '--metodo', o.metodo, '--modelos', JSON.stringify(refs)], { paquetes: ['mergekit'], gpu: false });
+    const tam = await fzTam(o.nombre);
+    const e = trabEstado(t.id).resultado || {};
+    t.resultado({ ...e, modelo: o.nombre, carpeta: t.F('salida'), metodo: o.metodo, cuant: o.cuant || 'f16', ...(tam ? { tam_gb: tam } : {}) });
+  },
+});
+
+registrarTrabajo('cuantizar', {
+  seccion: 'fusionar', gpu: false, util: FZ,
+  titulo: (o) => 'Cuantizar ' + (o.modelo || path.basename(o.ruta || '')) + ' → ' + o.cuants.join(', '),
+  validar(o) {
+    o.origen = o.origen || 'ollama';
+    if (o.origen === 'ollama') { o.modelo = String(o.modelo || '').trim(); if (!FZ.nombreOllamaOk(o.modelo)) throw new Error('Elige el modelo de Ollama que quieres cuantizar.'); delete o.ruta; }
+    else if (o.origen === 'carpeta' || o.origen === 'gguf') {
+      const p = String(o.ruta || '');
+      if (!p || !path.isAbsolute(p) || !fs.existsSync(p)) throw new Error(o.origen === 'gguf' ? 'Elige el archivo .gguf (en 16 bits).' : 'Elige la carpeta del modelo (safetensors).');
+      if (o.origen === 'gguf' && !/\.gguf$/i.test(p)) throw new Error('El archivo tiene que ser .gguf.');
+      if (o.origen === 'carpeta' && !(fs.statSync(p).isDirectory() && fs.existsSync(path.join(p, 'config.json')))) throw new Error('Esa carpeta no tiene config.json: elige la carpeta del modelo en formato Hugging Face.');
+      if (o.origen === 'gguf' && /[-_.](q\d|iq\d)/i.test(path.basename(p))) throw new Error('Ese .gguf ya parece cuantizado (' + path.basename(p) + '). Ollama solo cuantiza desde 16 o 32 bits.');
+      delete o.modelo;
+    } else throw new Error('Origen no válido.');
+    o.cuants = [...new Set([].concat(o.cuants || []).map((c) => fzCuant(c, false)))];
+    if (!o.cuants.length) throw new Error('Marca al menos una cuantización.');
+    const pref = String(o.prefijo || '').trim();
+    o.nombres = o.cuants.map((c) => pref ? nombreZen(pref) + ':' + c.toLowerCase() : o.modelo ? FZ.nombreVariante(o.modelo, c) : nombreZen(path.basename(o.ruta).replace(/\.gguf$/i, '')) + ':' + c.toLowerCase());
+    o.nombres.forEach((n) => { if (!FZ.nombreOllamaOk(n)) throw new Error('El nombre ' + n + ' no vale para Ollama.'); });
+    if (o.modelo && o.nombres.includes(o.modelo.toLowerCase())) throw new Error('La variante tendría el mismo nombre que el original. Pon un prefijo.');
+    return o;
+  },
+  async correr(o, t) {
+    const hechas = [];
+    if (o.origen === 'ollama') {
+      t.paso('Comprobar ' + o.modelo);
+      const inf = await fzShow(o.modelo), nivel = inf.details && inf.details.quantization_level;
+      if (FZ.esCuantizado(nivel)) throw new Error('«' + o.modelo + '» ya está cuantizado (' + nivel + ') y Ollama solo cuantiza desde 16 o 32 bits. Descarga su versión fp16 (p. ej. ' + o.modelo.replace(/:.*$/, '') + ':<tamaño>-instruct-fp16) o usa una carpeta safetensors.');
+    }
+    let mf = '';
+    if (o.origen !== 'ollama') { mf = t.F('Modelfile'); fs.writeFileSync(mf, 'FROM ' + o.ruta + '\n'); }
+    for (let i = 0; i < o.cuants.length; i++) {
+      const c = o.cuants[i], n = o.nombres[i], tramo = (x) => (i + x) / o.cuants.length;
+      t.paso('Cuantizar a ' + c + ' (' + (i + 1) + ' de ' + o.cuants.length + ')'); t.progreso(tramo(0), n);
+      if (o.origen === 'ollama') await fzCrear({ model: n, from: o.modelo, quantize: c }, t, tramo);
+      else await fzOllama(['create', n, '-f', mf, '--quantize', c], t, tramo);
+      hechas.push({ nombre: n, cuant: c, tam_gb: await fzTam(n) });
+      t.resultado({ variantes: hechas });
+    }
+    t.log('\nListo: ' + hechas.map((h) => h.nombre + (h.tam_gb ? ' (' + h.tam_gb + ' GB)' : '')).join(', '));
+  },
+});
+
+registrarTrabajo('lora-a-modelo', {
+  seccion: 'fusionar', gpu: false, util: FZ,
+  titulo: (o) => 'LoRA → ' + o.nombre,
+  validar(o) {
+    const p = String(o.adaptador || '');
+    if (!p || !path.isAbsolute(p) || !fs.existsSync(p)) throw new Error('Elige el adaptador: un archivo .gguf o la carpeta «lora» del entrenamiento.');
+    const dir = fs.statSync(p).isDirectory();
+    if (dir && !fs.existsSync(path.join(p, 'adapter_config.json'))) throw new Error('Esa carpeta no tiene adapter_config.json. Elige la carpeta «lora» que deja el entrenamiento.');
+    if (!dir && !/\.gguf$/i.test(p)) throw new Error('El adaptador tiene que ser un .gguf o una carpeta de PEFT.');
+    o.formato = dir ? 'peft' : 'gguf';
+    o.escala = FZ.num(o.escala, 1);
+    if (!(o.escala > 0 && o.escala <= 4)) throw new Error('La escala va de 0,1 a 4 (1 = como se entrenó).');
+    if (o.formato === 'gguf' && o.escala !== 1) throw new Error('Ollama no deja cambiar la escala de un LoRA .gguf. Déjala en 1 o usa la carpeta de PEFT.');
+    o.base = String(o.base || '').trim(); if (!FZ.nombreOllamaOk(o.base)) throw new Error('Elige el modelo base: el mismo con el que se entrenó el LoRA.');
+    o.nombre = nombreZen(o.nombre || path.basename(dir ? path.dirname(p) : p).replace(/\.gguf$/i, '')); if (!o.nombre) throw new Error('Ponle un nombre al modelo.');
+    return o;
+  },
+  async correr(o, t) {
+    t.paso('Preparar el adaptador');
+    let ad = o.adaptador, sistema = o.sistema || '';
+    const inf = FZ.infoEntreno(o.adaptador);
+    if (inf) {
+      if (!sistema && inf.sistema) { sistema = inf.sistema; t.log('Uso el prompt de sistema del entrenamiento (zenai.json).'); }
+      if (inf.base && inf.base !== o.base) t.log('Ojo: el LoRA se entrenó sobre ' + inf.base + ' y lo estás poniendo sobre ' + o.base + '. Si no es el mismo modelo, saldrá basura.');
+    }
+    if (o.formato === 'peft') {
+      const cfg = leerJSON(path.join(ad, 'adapter_config.json'), {});
+      if (cfg.base_model_name_or_path) t.log('Base del adaptador: ' + cfg.base_model_name_or_path);
+      if (o.escala !== 1) {
+        const dest = t.F('adaptador'); fs.mkdirSync(dest, { recursive: true });
+        for (const f of fs.readdirSync(ad)) if (/^adapter_model\.(safetensors|bin)$/.test(f)) fs.copyFileSync(path.join(ad, f), path.join(dest, f));
+        fs.writeFileSync(path.join(dest, 'adapter_config.json'), JSON.stringify(FZ.escalarLora(cfg, o.escala), null, 2));
+        t.log('Escala ×' + o.escala + ': lora_alpha ' + cfg.lora_alpha + ' → ' + +(cfg.lora_alpha * o.escala).toFixed(6));
+        ad = dest;
+      }
+    }
+    const mf = t.F('Modelfile');
+    fs.writeFileSync(mf, 'FROM ' + o.base + '\nADAPTER ' + ad + '\n' + (sistema ? 'SYSTEM ' + FZ.mfQ(sistema) + '\n' : ''));
+    t.paso('Crear ' + o.nombre + ' en Ollama'); t.progreso(0.3);
+    try { await fzOllama(['create', o.nombre, '-f', mf], t); }
+    catch (e) { throw new Error(e.message + ' Comprueba que el LoRA se entrenó sobre ' + o.base + (o.formato === 'peft' ? ' y que Ollama admite adaptadores safetensors de esa arquitectura (Llama, Mistral, Gemma); si no, conviértelo a .gguf.' : '.')); }
+    t.resultado({ modelo: o.nombre, base: o.base, escala: o.escala, tam_gb: await fzTam(o.nombre) });
+  },
+});
+
+registrarTrabajo('exportar-gguf', {
+  seccion: 'fusionar', gpu: false, util: FZ,
+  titulo: (o) => 'Exportar ' + o.modelo + ' a GGUF',
+  validar(o) {
+    o.modelo = String(o.modelo || '').trim(); if (!FZ.nombreOllamaOk(o.modelo)) throw new Error('Elige el modelo de Ollama que quieres exportar.');
+    if (!esLocal()) throw new Error('Para exportar, Ollama tiene que estar en este equipo.');
+    const d = String(o.carpeta || ''); if (!d || !path.isAbsolute(d) || !fs.existsSync(d) || !fs.statSync(d).isDirectory()) throw new Error('Elige la carpeta donde guardarlo.');
+    return o;
+  },
+  async correr(o, t) {
+    t.paso('Buscar los archivos de ' + o.modelo);
+    let r = FZ.leerManifiesto(o.modelo);
+    if (!r) {                                          // Ollama guarda los modelos en otro sitio (OLLAMA_MODELS): se lo preguntamos a él
+      const inf = await fzShow(o.modelo), from = (/^FROM\s+(.+)$/m.exec(inf.modelfile || '') || [])[1] || '';
+      if (!path.isAbsolute(from.trim()) || !fs.existsSync(from.trim())) throw new Error('No encuentro los archivos de «' + o.modelo + '» en este equipo.');
+      const params = {}; for (const l of String(inf.parameters || '').split('\n')) { const m = /^(\S+)\s+(.+)$/.exec(l.trim()); if (m) { const v = m[2].replace(/^"(.*)"$/, '$1'); if (m[1] === 'stop') (params.stop = params.stop || []).push(v); else params[m[1]] = /^-?\d+(\.\d+)?$/.test(v) ? +v : v; } }
+      r = { modelo: from.trim(), adaptadores: (inf.modelfile.match(/^ADAPTER\s+(.+)$/gm) || []).map((l) => l.replace(/^ADAPTER\s+/, '').trim()).filter((x) => fs.existsSync(x)), template: inf.template || '', system: inf.system || '', params, license: inf.license ? [inf.license] : [], messages: inf.messages || [] };
+    }
+    const fd = fs.openSync(r.modelo, 'r'), mag = Buffer.alloc(4); fs.readSync(fd, mag, 0, 4, 0); fs.closeSync(fd);
+    if (mag.toString('latin1') !== 'GGUF') throw new Error('Los pesos de «' + o.modelo + '» no están en formato GGUF (¿modelo de otro motor?).');
+    const nom = FZ.seguro(o.modelo), dest = path.join(o.carpeta, nom);
+    if (fs.existsSync(dest)) throw new Error('Ya existe ' + dest + '. Bórrala o elige otra carpeta.');
+    fs.mkdirSync(dest, { recursive: true });
+    const archivos = { modelo: nom + '.gguf', adaptadores: r.adaptadores.map((_, i) => nom + '-adaptador-' + (i + 1) + '.gguf') };
+    const copias = [[r.modelo, archivos.modelo], ...r.adaptadores.map((a, i) => [a, archivos.adaptadores[i]])];
+    if (r.proyector) copias.push([r.proyector, nom + '-vision.gguf']);
+    const total = copias.reduce((s, [a]) => s + fs.statSync(a).size, 0); let hecho = 0;
+    t.paso('Copiar ' + (total / 1e9).toFixed(1) + ' GB');
+    for (const [src, n] of copias) {
+      await new Promise((ok, ko) => {
+        const rs = fs.createReadStream(src), ws = fs.createWriteStream(path.join(dest, n));
+        const parar = () => rs.destroy(new Error('Parado.')); t.signal.addEventListener('abort', parar);
+        rs.on('data', (d) => { hecho += d.length; t.progreso(total ? hecho / total : 1, n); });
+        rs.on('error', ko); ws.on('error', ko); ws.on('finish', () => { t.signal.removeEventListener('abort', parar); ok(); });
+        rs.pipe(ws);
+      });
+    }
+    let mfTxt = FZ.modelfileExport(o.modelo, r, archivos);
+    if (r.proyector) mfTxt = mfTxt.replace(/^(FROM .*)$/m, '$1\nFROM ./' + nom + '-vision.gguf');
+    fs.writeFileSync(path.join(dest, 'Modelfile'), mfTxt);
+    t.resultado({ carpeta: dest, archivo: path.join(dest, archivos.modelo), tam_gb: +(total / 1e9).toFixed(2) });
+    t.log('Guardado en ' + dest + '\nPara usarlo en otro equipo:  ollama create ' + nom.toLowerCase() + ' -f Modelfile');
+  },
+});
+
+registrarTrabajo('exportar-hf', {
+  seccion: 'fusionar', gpu: false, util: FZ,
+  titulo: (o) => 'Subir a Hugging Face: ' + o.repo,
+  validar(o) {
+    const d = String(o.carpeta || ''); if (!d || !path.isAbsolute(d) || !fs.existsSync(d) || !fs.statSync(d).isDirectory()) throw new Error('Elige la carpeta del modelo que quieres subir.');
+    if (!fs.readdirSync(d).some((f) => /\.(safetensors|gguf|bin)$/.test(f) || f === 'adapter_config.json')) throw new Error('En esa carpeta no hay pesos (.safetensors, .gguf) ni un adaptador LoRA.');
+    o.repo = String(o.repo || '').trim(); if (!FZ.esRepoHF(o.repo)) throw new Error('El repositorio va como usuario/nombre (p. ej. ana/mi-modelo-3b).');
+    const tok = String(o.token || '').trim(); delete o.token;
+    if (!/^hf_[A-Za-z0-9]{20,}$/.test(tok)) throw new Error('Pega un token de Hugging Face con permiso de escritura (empieza por hf_). Créalo en huggingface.co/settings/tokens.');
+    process.env.HF_TOKEN = tok;                       // solo en memoria: lo hereda el proceso del trabajo y nunca va a opciones.json ni al registro
+    o.privado = o.privado !== false;
+    o.tarjeta = o.tarjeta !== false;
+    o.descripcion = String(o.descripcion || '').slice(0, 2000);
+    return o;
+  },
+  async correr(o, t) {
+    if (!process.env.HF_TOKEN) throw new Error('Falta el token de Hugging Face (no se guarda en disco: vuelve a lanzar la subida).');
+    let readme = '';
+    if (o.tarjeta && !fs.existsSync(path.join(o.carpeta, 'README.md'))) {
+      const inf = FZ.infoEntreno(o.carpeta) || {}, yml = ['config.yml', 'mergekit_config.yml'].map((f) => path.join(o.carpeta, f)).find((f) => fs.existsSync(f));
+      readme = t.F('README.md');
+      fs.writeFileSync(readme, FZ.tarjetaModelo({ repo: o.repo, info: inf, descripcion: o.descripcion, yaml: yml ? fs.readFileSync(yml, 'utf8') : '', archivos: fs.readdirSync(o.carpeta) }));
+      t.log('Ficha del modelo (README.md) creada en la carpeta del trabajo.');
+    }
+    const script = await t.script('subir_hf.py');
+    await t.python(script, ['--carpeta', o.carpeta, '--repo', o.repo, '--privado', o.privado ? '1' : '0', '--readme', readme], { paquetes: ['huggingface_hub'], gpu: false });
+  },
+});
 // trabajos:fusionar>>
 
 // <<trabajos:planificar

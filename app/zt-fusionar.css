@@ -1,0 +1,10 @@
+/* Entrenar › Fusionar y exportar: lista de modelos de la fusión y estimación de cuantizaciones */
+.ztfz-exp{padding:0 16px 8px}
+.ztfz-lista{padding:4px 16px 12px;display:flex;flex-direction:column;gap:6px}
+.ztfz-cab,.ztfz-fila{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px 30px;gap:8px;align-items:center}
+.ztfz-cab{font-size:12px}
+.ztfz-lista [hidden]{visibility:hidden;display:block}
+.ztfz-lista .ztfz-mas{align-self:flex-start}
+.ztfz-lista .ztfz-mas[hidden]{display:none}
+.ztfz-est{padding:0 16px 12px}
+.ztfz-est .ztt{margin:8px 0}
