@@ -54,7 +54,7 @@ function guardarConfig(cfg) {
 // ---------- args ----------
 function parseArgs(argv) {
   const a = { _: [], flags: {} };
-  const conValor = new Set(['-m', '--modelo', '--model', '--host', '--datos', '--base', '--nombre', '--sistema', '--temp', '--tipo', '-s', '--skill', '--var',
+  const conValor = new Set(['--archivo', '--tokens', '-m', '--modelo', '--model', '--host', '--datos', '--base', '--nombre', '--sistema', '--temp', '--tipo', '-s', '--skill', '--var',
     '--salida', '--profesor', '--n', '--val', '--formato', '--juez', '--contra', '--max', '--constitucion', '--revisor', '--emb', '--k', '--tabla', '--trozo', '--estilo', '--titulo', '--fuentes']);
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i];
@@ -3802,6 +3802,7 @@ async function main() {
     case 'receta-crear': { let o; try { o = JSON.parse(resto[0] || '{}'); } catch (_) { throw new Error('receta-crear espera un JSON.'); } return out(JSON.stringify(recetaResumen(recetaGuardar(o)))); }
     case 'receta-lista': return out(JSON.stringify(Object.values(recetasTodas()).map(recetaResumen)));
     case 'receta-borrar': { const R = recetaDe(resto[0]); if (!R || R.ejemplo) throw new Error('No se puede borrar esa receta.'); if (!f.si) throw new Error('Añade --si para confirmar.'); fs.rmSync(path.join(CONFIG_DIR, 'recetas', R.nombre), { recursive: true, force: true }); return out('{"borrada":true}'); }
+    case 'medir-rechazos': return cmdMedirRechazos(cfg, resto, f);
     case 'trabajo': return trabajoCorrer(cfg, resto[0]);
     case 'trabajo-fondo': { let o; try { o = JSON.parse(resto[1] || '{}'); } catch (_) { throw new Error('trabajo-fondo <tipo> <json>: el JSON no es válido.'); } return out(JSON.stringify(trabajoLanzar(resto[0], o))); }
     case 'trabajo-estado': return out(JSON.stringify(trabajoInfo(resto[0], Number(f.max) || 60)));

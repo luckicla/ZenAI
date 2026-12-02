@@ -694,3 +694,4 @@ html[data-style=cyber] .zq,html[data-style=cyber] .zq-o{border-radius:3px}
 @media (max-width:900px){.zttabs button span{display:none}.zttabs button{padding:0 9px}.zttabs button.on span{display:inline}}
 @media (prefers-reduced-motion:reduce){.ztj-bar i,.ztmas>summary::before{transition:none}}
 .ztp>.group{margin-bottom:14px}
+.ztp>.note{margin:0 0 14px}.ztp>.ztt{margin-bottom:14px}
