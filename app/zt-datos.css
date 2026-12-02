@@ -1,0 +1,8 @@
+/* Entrenar › Datos */
+.ztd-seg{display:flex;flex-wrap:wrap;margin:4px 0 12px}
+.ztd-seg button{display:inline-flex;align-items:center;gap:6px}
+.ztd-seg button .i{width:14px;height:14px}
+.ztd-res{margin:6px 0}
+.ztd-h{margin:12px 0 6px;font-size:13px}
+.ztd-ruta{display:flex;align-items:center;gap:8px;margin:8px 0;min-width:0}
+.ztd-ruta code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
