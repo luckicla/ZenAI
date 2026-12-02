@@ -12,6 +12,7 @@ ZenAI es una app de escritorio (Electron 31, Node 20) y un comando de terminal (
 | `app/ui.js` | `ZUI`: toasts, menús, `sheet()` (hojas modales), `confirmAt()`, iconos (`<symbol id="i-…">` en index.html). |
 | `app/zweb.js` | Internet en el chat: herramientas `buscar_web`/`leer_web`, modo RAG, tarjetas de herramientas y fuentes. |
 | `app/zcarpetas.js` + `app/carpetas.js` | Carpetas conectadas: herramientas de archivos para el modelo (interfaz) y lógica con comprobación de rutas (sin Electron). |
+| `app/opencode.js` + `app/zopencode.js` | OpenCode (opencode.ai): detección, instalación, configuración para Ollama con el MCP de zenai, `opencode run --format json` → formato del chat (sin Electron); chip `#oc-chip` y Ajustes › OpenCode. |
 | `app/zpreguntas.js` | Herramienta `preguntar_usuario`: tarjeta con opciones dentro del mensaje. |
 | `app/zskills.js`, `app/skills.js`, `app/plugins.js`, `app/plugin-host.html` | Tienda de skills (prompts) y plugins (herramientas en un iframe aislado). |
 | `app/web.js`, `app/memoria.js`, `app/errores.js`, `app/rendimiento.js` | Lógica compartida con la CLI (ver «Bloques sync»). |
@@ -39,6 +40,7 @@ ZenAI es una app de escritorio (Electron 31, Node 20) y un comando de terminal (
 node app/test/backend.test.js      # lógica de la app (web, skills, plugins, memoria…)
 node app/test/herramientas.test.js # Mi info, datasets, bd, recetas, carpetas, MCP (Ollama simulado)
 node app/test/rendimiento.test.js
+node app/test/opencode.test.js     # OpenCode: configuración, eventos JSON, binario falso
 node app/test/sync-cli.js          # copia los bloques sync a la CLI
 ```
 
@@ -48,4 +50,4 @@ Cada push a `main` (salvo cambios solo en `docs/`, `notas/` o `.md`) crea una re
 
 ## Datos del usuario
 
-`~/.zenai/`: `config.json`, `yo/` (Mi info), `bd/` (SQLite), `recetas/`, `py/` (Python con Unsloth), `carpetas.json`, `copias/`, `claude-mcp.json`.
+`~/.zenai/`: `config.json`, `yo/` (Mi info), `bd/` (SQLite), `recetas/`, `py/` (Python con Unsloth), `carpetas.json`, `copias/`, `claude-mcp.json`, `opencode.json` (configuración de OpenCode que genera ZenAI; la del usuario no se toca), `opencode-ajustes.json`.

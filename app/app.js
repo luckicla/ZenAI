@@ -53,9 +53,15 @@ const bw = (i, pct) => i.style.setProperty('--p', String(Math.max(0, Math.min(10
 const mdl = n => String(n || '').replace(/:latest$/, '');
 function startStream(path, body, cb) {
   const id = uid();
-  const zc = body && body.zclaude;                // chat con Claude Code: mismo formato de eventos, otro motor
-  handlers.set(id, d => { if (zc) for (const it of d.items) if (it.claude_session) { zc.chat.claudeSession = it.claude_session; if (chats.includes(zc.chat)) persist(); } cb(d); if (d.done) handlers.delete(id); });
-  const p = zc ? call('claude:stream', id, { messages: body.messages, sesion: zc.chat.claudeSession || '', carpetas: !!zc.chat.fs }) : call('stream', id, path, body);
+  const zc = body && body.zclaude, zo = body && body.zoc;   // chat con Claude Code u OpenCode: mismo formato de eventos, otro motor
+  handlers.set(id, d => {
+    if (zc) for (const it of d.items) if (it.claude_session) { zc.chat.claudeSession = it.claude_session; if (chats.includes(zc.chat)) persist(); }
+    if (zo) for (const it of d.items) if (it.oc_session) { zo.chat.ocSession = it.oc_session; if (chats.includes(zo.chat)) persist(); }
+    cb(d); if (d.done) handlers.delete(id);
+  });
+  const p = zc ? call('claude:stream', id, { messages: body.messages, sesion: zc.chat.claudeSession || '', carpetas: !!zc.chat.fs })
+    : zo ? call('opencode:stream', id, { messages: body.messages, sesion: zo.chat.ocSession || '', carpetas: !!zo.chat.fs, carpeta: zo.chat.ocCarpeta || '' })
+    : call('stream', id, path, body);
   return p.then(() => id, e => { handlers.delete(id); cb({ items: [], done: true, error: e.message }); return null; });
 }
 ZAPI.on('stream', d => { const h = handlers.get(d.id); if (h) h(d); });
@@ -1068,7 +1074,8 @@ async function send(o) {
   };
   await refreshPlan();                            // num_ctx según la RAM libre y el modelo
   let fallback = null;
-  if (!s.cancelled) { try { fallback = await compactIfNeeded(chat, model, s, cont ? null : body); } catch {} }
+  const conOC = !!(chat.opencode && window.ZOpenCode && ZOpenCode.ok());   // OpenCode lleva su propia sesión: aquí no se resume
+  if (!s.cancelled && !conOC) { try { fallback = await compactIfNeeded(chat, model, s, cont ? null : body); } catch {} }
   if (s.cancelled) { abortEarly(); return; }
   if (!cont) { body.innerHTML = waitHtml(); } s.tl = null; s.skip = false;
   const start = chat.sumUpTo || 0;
@@ -1080,7 +1087,7 @@ async function send(o) {
   const wired = await ATT.wire(hist, { num, extra: sysChars(chat) + (chat.summary || '').length });   // adjuntos → images / texto, según num_ctx
   if (s.cancelled) { abortEarly(); return; }
   // herramientas: web (si el modelo las soporta) y plugins activos; sin herramientas, internet va en modo RAG
-  const conClaude = !!(chat.claude && CLAUDE_OK);       // Claude Code trae sus propias herramientas (y las de ZenAI por MCP)
+  const conClaude = !!(chat.claude && CLAUDE_OK) || conOC;   // Claude Code y OpenCode traen sus propias herramientas (y las de ZenAI por MCP)
   const toolsOK = !conClaude && canTools(model), plug = window.ZSK && !conClaude ? await ZSK.pluginTools() : { tools: [] };
   // los modelos pequeños casi nunca deciden buscar por su cuenta (y acaban diciendo que no tienen internet):
   // con menos de 14B se busca SIEMPRE antes de responder (RAG); los grandes deciden con las herramientas
@@ -1121,7 +1128,7 @@ async function send(o) {
   const turn = (msgs, tl, useThink) => new Promise(resolve => {
     const calls = []; let content = '', got = false, reason = '';
     s.t1 = Date.now(); th.got = false; th.c = ZThink.splitter(); s.waiting = true; syncBusy();
-    startStream('/api/chat', { model, messages: msgs, stream: true, ...(conClaude ? { zclaude: { chat } } : {}), ...(useThink ? { think: true } : {}), ...(tl && tl.length ? { tools: tl } : {}), keep_alive: keepAlive(), options: sopts }, d => {
+    startStream('/api/chat', { model, messages: msgs, stream: true, ...(conOC ? { zoc: { chat } } : conClaude ? { zclaude: { chat } } : {}), ...(useThink ? { think: true } : {}), ...(tl && tl.length ? { tools: tl } : {}), keep_alive: keepAlive(), options: sopts }, d => {
       // Ollama rechaza `think` en modelos que no razonan: se reintenta sin él y se recuerda por modelo
       if (d.done && d.error && useThink && !got && !d.items.length && /think/i.test(d.error) && !/tool/i.test(d.error)) {
         NOTHINK.add(model); saveUI({ noThink: [...NOTHINK] }); turn(msgs, tl, false).then(resolve); return;
@@ -1134,6 +1141,11 @@ async function send(o) {
           if (m.thinking) addT(m.thinking);
           if (m.content) { const r = th.c.push(m.content); addT(r.t); addC(r.c); content += r.c; }
           if (m.tool_calls && m.tool_calls.length) calls.push(...m.tool_calls);
+          if (m.ztool) {                          // herramienta que usó OpenCode: misma tarjeta que las de ZenAI (se actualiza por key)
+            const tl = (ai.tools = ai.tools || []), x = tl.find(t => t.key && t.key === m.ztool.key);
+            if (x) Object.assign(x, m.ztool); else tl.push({ id: tl.length + 1, results: [], ...m.ztool });
+            dirty();
+          }
         }
         if (it.done) {
           reason = it.done_reason || '';
@@ -1182,12 +1194,12 @@ async function send(o) {
     else ai.stopped = true;
     chat.msgs.push({ role: 'assistant', content: '', error: friendlyErr(err.error, err.code) });
   } else if (!has && !cont) { const k = chat.msgs.indexOf(ai); if (k >= 0) chat.msgs.splice(k, 1); }
-  if (has || err) { if (s.ft) ai.ttft = s.ft - t0; ai.meta = model + (tps ? ' · ' + tps + ' tokens/s' : '') + (ai.ttft ? ' · ' + ZPerf.fmtPrimera(ai.ttft) : ''); }
+  if (has || err) { if (s.ft) ai.ttft = s.ft - t0; ai.meta = (conOC ? 'OpenCode' : model) + (tps ? ' · ' + tps + ' tokens/s' : '') + (ai.ttft ? ' · ' + ZPerf.fmtPrimera(ai.ttft) : ''); }
   syncBusy();
   if (err || (!has && !cont)) { clearTimeout(s.timer); document.documentElement.classList.remove('gen'); if (cur === chat) renderChat(true); }
   else finish();
-  if (!err && !stopped) bgSched(chat, model);
-  warmSched(0, true);
+  if (!err && !stopped && !conOC) bgSched(chat, model);
+  if (!conOC) warmSched(0, true);                 // con OpenCode no: volvería a cargar el modelo del chat encima del suyo
   persist(); syncCtxChip(); renderList(); ZUI.say(err ? 'Error en la respuesta' : 'Respuesta completa');
   if (!err && !stopped && Date.now() - s.t0 > 20000) call('notify', { body: 'Respuesta lista · ' + chat.title, chat: chat.id }).catch(() => {});
 }
@@ -1234,11 +1246,12 @@ function syncCaps() {                             // chip Internet y chip de ski
   const f = $('#fs-chip'), fon = !!(cur && cur.fs);
   if (f) { f.setAttribute('aria-pressed', String(fon)); f.setAttribute('aria-label', 'Carpetas ' + (fon ? 'activadas' : 'desactivadas')); }
   if (window.ZSK) ZSK.syncChip();
+  if (window.ZOpenCode) ZOpenCode.syncChip();
 }
 let CLAUDE_OK = false;
 call('claude:detectar').then(ok => { CLAUDE_OK = !!ok; const c = $('#claude-chip'); if (c) c.hidden = !CLAUDE_OK; }).catch(() => {});
 $('#claude-chip').onclick = () => {
-  if (!cur) newChat(); cur.claude = !cur.claude; syncCaps(); if (chats.includes(cur)) persist();
+  if (!cur) newChat(); cur.claude = !cur.claude; if (cur.claude) cur.opencode = false; syncCaps(); if (chats.includes(cur)) persist();
   toast(cur.claude ? 'Este chat habla con Claude Code (tu plan de Claude). Ve tu ZenAI: modelos, Mi info, bases de datos' + (cur.fs ? ' y tus carpetas' : '') + '.' : 'Este chat vuelve a usar el modelo local', { ms: 4200, key: 'cl' });
 };
 async function fsToggle() {
@@ -1419,7 +1432,7 @@ function memNote() {
   return 'Ahora: contexto de ' + ctxLabel(p.num_ctx) + ' con ' + esc($('#model').value) + (p.kv !== (CFG.memoria || 'q8') ? ' · el motor actual usa ' + p.kv + (p.motorPropio ? ' (se reiniciará)' : ' (no lo arrancó ZenAI: reinícialo para aplicar el cambio)') : '') + '.';
 }
 let setTab = 'apariencia';
-const SET_TABS = [['apariencia', 'Apariencia'], ['modelo', 'Modelo'], ['internet', 'Internet'], ['avanzado', 'Avanzado'], ['atajos', 'Atajos']];
+const SET_TABS = [['apariencia', 'Apariencia'], ['modelo', 'Modelo'], ['internet', 'Internet'], ['opencode', 'OpenCode'], ['avanzado', 'Avanzado'], ['atajos', 'Atajos']];
 const ANIM_D = { full: 'Todo el movimiento: transiciones entre vistas, muelle en hojas y paleta, reflejos del cristal.', soft: 'Lo esencial, sin reflejos ni cascadas: la mejor opción en equipos modestos.', none: 'Sin movimiento: solo cambios de color y avisos con un fundido breve.' };
 // selectores deslizantes: una píldora se desplaza (transform) bajo el botón activo
 function segSync(root) {
@@ -1514,10 +1527,11 @@ function renderSettings() {
     '<h3 class="gt">Lista de chats</h3><div class="group">' +
     key('Moverse por los chats', ['↑', '↓']) + key('Renombrar el chat', ['F2']) + key('Borrar el chat (con Deshacer)', ['⌫']) + key('Menú contextual', ['Shift', 'F10']) + '</div>';
   const tabs = $('#set-tabs'); if (!tabs.firstChild) tabs.innerHTML = tabsHtml(SET_TABS, setTab);
-  body.innerHTML = pane('apariencia', apar) + pane('modelo', mod) + pane('internet', web) + pane('avanzado', avz) + pane('atajos', atj);
+  body.innerHTML = pane('apariencia', apar) + pane('modelo', mod) + pane('internet', web) + pane('opencode', '<div id="oc-set"></div>') + pane('avanzado', avz) + pane('atajos', atj);
   scr.scrollTop = top; syncRanges(body); segSync(body); tabsInd(tabs);
   if (fk) { const f = body.querySelector(fk); if (f) f.focus(); }
   call('version').then(v => { const e = $('#s-ver'); if (e) e.textContent = 'v' + v; });
+  if (window.ZOpenCode) ZOpenCode.ajustes($('#oc-set'));
 }
 $('#set-body').onclick = async e => {
   const t = e.target, th = t.closest('.tcard'), sg = t.closest('[data-seg]'), lg = t.closest('[data-logo-id]'), ft = t.closest('[data-font-id]');

@@ -46,6 +46,8 @@
       "carpetas.js",
       "modelfile.js",
       "claude.js",
+      "opencode.js",
+      "zopencode.js",
       "equipo.js",
       "skills.js",
       "plugins.js",
