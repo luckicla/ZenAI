@@ -3472,6 +3472,1095 @@ registrarTrabajo('medir-rechazos', TRABAJOS['medir-rechazos']).util = { limHF, l
 // trabajos:fusionar>>
 
 // <<trabajos:regresion
+// Regresión múltiple (no LLM) para investigar señales de inversión: datos de precios, variables sin mirar al futuro, MCO/Ridge/Lasso/
+// Elastic Net, backtest walk-forward con costes frente a comprar y mantener, prueba de permutación, predicción y cartera SIMULADA.
+// Todo en JS, sin dependencias. NO es asesoramiento financiero y nunca se conecta a un bróker.
+// Datos en ~/.zenai/regresion/: datos/<SIMBOLO>.csv, modelos/<nombre>.json, backtests/<nombre>.json, cartera.json, intentos.json
+const REG_DIR = path.join(CONFIG_DIR, 'regresion'), REG_DATOS = path.join(REG_DIR, 'datos'), REG_MODELOS = path.join(REG_DIR, 'modelos'), REG_BT = path.join(REG_DIR, 'backtests');
+const REG_CARTERA = path.join(REG_DIR, 'cartera.json'), REG_INTENTOS = path.join(REG_DIR, 'intentos.json');
+const RG_AVISO = 'Herramienta para investigar y simular, no un consejo de inversión. La mayoría de las señales no superan a comprar y mantener después de costes; los resultados pasados no garantizan nada.';
+const RG_UA = 'Mozilla/5.0 (compatible; ZenAI)';   // un UA de navegador falso sin cookies hace que Yahoo responda 429
+const rgEscribir = (f, txt) => { fs.mkdirSync(path.dirname(f), { recursive: true }); const tmp = f + '.tmp'; fs.writeFileSync(tmp, txt); fs.renameSync(tmp, f); };
+const rgR = (x, d = 4) => (x == null || !Number.isFinite(x) ? null : +x.toFixed(d));
+
+// ---------- álgebra lineal (todo con Float64Array; matrices p×p planas, por filas) ----------
+// Cholesky de A (p×p simétrica): L con A = L·Lᵀ, o null si no es definida positiva
+function rgCholesky(A, p) {
+  const L = new Float64Array(p * p);
+  for (let i = 0; i < p; i++) for (let j = 0; j <= i; j++) {
+    let s = A[i * p + j];
+    for (let k = 0; k < j; k++) s -= L[i * p + k] * L[j * p + k];
+    if (i === j) { if (!(s > 1e-12 * Math.max(1, Math.abs(A[i * p + i])))) return null; L[i * p + i] = Math.sqrt(s); } else L[i * p + j] = s / L[j * p + j];
+  }
+  return L;
+}
+function rgCholResolver(L, p, b) {
+  const y = new Float64Array(p);
+  for (let i = 0; i < p; i++) { let s = b[i]; for (let k = 0; k < i; k++) s -= L[i * p + k] * y[k]; y[i] = s / L[i * p + i]; }
+  for (let i = p - 1; i >= 0; i--) { let s = y[i]; for (let k = i + 1; k < p; k++) s -= L[k * p + i] * y[k]; y[i] = s / L[i * p + i]; }
+  return y;
+}
+function rgInversaSPD(A, p) {
+  const L = rgCholesky(A, p); if (!L) return null;
+  const inv = new Float64Array(p * p), e = new Float64Array(p);
+  for (let j = 0; j < p; j++) { e.fill(0); e[j] = 1; const c = rgCholResolver(L, p, e); for (let i = 0; i < p; i++) inv[i * p + j] = c[i]; }
+  return inv;
+}
+// mínimos cuadrados por QR de Householder. cols: p columnas (Float64Array de n). Devuelve { b, R, rango, colineal: j|-1 }
+function rgQR(cols, y, n, p) {
+  const a = cols.map((c) => Float64Array.from(c)), z = Float64Array.from(y), diag = new Float64Array(p);
+  const escala = Math.max(1e-300, ...a.map((c) => Math.sqrt(c.reduce((s, v) => s + v * v, 0))));
+  for (let k = 0; k < p; k++) {
+    const ak = a[k]; let nrm = 0;
+    for (let i = k; i < n; i++) nrm += ak[i] * ak[i];
+    nrm = Math.sqrt(nrm);
+    if (nrm <= 1e-10 * escala) return { colineal: k };
+    const alfa = ak[k] > 0 ? -nrm : nrm, v0 = ak[k] - alfa;
+    const vn2 = v0 * v0 + (nrm * nrm - ak[k] * ak[k]);
+    const aplicar = (c) => { let s = v0 * c[k]; for (let i = k + 1; i < n; i++) s += ak[i] * c[i]; const f = (2 * s) / vn2; c[k] -= f * v0; for (let i = k + 1; i < n; i++) c[i] -= f * ak[i]; };
+    for (let j = k + 1; j < p; j++) aplicar(a[j]);
+    aplicar(z);
+    diag[k] = alfa; ak[k] = alfa;
+  }
+  const R = new Float64Array(p * p);
+  for (let i = 0; i < p; i++) { R[i * p + i] = diag[i]; for (let j = i + 1; j < p; j++) R[i * p + j] = a[j][i]; }
+  const b = new Float64Array(p);
+  for (let i = p - 1; i >= 0; i--) { let s = z[i]; for (let j = i + 1; j < p; j++) s -= R[i * p + j] * b[j]; b[i] = s / R[i * p + i]; }
+  return { b, R, colineal: -1 };
+}
+// (RᵀR)⁻¹ = R⁻¹·R⁻ᵀ con R triangular superior
+function rgRtRinv(R, p) {
+  const Ri = new Float64Array(p * p);
+  for (let j = 0; j < p; j++) { Ri[j * p + j] = 1 / R[j * p + j]; for (let i = j - 1; i >= 0; i--) { let s = 0; for (let k = i + 1; k <= j; k++) s += R[i * p + k] * Ri[k * p + j]; Ri[i * p + j] = -s / R[i * p + i]; } }
+  const C = new Float64Array(p * p);
+  for (let i = 0; i < p; i++) for (let j = i; j < p; j++) { let s = 0; for (let k = j; k < p; k++) s += Ri[i * p + k] * Ri[j * p + k]; C[i * p + j] = C[j * p + i] = s; }
+  return C;
+}
+// p-valor bilateral de una t de Student (función beta incompleta regularizada)
+function rgLgamma(x) {
+  const c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+  if (x < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * x)) - rgLgamma(1 - x);
+  x -= 1; let a = c[0]; const t = x + 7.5;
+  for (let i = 1; i < 9; i++) a += c[i] / (x + i);
+  return 0.5 * Math.log(2 * Math.PI) + (x + 0.5) * Math.log(t) - t + Math.log(a);
+}
+function rgBetacf(a, b, x) {
+  const MIN = 1e-300; let c = 1, d = 1 - ((a + b) * x) / (a + 1); if (Math.abs(d) < MIN) d = MIN; d = 1 / d; let h = d;
+  for (let m = 1; m <= 500; m++) {
+    const m2 = 2 * m; let aa = (m * (b - m) * x) / ((a - 1 + m2) * (a + m2));
+    d = 1 + aa * d; if (Math.abs(d) < MIN) d = MIN; c = 1 + aa / c; if (Math.abs(c) < MIN) c = MIN; d = 1 / d; h *= d * c;
+    aa = (-(a + m) * (a + b + m) * x) / ((a + m2) * (a + 1 + m2));
+    d = 1 + aa * d; if (Math.abs(d) < MIN) d = MIN; c = 1 + aa / c; if (Math.abs(c) < MIN) c = MIN; d = 1 / d;
+    const del = d * c; h *= del; if (Math.abs(del - 1) < 3e-15) break;
+  }
+  return h;
+}
+function rgIbeta(a, b, x) {
+  if (x <= 0) return 0; if (x >= 1) return 1;
+  const bt = Math.exp(rgLgamma(a + b) - rgLgamma(a) - rgLgamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  return x < (a + 1) / (a + b + 2) ? (bt * rgBetacf(a, b, x)) / a : 1 - (bt * rgBetacf(b, a, 1 - x)) / b;
+}
+const rgPvalorT = (t, df) => (!Number.isFinite(t) ? 0 : df <= 0 ? null : rgIbeta(df / 2, 0.5, df / (df + t * t)));
+
+// ---------- ajuste de modelos ----------
+// X: filas (Float64Array de p) para todas las fechas; idx: filas que se usan. Escalado con media y desviación SOLO de idx.
+function rgEscalado(X, idx, p) {
+  const mu = new Float64Array(p), sd = new Float64Array(p), n = idx.length;
+  for (const i of idx) { const x = X[i]; for (let j = 0; j < p; j++) mu[j] += x[j]; }
+  for (let j = 0; j < p; j++) mu[j] /= n;
+  for (const i of idx) { const x = X[i]; for (let j = 0; j < p; j++) { const d = x[j] - mu[j]; sd[j] += d * d; } }
+  for (let j = 0; j < p; j++) sd[j] = Math.sqrt(sd[j] / n);
+  return { mu, sd };
+}
+// G = ZᵀZ/n y c = Zᵀ(y-ȳ)/n con Z estandarizada (solo columnas activas)
+function rgGram(X, y, idx, mu, sd, act) {
+  const q = act.length, n = idx.length, G = new Float64Array(q * q), c = new Float64Array(q), z = new Float64Array(q);
+  let ym = 0; for (const i of idx) ym += y[i]; ym /= n;
+  for (const i of idx) {
+    const x = X[i], yc = y[i] - ym;
+    for (let a = 0; a < q; a++) { const j = act[a]; z[a] = (x[j] - mu[j]) / sd[j]; }
+    for (let a = 0; a < q; a++) { const za = z[a]; c[a] += za * yc; for (let b = 0; b <= a; b++) G[a * q + b] += za * z[b]; }
+  }
+  for (let a = 0; a < q; a++) { c[a] /= n; for (let b = 0; b <= a; b++) { G[a * q + b] /= n; G[b * q + a] = G[a * q + b]; } }
+  return { G, c, ym, q, n };
+}
+// Ridge cerrado: (G + λI)b = c
+function rgRidgeGram(gr, lambda) {
+  const { G, c, q } = gr, A = Float64Array.from(G);
+  for (let a = 0; a < q; a++) A[a * q + a] += lambda;
+  const L = rgCholesky(A, q);
+  if (!L) throw new Error('El sistema es singular: hay variables perfectamente colineales. Sube lambda o quita variables repetidas.');
+  return rgCholResolver(L, q, c);
+}
+// Elastic Net (glmnet): min 1/2n‖y-Zb‖² + λ(α‖b‖₁ + (1-α)/2‖b‖²), descenso por coordenadas sobre la matriz de Gram (con arranque en caliente)
+function rgENGram(gr, lambda, alfa, b0) {
+  const { G, c, q } = gr, b = b0 ? Float64Array.from(b0) : new Float64Array(q), r = Float64Array.from(c);
+  for (let k = 0; k < q; k++) if (b[k]) for (let a = 0; a < q; a++) r[a] -= G[a * q + k] * b[k];
+  const l1 = lambda * alfa, l2 = lambda * (1 - alfa);
+  let tol = 0; for (let a = 0; a < q; a++) tol = Math.max(tol, Math.abs(c[a])); tol = Math.max(1e-14, tol * 1e-6);   // tolerancia relativa a la escala de y
+  for (let it = 0; it < 1000; it++) {
+    let cambio = 0;
+    for (let j = 0; j < q; j++) {
+      const gjj = G[j * q + j]; if (!(gjj > 0)) continue;
+      const g = r[j] + gjj * b[j], nb = (Math.sign(g) * Math.max(0, Math.abs(g) - l1)) / (gjj + l2), d = nb - b[j];
+      if (d !== 0) { for (let a = 0; a < q; a++) r[a] -= G[a * q + j] * d; b[j] = nb; cambio = Math.max(cambio, Math.abs(d)); }
+    }
+    if (cambio < tol) break;
+  }
+  return b;
+}
+const RG_METODOS = { mco: 'MCO (mínimos cuadrados)', ridge: 'Ridge', lasso: 'Lasso', elasticnet: 'Elastic Net' };
+const rgAlfa = (metodo, alfa) => (metodo === 'lasso' ? 1 : metodo === 'ridge' ? 0 : metodo === 'elasticnet' ? (alfa != null ? alfa : 0.5) : 0);
+function rgResolver(gr, metodo, lambda, alfa, b0) {
+  if (metodo === 'ridge') return rgRidgeGram(gr, lambda);
+  return rgENGram(gr, lambda, rgAlfa(metodo, alfa), b0);
+}
+// rejilla de lambdas: de la que anula todo (Lasso/EN) hacia abajo; Ridge, de 1e3 a 1e-4 (las variables están estandarizadas)
+function rgRejilla(gr, metodo, alfa, n = 25) {
+  let hi, lo;
+  if (metodo === 'ridge') { hi = 1e3; lo = 1e-4; } else { const a = Math.max(rgAlfa(metodo, alfa), 1e-3); hi = Math.max(1e-12, ...Array.from(gr.c, Math.abs)) / a; lo = hi * 1e-3; }
+  return Array.from({ length: n }, (_, i) => hi * Math.pow(lo / hi, i / (n - 1)));
+}
+// elige lambda con validación temporal dentro de idx: 4 cortes expansivos con hueco de «conocer» días (sin solapes de objetivo)
+function rgElegirLambda(X, y, idx, p, metodo, alfa, conocer) {
+  const n = idx.length, K = 5, tam = Math.floor(n / K), rejilla0 = (() => { const { mu, sd } = rgEscalado(X, idx, p), act = rgActivas(sd); return rgRejilla(rgGram(X, y, idx, mu, sd, act), metodo, alfa); })();
+  const errores = rejilla0.map(() => []);
+  for (let k = 1; k < K; k++) {
+    const vIni = k * tam, vFin = k === K - 1 ? n : (k + 1) * tam, tVal = idx[vIni];
+    const ent = idx.slice(0, vIni).filter((i) => i + conocer <= tVal), val = idx.slice(vIni, vFin);
+    if (ent.length < 30 || !val.length) continue;
+    const { mu, sd } = rgEscalado(X, ent, p), act = rgActivas(sd), gr = rgGram(X, y, ent, mu, sd, act);
+    let b = null;
+    rejilla0.forEach((lam, li) => {
+      b = rgResolver(gr, metodo, lam, alfa, b);
+      let e = 0; for (const i of val) { let pr = gr.ym; for (let a = 0; a < act.length; a++) { const j = act[a]; pr += (b[a] * (X[i][j] - mu[j])) / sd[j]; } e += (y[i] - pr) ** 2; }
+      errores[li].push(e / val.length);
+    });
+  }
+  if (!errores[0].length) return { lambda: metodo === 'ridge' ? 1 : rejilla0[Math.floor(rejilla0.length / 2)], cv: [] };
+  const med = errores.map((es) => es.reduce((s, v) => s + v, 0) / es.length), se = errores.map((es, i) => Math.sqrt(es.reduce((s, v) => s + (v - med[i]) ** 2, 0) / Math.max(1, es.length - 1) / es.length));
+  let mej = 0; med.forEach((m, i) => { if (m < med[mej]) mej = i; });
+  // regla de 1 error estándar: el lambda MÁS regularizado cuyo error no es peor que el mínimo + 1 EE (más estable con datos ruidosos)
+  let elegido = mej; for (let i = 0; i < mej; i++) if (med[i] <= med[mej] + se[mej]) { elegido = i; break; }
+  return { lambda: rejilla0[elegido], cv: rejilla0.map((l, i) => ({ lambda: rgR(l, 6), mse: med[i] })) };
+}
+const rgActivas = (sd) => { const a = []; for (let j = 0; j < sd.length; j++) if (sd[j] > 1e-12) a.push(j); return a; };
+// ajusta un modelo con las filas idx. Devuelve { mu, sd, act, coef (estandarizados, longitud p), ym, lambda, metodo, alfa }
+function rgAjustar(X, y, idx, p, { metodo = 'ridge', lambda = null, alfa = null, conocer = 1, nombres = null } = {}) {
+  if (idx.length < p + 10) throw new Error('Hay muy pocas filas (' + idx.length + ') para ' + p + ' variables. Usa más historia o menos variables.');
+  const { mu, sd } = rgEscalado(X, idx, p), act = rgActivas(sd), coef = new Float64Array(p);
+  let lam = lambda, cv = [];
+  let ym = 0; for (const i of idx) ym += y[i]; ym /= idx.length;
+  if (metodo === 'mco') {
+    const cols = act.map((j) => Float64Array.from(idx, (i) => (X[i][j] - mu[j]) / sd[j])), yc = Float64Array.from(idx, (i) => y[i] - ym);
+    const q = rgQR(cols, yc, idx.length, act.length);
+    if (q.colineal >= 0) { const j = act[q.colineal], e = new Error('Colinealidad perfecta: ' + (nombres ? '«' + nombres[j] + '»' : 'una variable') + ' es combinación de otras (mira el VIF). Quítala con «excluir» o usa Ridge.'); e.colineal = j; throw e; }
+    act.forEach((j, a) => { coef[j] = q.b[a]; });
+    return { mu, sd, act, coef, ym, lambda: 0, metodo, alfa: null, qr: q, cols, yc };
+  }
+  if (lam == null) { const e = rgElegirLambda(X, y, idx, p, metodo, alfa, conocer); lam = e.lambda; cv = e.cv; }
+  const gr = rgGram(X, y, idx, mu, sd, act), b = rgResolver(gr, metodo, lam, alfa);
+  act.forEach((j, a) => { coef[j] = b[a]; });
+  return { mu, sd, act, coef, ym, lambda: lam, metodo, alfa: metodo === 'elasticnet' ? rgAlfa(metodo, alfa) : null, cv };
+}
+const rgPredecirFila = (m, x) => { let s = m.ym; for (let j = 0; j < x.length; j++) if (m.coef[j]) s += (m.coef[j] * (x[j] - m.mu[j])) / m.sd[j]; return s; };
+
+// métricas de ajuste
+function rgMetricas(yv, pv, k, yMediaRef) {
+  const n = yv.length; if (!n) return null;
+  let ym = 0; for (const v of yv) ym += v; ym /= n;
+  let sst = 0, sse = 0, sae = 0, sref = 0, ac = 0;
+  for (let i = 0; i < n; i++) { const e = yv[i] - pv[i]; sse += e * e; sae += Math.abs(e); sst += (yv[i] - ym) ** 2; if (yMediaRef != null) sref += (yv[i] - yMediaRef) ** 2; if (Math.sign(yv[i]) === Math.sign(pv[i]) && yv[i] !== 0) ac++; }
+  const r2 = sst > 0 ? 1 - sse / sst : null;
+  return { n, r2: rgR(r2), r2_ajustado: r2 != null && n - k - 1 > 0 ? rgR(1 - ((1 - r2) * (n - 1)) / (n - k - 1)) : null, rmse: rgR(Math.sqrt(sse / n), 6), mae: rgR(sae / n, 6),
+    ...(yMediaRef != null ? { r2_frente_a_media: rgR(sref > 0 ? 1 - sse / sref : null) } : {}), acierto_direccion: rgR(ac / n, 3) };
+}
+function rgDurbinWatson(e) { let a = 0, b = 0; for (let i = 0; i < e.length; i++) { b += e[i] * e[i]; if (i) a += (e[i] - e[i - 1]) ** 2; } return b > 0 ? rgR(a / b, 3) : null; }
+// VIF_j = diagonal de la inversa de la matriz de correlaciones (Infinity si hay colinealidad perfecta)
+function rgVIF(X, idx, p) {
+  const { mu, sd } = rgEscalado(X, idx, p), act = rgActivas(sd), gr = rgGram(X, new Float64Array(X.length), idx, mu, sd, act), inv = rgInversaSPD(gr.G, act.length), v = new Array(p).fill(null);
+  act.forEach((j, a) => { v[j] = inv ? rgR(inv[a * act.length + a], 2) : Infinity; });
+  return v;
+}
+// estadísticos completos de MCO: errores estándar clásicos y robustos (Newey-West, para objetivos solapados), t, p-valores
+function rgEstadisticosMCO(m, nombres, lagNW) {
+  const { qr, cols, yc, act, mu, sd, coef } = m, n = yc.length, q = act.length, df = n - q - 1;
+  const res = new Float64Array(n);
+  for (let i = 0; i < n; i++) { let s = 0; for (let a = 0; a < q; a++) s += cols[a][i] * qr.b[a]; res[i] = yc[i] - s; }
+  let rss = 0; for (const e of res) rss += e * e;
+  const s2 = rss / Math.max(1, df), B = rgRtRinv(qr.R, q);           // (ZᵀZ)⁻¹ (Z centrada: el intercepto va aparte)
+  // Newey-West: B·S·B con S = Σ e²zzᵀ + Σ_l w_l Σ e_t e_{t-l}(z_t z_{t-l}ᵀ + z_{t-l} z_tᵀ)
+  const S = new Float64Array(q * q), L = Math.max(0, lagNW | 0); let s0 = 0;
+  for (let l = 0; l <= L; l++) {
+    const w = l === 0 ? 1 : 1 - l / (L + 1);
+    for (let t = l; t < n; t++) {
+      const ee = res[t] * res[t - l] * w; if (!ee) continue;
+      if (l === 0) s0 += ee; else s0 += 2 * ee;
+      for (let a = 0; a < q; a++) { const za = cols[a][t], zal = cols[a][t - l]; for (let b = 0; b < q; b++) S[a * q + b] += l === 0 ? ee * za * cols[b][t] : ee * (za * cols[b][t - l] + zal * cols[b][t]); }
+    }
+  }
+  const NW = new Float64Array(q * q);
+  for (let i = 0; i < q; i++) for (let j = 0; j < q; j++) { let s = 0; for (let a = 0; a < q; a++) { if (!B[i * q + a]) continue; for (let b = 0; b < q; b++) s += B[i * q + a] * S[a * q + b] * B[b * q + j]; } NW[i * q + j] = s; }
+  const filas = [];
+  // pasar a la escala original: b_j = β_j/sd_j; b0 = ȳ - Σ β_j μ_j/sd_j
+  let b0 = m.ym; act.forEach((j) => { b0 -= (coef[j] * mu[j]) / sd[j]; });
+  const varB0 = (V, v0) => { let s = v0; for (let a = 0; a < q; a++) for (let b = 0; b < q; b++) s += (mu[act[a]] / sd[act[a]]) * V[a * q + b] * (mu[act[b]] / sd[act[b]]); return s; };
+  const ee0 = Math.sqrt(varB0(B.map((v) => v * s2), s2 / n)), ee0nw = Math.sqrt(varB0(NW, s0 / (n * n)));
+  filas.push({ variable: '(intercepto)', coef: rgR(b0, 6), ee: rgR(ee0, 6), t: rgR(b0 / ee0, 3), p: rgR(rgPvalorT(b0 / ee0, df), 4), p_nw: rgR(rgPvalorT(b0 / ee0nw, df), 4) });
+  act.forEach((j, a) => {
+    const ee = Math.sqrt(B[a * q + a] * s2), eenw = Math.sqrt(NW[a * q + a]), t = qr.b[a] / ee;
+    filas.push({ variable: nombres[j], coef: rgR(coef[j] / sd[j], 6), coef_std: rgR(coef[j], 6), ee: rgR(ee / sd[j], 6), t: rgR(t, 3), p: rgR(rgPvalorT(t, df), 4), p_nw: rgR(rgPvalorT(qr.b[a] / eenw, df), 4) });
+  });
+  return { filas, residuos: res, df };
+}
+
+// ---------- datos: descarga gratuita (Stooq, Yahoo) o CSV del usuario ----------
+const RG_COLS = ['apertura', 'maximo', 'minimo', 'cierre', 'cierre_aj', 'volumen'];
+// símbolo al estilo de Yahoo: AAPL, SPY, BTC-USD, ^VIX, SAN.MC, EURUSD=X
+function rgSimbolo(s) {
+  const x = String(s == null ? '' : s).trim().toUpperCase();
+  if (!/^\^?[A-Z0-9][A-Z0-9.\-=_]{0,19}$/.test(x)) throw new Error('Símbolo no válido: «' + s + '». Usa el formato de Yahoo: AAPL, SPY, BTC-USD, ^VIX, SAN.MC…');
+  return x;
+}
+const rgArchivoDe = (sim) => path.join(REG_DATOS, rgSimbolo(sim).replace(/\^/g, '_') + '.csv');
+const rgMetaDe = (sim) => rgArchivoDe(sim).replace(/\.csv$/, '.json');
+const rgPrefijo = (sim) => String(sim).replace(/^\^/, '').replace(/[^A-Za-z0-9]+/g, '_');
+function rgFechaISO(s) {
+  const x = String(s == null ? '' : s).trim().replace(/^"|"$/g, '');
+  let m;
+  if ((m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(x))) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+  if ((m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/.exec(x))) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');   // dd/mm/aaaa
+  if ((m = /^(\d{8})$/.exec(x))) return x.slice(0, 4) + '-' + x.slice(4, 6) + '-' + x.slice(6, 8);
+  if (/^\d{9,13}$/.test(x)) { const n = Number(x); return new Date(n < 1e11 ? n * 1000 : n).toISOString().slice(0, 10); }
+  return null;
+}
+function rgNumero(s, comaDecimal) {
+  if (s == null) return NaN; let x = String(s).trim().replace(/^"|"$/g, '');
+  if (!x || /^(null|nan|na|n\/a|-)$/i.test(x)) return NaN;
+  if (comaDecimal) x = x.replace(/\./g, '').replace(',', '.'); else x = x.replace(/,/g, '');
+  const n = Number(x); return Number.isFinite(n) ? n : NaN;
+}
+// tabla en memoria: { fechas:[aaaa-mm-dd], cols:{ nombre: Float64Array } } ordenada y sin fechas repetidas
+function rgTablaDeCSV(txt, origen = 'CSV') {
+  const filas = parsearCSV(txt);
+  if (filas.length < 2) throw new Error(origen + ' no tiene cabecera y datos.');
+  const limpia = (x, i) => String(x).trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || 'col' + (i + 1);
+  const alias = { date: 'fecha', time: 'fecha', timestamp: 'fecha', dia: 'fecha', day: 'fecha', datetime: 'fecha', open: 'apertura', high: 'maximo', low: 'minimo', close: 'cierre', price: 'cierre', precio: 'cierre',
+    adj_close: 'cierre_aj', adjclose: 'cierre_aj', adjusted_close: 'cierre_aj', cierre_ajustado: 'cierre_aj', volume: 'volumen', vol: 'volumen' };
+  const cab = filas[0].map((c, i) => { const k = limpia(c, i); return alias[k] || k; });
+  let iF = cab.indexOf('fecha'); if (iF < 0) iF = 0;
+  const muestra = filas.slice(1, 50).map((f) => f.join('|')).join('\n'), comaDecimal = /\d,\d{1,8}(\||$)/m.test(muestra) && !/\d\.\d{1,8}(\||$)/m.test(muestra);
+  const porFecha = new Map(), nombres = cab.map((c, i) => (i === iF ? null : c)), malas = [];
+  for (const f of filas.slice(1)) {
+    const fe = rgFechaISO(f[iF]); if (!fe) { if (malas.length < 3) malas.push(f[iF]); continue; }
+    porFecha.set(fe, nombres.map((c, i) => (c ? rgNumero(f[i], comaDecimal) : NaN)));
+  }
+  if (!porFecha.size) throw new Error(origen + ': no reconozco ninguna fecha' + (malas.length ? ' (p. ej. «' + malas[0] + '»)' : '') + '. Usa aaaa-mm-dd o dd/mm/aaaa en la primera columna o en una llamada «fecha».');
+  const fechas = [...porFecha.keys()].sort(), cols = {};
+  nombres.forEach((c, i) => { if (!c) return; const a = Float64Array.from(fechas, (fe) => porFecha.get(fe)[i]); if (a.some(Number.isFinite)) cols[c] = a; });
+  if (!Object.keys(cols).length) throw new Error(origen + ': no hay columnas numéricas.');
+  return { fechas, cols };
+}
+function rgTablaACSV(tb) {
+  const ks = Object.keys(tb.cols);
+  return ['fecha,' + ks.join(',')].concat(tb.fechas.map((f, i) => f + ',' + ks.map((k) => (Number.isFinite(tb.cols[k][i]) ? +tb.cols[k][i].toPrecision(10) : '')).join(','))).join('\n') + '\n';
+}
+const rgPrecioDe = (tb) => tb.cols.cierre_aj || tb.cols.cierre || null;
+function rgCargar(sim) {
+  const f = rgArchivoDe(sim);
+  if (!fs.existsSync(f)) throw new Error('No hay datos de ' + sim + '. Descárgalos antes con zenai_regresion_datos (o «zenai regresion datos ' + sim + '»).');
+  return { simbolo: rgSimbolo(sim), ...rgTablaDeCSV(fs.readFileSync(f, 'utf8'), f), meta: leerJSON(rgMetaDe(sim), {}) };
+}
+// Stooq: CSV con Date,Open,High,Low,Close,Volume (ajustado por splits y dividendos). A veces pide verificación de navegador: entonces falla.
+function rgSimStooq(sim) {
+  if (/^\^/.test(sim)) return sim.toLowerCase();
+  if (/-USD$/.test(sim)) return sim.replace('-', '').toLowerCase();
+  if (/=X$/.test(sim)) return sim.replace('=X', '').toLowerCase();
+  return /\./.test(sim) ? sim.toLowerCase() : sim.toLowerCase() + '.us';
+}
+async function rgDescargarStooq(sim) {
+  const url = 'https://stooq.com/q/d/l/?s=' + encodeURIComponent(rgSimStooq(sim)) + '&i=d';
+  const r = await fetch(url, { headers: { 'User-Agent': RG_UA }, signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw new Error('Stooq respondió ' + r.status);
+  const txt = await r.text();
+  if (!/^\s*Date,/i.test(txt)) throw new Error(/no data|brak danych/i.test(txt) ? 'Stooq no tiene datos de ese símbolo' : 'Stooq no devolvió un CSV (pide verificación de navegador o límite diario)');
+  const tb = rgTablaDeCSV(txt, 'Stooq');
+  if (tb.cols.cierre && !tb.cols.cierre_aj) tb.cols.cierre_aj = Float64Array.from(tb.cols.cierre);
+  return tb;
+}
+// Yahoo (API no oficial): JSON con cierre ajustado. La barra de hoy, si el mercado sigue abierto, se descarta (no es definitiva).
+async function rgDescargarYahoo(sim, desdeEpoch) {
+  const ahora = Math.floor(Date.now() / 1000), url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(sim) + '?interval=1d&includeAdjustedClose=true&events=div%2Csplit&period1=' + Math.max(0, Math.floor(desdeEpoch)) + '&period2=' + ahora;
+  const r = await fetch(url, { headers: { 'User-Agent': RG_UA, Accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
+  if (r.status === 429) throw new Error('Yahoo limita las peticiones (429): espera unos minutos');
+  let j; try { j = await r.json(); } catch (_) { throw new Error('Yahoo respondió ' + r.status + ' sin JSON'); }
+  const ch = j && j.chart;
+  if (ch && ch.error) throw new Error('Yahoo: ' + (ch.error.description || ch.error.code || 'error'));
+  const res = ch && ch.result && ch.result[0];
+  if (!res || !res.timestamp) throw new Error('Yahoo no tiene datos de ese símbolo');
+  const q = (res.indicators.quote || [])[0] || {}, adj = ((res.indicators.adjclose || [])[0] || {}).adjclose, off = (res.meta && res.meta.gmtoffset) || 0;
+  const periodo = res.meta && res.meta.currentTradingPeriod && res.meta.currentTradingPeriod.regular;
+  const fechas = [], cols = { apertura: [], maximo: [], minimo: [], cierre: [], cierre_aj: [], volumen: [] };
+  res.timestamp.forEach((ts, i) => {
+    if (q.close == null || q.close[i] == null) return;
+    if (periodo && ts >= periodo.start && ahora < periodo.end) return;           // barra de hoy, todavía abierta
+    const fe = new Date((ts + off) * 1000).toISOString().slice(0, 10);
+    if (fechas.length && fechas[fechas.length - 1] === fe) { fechas.pop(); for (const k in cols) cols[k].pop(); }
+    fechas.push(fe);
+    cols.apertura.push(q.open && q.open[i] != null ? q.open[i] : NaN); cols.maximo.push(q.high && q.high[i] != null ? q.high[i] : NaN); cols.minimo.push(q.low && q.low[i] != null ? q.low[i] : NaN);
+    cols.cierre.push(q.close[i]); cols.cierre_aj.push(adj && adj[i] != null ? adj[i] : q.close[i]); cols.volumen.push(q.volume && q.volume[i] != null ? q.volume[i] : NaN);
+  });
+  if (!fechas.length) throw new Error('Yahoo no devolvió barras cerradas');
+  const out = { fechas, cols: {} }; for (const k in cols) out.cols[k] = Float64Array.from(cols[k]);
+  return out;
+}
+function rgUnir(viejo, nuevo) {
+  const m = new Map(), ks = [...new Set([...Object.keys(viejo.cols), ...Object.keys(nuevo.cols)])];
+  const poner = (tb) => tb.fechas.forEach((f, i) => m.set(f, ks.map((k) => (tb.cols[k] ? tb.cols[k][i] : NaN))));
+  poner(viejo); poner(nuevo);
+  const fechas = [...m.keys()].sort(), cols = {}; ks.forEach((k, j) => { cols[k] = Float64Array.from(fechas, (f) => m.get(f)[j]); });
+  return { fechas, cols };
+}
+// descarga o actualiza un símbolo. Incremental con Yahoo; si los precios ajustados antiguos han cambiado (dividendo, split), lo baja entero.
+async function rgActualizar(simbolo, { anios = 20, fuente = 'auto', completo = false } = {}) {
+  const sim = rgSimbolo(simbolo), f = rgArchivoDe(sim), meta = leerJSON(rgMetaDe(sim), {});
+  if (meta.fuente === 'csv') return { simbolo: sim, fuente: 'csv', filas: rgCargar(sim).fechas.length, nuevas: 0, aviso: 'Son datos importados de un CSV: actualízalos importando el CSV otra vez.' };
+  const viejo = !completo && fs.existsSync(f) ? rgTablaDeCSV(fs.readFileSync(f, 'utf8'), f) : null;
+  const orden = fuente === 'yahoo' ? ['yahoo'] : fuente === 'stooq' ? ['stooq'] : meta.fuente === 'yahoo' ? ['yahoo', 'stooq'] : ['stooq', 'yahoo'];
+  const fallos = []; let tb = null, usada = null, modo = 'completo';
+  for (const fu of orden) {
+    try {
+      if (fu === 'stooq') tb = await rgDescargarStooq(sim);
+      else if (viejo && viejo.fechas.length > 30) {
+        const ult = Date.parse(viejo.fechas[viejo.fechas.length - 1] + 'T00:00:00Z') / 1000;
+        const nuevo = await rgDescargarYahoo(sim, ult - 15 * 86400);
+        // ¿cambió el histórico ajustado? Compara los días que se solapan
+        const pv = new Map(viejo.fechas.map((fe, i) => [fe, viejo.cols.cierre_aj ? viejo.cols.cierre_aj[i] : NaN])); let dif = 0;
+        nuevo.fechas.forEach((fe, i) => { const a = pv.get(fe); if (Number.isFinite(a) && a > 0) dif = Math.max(dif, Math.abs(nuevo.cols.cierre_aj[i] / a - 1)); });
+        tb = dif > 0.002 ? await rgDescargarYahoo(sim, Date.now() / 1000 - anios * 365.25 * 86400) : rgUnir(viejo, nuevo);
+        modo = dif > 0.002 ? 'completo (cambió el ajuste por dividendos o splits)' : 'incremental';
+      } else tb = await rgDescargarYahoo(sim, Date.now() / 1000 - anios * 365.25 * 86400);
+      usada = fu; break;
+    } catch (e) { fallos.push(fu + ': ' + ((e && e.message) || e)); tb = null; }
+  }
+  if (!tb) {
+    const red = fallos.some((x) => /fetch failed|ENOTFOUND|ECONN|timeout|aborted/i.test(x));
+    throw new Error('No pude descargar ' + sim + ' (' + fallos.join(' · ') + '). ' + (red ? 'Revisa la conexión a internet. ' : '') + 'Comprueba el símbolo en finance.yahoo.com o importa un CSV propio con fecha y cierre.');
+  }
+  if (anios && usada === 'stooq') { const corte = new Date(Date.now() - anios * 365.25 * 86400000).toISOString().slice(0, 10), i0 = tb.fechas.findIndex((x) => x >= corte); if (i0 > 0) { tb.fechas = tb.fechas.slice(i0); for (const k in tb.cols) tb.cols[k] = tb.cols[k].slice(i0); } }
+  const antes = viejo ? viejo.fechas.length : 0;
+  rgEscribir(f, rgTablaACSV(tb));
+  rgEscribir(rgMetaDe(sim), JSON.stringify({ simbolo: sim, fuente: usada, actualizado: new Date().toISOString(), desde: tb.fechas[0], hasta: tb.fechas[tb.fechas.length - 1] }, null, 2));
+  return { simbolo: sim, fuente: usada, modo, filas: tb.fechas.length, nuevas: Math.max(0, tb.fechas.length - antes), desde: tb.fechas[0], hasta: tb.fechas[tb.fechas.length - 1], ultimo_cierre: rgR(tb.cols.cierre[tb.cols.cierre.length - 1], 4), ...(fallos.length ? { avisos: fallos } : {}) };
+}
+// importa un CSV del usuario (fecha + columnas). Para operar hace falta una columna de precio (cierre, close, precio o adj close).
+function rgImportarCSV(ruta, nombre) {
+  const abs = path.resolve(String(ruta || ''));
+  if (!fs.existsSync(abs)) throw new Error('No existe el archivo ' + abs + '.');
+  const sim = rgSimbolo(nombre || path.basename(abs).replace(/\.[^.]+$/, ''));
+  const tb = rgTablaDeCSV(leerTexto(abs), path.basename(abs));
+  rgEscribir(rgArchivoDe(sim), rgTablaACSV(tb));
+  rgEscribir(rgMetaDe(sim), JSON.stringify({ simbolo: sim, fuente: 'csv', origen: abs, actualizado: new Date().toISOString(), desde: tb.fechas[0], hasta: tb.fechas[tb.fechas.length - 1] }, null, 2));
+  return { simbolo: sim, fuente: 'csv', filas: tb.fechas.length, desde: tb.fechas[0], hasta: tb.fechas[tb.fechas.length - 1], columnas: Object.keys(tb.cols), con_precio: !!rgPrecioDe(tb),
+    ...(rgPrecioDe(tb) ? {} : { aviso: 'No hay columna de precio (cierre/close/precio): puedes usar este CSV como variables extra de otro símbolo, pero no como activo para predecir u operar.' }) };
+}
+function rgListaDatos() {
+  let fs_ = []; try { fs_ = fs.readdirSync(REG_DATOS).filter((x) => x.endsWith('.json')); } catch (_) {}
+  return fs_.map((x) => leerJSON(path.join(REG_DATOS, x), null)).filter(Boolean).map((m) => ({ simbolo: m.simbolo, fuente: m.fuente, desde: m.desde, hasta: m.hasta, actualizado: m.actualizado }));
+}
+
+// ---------- variables (sin mirar al futuro: la fila t solo usa datos de t o anteriores) ----------
+const RG_GRUPOS = {
+  ret: 'Rentabilidades pasadas (log) a 1, 5 y 20 días',
+  mm: 'Distancia del precio (log) a sus medias móviles de 20, 50 y 200 días',
+  vol: 'Volatilidad anualizada de 20 y 60 días',
+  rsi: 'RSI de 14 días (Wilder)',
+  volumen: 'Volumen relativo (log del volumen frente a su media de 20 días)',
+  rango52: 'Distancia al máximo y al mínimo de 52 semanas',
+  calendario: 'Día de la semana (lun-jue) y mes (seno y coseno)',
+  extra: 'Las mismas rentabilidades y distancia a la media de 20 días de las series extra (p. ej. SPY o ^VIX)',
+  propias: 'Columnas propias del CSV del símbolo (las que no son precio ni volumen)',
+};
+const RG_GRUPOS_DEF = ['ret', 'mm', 'vol', 'rsi', 'volumen', 'rango52'];
+const rgMediaMovil = (a, w, t) => { if (t + 1 < w) return NaN; let s = 0; for (let k = t - w + 1; k <= t; k++) s += a[k]; return s / w; };
+function rgRetornosLog(P) { const r = new Float64Array(P.length).fill(NaN); for (let t = 1; t < P.length; t++) if (P[t] > 0 && P[t - 1] > 0) r[t] = Math.log(P[t] / P[t - 1]); return r; }
+function rgDesv(r, w, t) { if (t < w) return NaN; let s = 0, s2 = 0; for (let k = t - w + 1; k <= t; k++) { s += r[k]; s2 += r[k] * r[k]; } const m = s / w; return Math.sqrt(Math.max(0, (s2 - w * m * m) / (w - 1))); }
+function rgRSI(P, w = 14) {
+  const out = new Float64Array(P.length).fill(NaN); let g = 0, p = 0;
+  for (let t = 1; t < P.length; t++) {
+    const d = P[t] - P[t - 1], up = Math.max(d, 0), dn = Math.max(-d, 0);
+    if (t <= w) { g += up / w; p += dn / w; if (t === w) out[t] = p === 0 ? 100 : 100 - 100 / (1 + g / p); }
+    else { g = (g * (w - 1) + up) / w; p = (p * (w - 1) + dn) / w; out[t] = p === 0 ? 100 : 100 - 100 / (1 + g / p); }
+  }
+  return out;
+}
+// columnas de precio de una serie (para la serie principal y las extra)
+function rgVarsPrecio(P, V, grupos, pref = '') {
+  const n = P.length, r = rgRetornosLog(P), lp = Float64Array.from(P, (x) => (x > 0 ? Math.log(x) : NaN)), vars = [];
+  const add = (nombre, f) => vars.push({ nombre: pref + nombre, v: Float64Array.from({ length: n }, (_, t) => f(t)) });
+  if (grupos.includes('ret')) { add('ret_1d', (t) => r[t]); add('ret_5d', (t) => (t >= 5 ? lp[t] - lp[t - 5] : NaN)); add('ret_20d', (t) => (t >= 20 ? lp[t] - lp[t - 20] : NaN)); }
+  if (grupos.includes('mm')) {
+    for (const w of pref ? [20] : [20, 50, 200]) add('dist_mm' + w, (t) => Math.log(P[t] / rgMediaMovil(P, w, t)));
+  }
+  if (grupos.includes('vol') && !pref) { add('vol_20d', (t) => rgDesv(r, 20, t) * Math.sqrt(252)); add('vol_60d', (t) => rgDesv(r, 60, t) * Math.sqrt(252)); }
+  if (grupos.includes('rsi') && !pref) { const rsi = rgRSI(P); add('rsi_14', (t) => rsi[t]); }
+  if (grupos.includes('volumen') && !pref && V && Array.from(V).filter((x) => x > 0).length > n * 0.8) add('volumen_rel', (t) => { const m = rgMediaMovil(V, 20, t); return V[t] > 0 && m > 0 ? Math.log(V[t] / m) : NaN; });
+  if (grupos.includes('rango52') && !pref) {
+    add('dist_max52s', (t) => { if (t < 251) return NaN; let m = -Infinity; for (let k = t - 251; k <= t; k++) m = Math.max(m, P[k]); return Math.log(P[t] / m); });
+    add('dist_min52s', (t) => { if (t < 251) return NaN; let m = Infinity; for (let k = t - 251; k <= t; k++) m = Math.min(m, P[k]); return Math.log(P[t] / m); });
+  }
+  return vars;
+}
+// construye la matriz completa. Objetivo de la fila t: rentabilidad log de t+retraso a t+retraso+h (lo que de verdad se puede operar),
+// que solo se conoce en t + retraso + h («conocer»). y[t] = NaN si todavía no se conoce.
+function rgConstruir(spec, cargar = rgCargar) {
+  const base = cargar(spec.simbolo), P = rgPrecioDe(base);
+  if (!P) throw new Error(spec.simbolo + ' no tiene columna de precio (cierre/close/precio): no se puede predecir su rentabilidad.');
+  let i0 = 0; if (spec.desde) { i0 = base.fechas.findIndex((f) => f >= spec.desde); if (i0 < 0) throw new Error('No hay datos de ' + spec.simbolo + ' desde ' + spec.desde + '.'); }
+  const fechas = base.fechas, n = fechas.length, grupos = spec.variables || RG_GRUPOS_DEF;
+  const vars = rgVarsPrecio(P, base.cols.volumen, grupos);
+  if (grupos.includes('calendario')) {
+    const dia = fechas.map((f) => new Date(f + 'T12:00:00Z').getUTCDay()), mes = fechas.map((f) => Number(f.slice(5, 7)));
+    ['lun', 'mar', 'mie', 'jue'].forEach((nm, k) => vars.push({ nombre: nm, v: Float64Array.from(dia, (d) => (d === k + 1 ? 1 : 0)) }));
+    vars.push({ nombre: 'mes_sin', v: Float64Array.from(mes, (m) => Math.sin((2 * Math.PI * m) / 12)) }, { nombre: 'mes_cos', v: Float64Array.from(mes, (m) => Math.cos((2 * Math.PI * m) / 12)) });
+  }
+  if (grupos.includes('propias')) {
+    const ks = Object.keys(base.cols).filter((k) => !RG_COLS.includes(k) && (!spec.columnas || !spec.columnas.length || spec.columnas.includes(k)));
+    const lag = spec.retraso_propias || 0;
+    for (const k of ks) vars.push({ nombre: 'col_' + k, v: Float64Array.from({ length: n }, (_, t) => (t - lag >= 0 ? base.cols[k][t - lag] : NaN)) });
+  }
+  // series extra: se alinean con el último dato con fecha <= t (nunca uno posterior)
+  for (const ex of spec.extra || []) {
+    const e = cargar(ex), Pe = rgPrecioDe(e), pref = rgPrefijo(e.simbolo) + '_';
+    const ve = Pe ? rgVarsPrecio(Pe, null, grupos.includes('extra') ? ['ret', 'mm'] : [], pref) : Object.keys(e.cols).map((k) => ({ nombre: pref + k, v: e.cols[k] }));
+    if (!grupos.includes('extra') && Pe) continue;
+    const map = new Int32Array(n).fill(-1); let j = -1;
+    for (let t = 0; t < n; t++) { while (j + 1 < e.fechas.length && e.fechas[j + 1] <= fechas[t]) j++; map[t] = j; }
+    for (const v of ve) vars.push({ nombre: v.nombre, v: Float64Array.from(map, (k) => (k >= 0 ? v.v[k] : NaN)) });
+  }
+  const excl = new Set(spec.excluir || []), vs = vars.filter((v) => !excl.has(v.nombre));
+  if (!vs.length) throw new Error('No queda ninguna variable. Elige al menos un grupo (ret, mm, vol…).');
+  const p = vs.length, X = Array.from({ length: n }, (_, t) => Float64Array.from(vs, (v) => v.v[t]));
+  const h = spec.horizonte, d = spec.retraso, conocer = h + d, y = new Float64Array(n).fill(NaN), rd = new Float64Array(n).fill(NaN);
+  for (let t = 0; t < n; t++) {
+    if (t >= 1 && P[t] > 0 && P[t - 1] > 0) rd[t] = P[t] / P[t - 1] - 1;
+    if (t + conocer < n && P[t + d] > 0 && P[t + conocer] > 0) { const lr = Math.log(P[t + conocer] / P[t + d]); y[t] = spec.objetivo === 'direccion' ? (lr > 0 ? 1 : -1) : lr; }
+  }
+  const validas = []; for (let t = i0; t < n; t++) if (X[t].every(Number.isFinite)) validas.push(t);
+  if (validas.length < 150) throw new Error('Solo hay ' + validas.length + ' días con todas las variables (las de 200 días y 52 semanas necesitan un año de historia previa). Descarga más historia o quita «rango52» y «mm».');
+  return { fechas, P, X, y, rd, p, nombres: vs.map((v) => v.nombre), validas, conocer, n };
+}
+
+// ---------- especificación común (entrenar, backtest, predecir) ----------
+const rgNombreModelo = (s) => { const x = String(s || '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60); if (!/^[a-z0-9]/.test(x)) throw new Error('Nombre de modelo no válido: «' + s + '». Usa letras, números y guiones.'); return x; };
+const rgNum = (v, def, min, max, nombre, entero) => {
+  if (v == null || v === '') return def;
+  const n = Number(v); if (!Number.isFinite(n) || n < min || n > max || (entero && !Number.isInteger(n))) throw new Error('«' + nombre + '» debe ser ' + (entero ? 'un entero' : 'un número') + ' entre ' + min + ' y ' + max + '.');
+  return n;
+};
+const rgLista = (v) => (v == null || v === '' ? [] : Array.isArray(v) ? v : String(v).split(/[\s,;]+/)).map((x) => String(x).trim()).filter(Boolean);
+function rgSpec(o = {}) {
+  if (!o.simbolo) throw new Error('Falta «simbolo» (p. ej. AAPL).');
+  const simbolo = rgSimbolo(o.simbolo), extra = rgLista(o.extra).map(rgSimbolo).filter((x) => x !== simbolo);
+  if (extra.length > 6) throw new Error('Como mucho 6 series extra.');
+  const metodo = String(o.metodo || 'ridge').toLowerCase().replace(/[\s_-]/g, '');
+  if (!RG_METODOS[metodo]) throw new Error('Método desconocido: «' + o.metodo + '». Usa mco, ridge, lasso o elasticnet.');
+  const objetivo = o.objetivo === 'direccion' || o.objetivo === 'dirección' ? 'direccion' : 'rentabilidad';
+  let variables = rgLista(o.variables); if (!variables.length) variables = [...RG_GRUPOS_DEF];
+  for (const g of variables) if (!RG_GRUPOS[g]) throw new Error('Grupo de variables desconocido: «' + g + '». Hay: ' + Object.keys(RG_GRUPOS).join(', ') + '.');
+  if (extra.length && !variables.includes('extra')) variables.push('extra');
+  const desde = o.desde ? rgFechaISO(o.desde) : null; if (o.desde && !desde) throw new Error('«desde» debe ser una fecha aaaa-mm-dd.');
+  const horizonte = rgNum(o.horizonte, 5, 1, 120, 'horizonte', true);
+  const s = {
+    simbolo, extra, variables, excluir: rgLista(o.excluir), columnas: rgLista(o.columnas), metodo, objetivo, horizonte,
+    retraso: rgNum(o.retraso, 1, 0, 5, 'retraso', true), retraso_propias: rgNum(o.retraso_propias, 0, 0, 30, 'retraso_propias', true),
+    alfa: metodo === 'elasticnet' ? rgNum(o.alfa, 0.5, 0.01, 0.99, 'alfa') : null, lambda: metodo === 'mco' ? null : o.lambda == null || o.lambda === '' ? null : rgNum(o.lambda, null, 0, 1e6, 'lambda'),
+    desde, prueba: rgNum(o.prueba, 0.2, 0.1, 0.5, 'prueba'), umbral: rgNum(o.umbral, 0, -1, 1, 'umbral'), corto: !!o.corto,
+  };
+  s.nombre = rgNombreModelo(o.nombre || [simbolo.replace(/^\^/, ''), metodo, 'h' + horizonte, objetivo === 'direccion' ? 'dir' : ''].filter(Boolean).join('-'));
+  return s;
+}
+function rgSpecBacktest(o = {}) {
+  let base = o;
+  if (o.modelo) { const m = rgLeerModelo(o.modelo); base = { ...m.spec, ...Object.fromEntries(Object.entries(o).filter(([k, v]) => v != null && v !== '' && k !== 'modelo')), nombre: m.nombre }; }
+  const s = rgSpec(base);
+  s.ventana = o.ventana === 'deslizante' ? 'deslizante' : 'expansiva';
+  s.tam_ventana = rgNum(o.tam_ventana, 756, 120, 10000, 'tam_ventana', true);
+  s.min_entreno = rgNum(o.min_entreno, 504, 120, 10000, 'min_entreno', true);
+  s.cada = rgNum(o.cada, 21, 1, 504, 'cada', true);
+  s.coste_pb = rgNum(o.coste_pb, 5, 0, 500, 'coste_pb');
+  s.desliz_pb = rgNum(o.desliz_pb, 2, 0, 500, 'desliz_pb');
+  s.permutaciones = rgNum(o.permutaciones, 20, 0, 500, 'permutaciones', true);
+  s.semilla = rgNum(o.semilla, 7, 0, 2 ** 31, 'semilla', true);
+  return s;
+}
+
+// ---------- backtest walk-forward ----------
+function rgAzar(semilla) { let a = semilla >>> 0 || 1; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+// permutación por bloques del objetivo (conserva algo de la autocorrelación de objetivos solapados y rompe la relación con X)
+function rgPermutarY(y, validas, bloque, azar) {
+  const conY = validas.filter((t) => Number.isFinite(y[t])), bloques = [];
+  for (let i = 0; i < conY.length; i += bloque) bloques.push(conY.slice(i, i + bloque).map((t) => y[t]));
+  for (let i = bloques.length - 1; i > 0; i--) { const j = Math.floor(azar() * (i + 1)); [bloques[i], bloques[j]] = [bloques[j], bloques[i]]; }
+  const yp = Float64Array.from(y), plano = bloques.flat(); conY.forEach((t, k) => { yp[t] = plano[k]; });
+  return yp;
+}
+const rgPosicion = (pred, s) => (pred > s.umbral ? 1 : s.corto && pred < -s.umbral ? -1 : 0);
+// predicciones fuera de muestra: en cada fecha de decisión t solo se entrena con filas t' cuyo objetivo ya se conoce (t' + conocer <= t)
+function rgWalkForward(D, s, y = D.y, progreso) {
+  const { X, p, validas, conocer } = D, pred = new Float64Array(D.n).fill(NaN), refits = [];
+  const conY = validas.filter((t) => Number.isFinite(y[t]));
+  const k0 = conY.length >= s.min_entreno ? validas.findIndex((t) => t >= conY[s.min_entreno - 1] + conocer) : -1;
+  if (k0 < 0) throw new Error('No hay historia suficiente: hacen falta ' + s.min_entreno + ' días de entrenamiento antes de la primera decisión y hay ' + conY.length + '. Baja «min_entreno» o descarga más años.');
+  let modelo = null, lambda = s.lambda;
+  for (let k = k0; k < validas.length; k++) {
+    const t = validas[k];
+    if (!modelo || (k - k0) % s.cada === 0) {
+      let ent = conY.filter((u) => u + conocer <= t);
+      if (s.ventana === 'deslizante') ent = ent.filter((u) => u > t - s.tam_ventana);
+      modelo = rgAjustar(X, y, ent, p, { metodo: s.metodo, lambda: s.lambda, alfa: s.alfa, conocer, nombres: D.nombres });
+      lambda = modelo.lambda; refits.push({ fecha: D.fechas[t], n: ent.length, lambda: rgR(lambda, 6) });
+      if (progreso) progreso((k - k0) / (validas.length - k0));
+    }
+    pred[t] = rgPredecirFila(modelo, X[t]);
+  }
+  return { pred, inicio: validas[k0], refits };
+}
+// curva de capital a partir de posiciones decididas en t que se ejecutan al cierre de t + retraso
+function rgSimular(D, s, pos) {
+  const { rd, fechas, n } = D, d = s.retraso, coste = (s.coste_pb + s.desliz_pb) / 1e4;
+  const q = new Float64Array(n).fill(NaN);
+  for (let u = 0; u < n; u++) if (u - d >= 0 && Number.isFinite(pos[u - d])) q[u] = pos[u - d];          // posición mantenida del cierre u al u+1
+  let u0 = q.findIndex(Number.isFinite); if (u0 < 0 || u0 >= n - 2) throw new Error('El periodo fuera de muestra es demasiado corto para simular.');
+  const ret = [], ops = []; let prev = 0, tr = null;
+  for (let u = u0; u < n - 1; u++) {
+    const qu = Number.isFinite(q[u]) ? q[u] : prev, c = Math.abs(qu - prev) * coste;
+    if (qu !== prev) {
+      if (tr) { tr.valor *= 1 - Math.abs(prev) * coste; tr.salida = fechas[u]; ops.push(tr); tr = null; }
+      if (qu !== 0) tr = { entrada: fechas[u], lado: qu > 0 ? 'largo' : 'corto', valor: 1 - Math.abs(qu) * coste };
+    }
+    const r = Number.isFinite(rd[u + 1]) ? rd[u + 1] : 0, rr = qu * r - c;
+    if (tr) tr.valor *= 1 + qu * r;
+    ret.push({ fecha: fechas[u + 1], r: rr, q: qu, rm: r });
+    prev = qu;
+  }
+  if (tr) { tr.abierta = true; ops.push(tr); }
+  return { ret, ops: ops.map((o) => ({ ...o, resultado: rgR(o.valor - 1, 4) })), u0 };
+}
+function rgMetricasCurva(rs, fechas, ops) {
+  const n = rs.length; if (!n) return null;
+  let e = 1, pico = 1, dd = 0, s = 0, s2 = 0, neg2 = 0, expo = 0, cambios = 0, prevq = 0;
+  for (const x of rs) { e *= 1 + x.r; pico = Math.max(pico, e); dd = Math.min(dd, e / pico - 1); s += x.r; s2 += x.r * x.r; if (x.r < 0) neg2 += x.r * x.r; if (x.q) expo++; if (x.q !== prevq) cambios++; prevq = x.q; }
+  const anios = Math.max(1 / 365, (Date.parse(fechas[1]) - Date.parse(fechas[0])) / (365.25 * 86400000)), ppa = n / anios;
+  const m = s / n, sd = Math.sqrt(Math.max(0, s2 / n - m * m)), dsd = Math.sqrt(neg2 / n);
+  const cerr = (ops || []).filter((o) => !o.abierta);
+  return { dias: n, anios: rgR(anios, 2), rentabilidad_total: rgR(e - 1), cagr: rgR(Math.pow(e, 1 / anios) - 1), volatilidad: rgR(sd * Math.sqrt(ppa)), sharpe: sd > 0 ? rgR((m / sd) * Math.sqrt(ppa), 3) : null,
+    sortino: dsd > 0 ? rgR((m / dsd) * Math.sqrt(ppa), 3) : null, drawdown_max: rgR(dd), exposicion: rgR(expo / n, 3), cambios_de_posicion: cambios,
+    ...(ops ? { operaciones: ops.length, aciertos: cerr.length ? rgR(cerr.filter((o) => o.resultado > 0).length / cerr.length, 3) : null } : {}) };
+}
+function rgCurva(ret, max = 300) {
+  const out = []; let e = 1, b = 1; const paso = Math.max(1, Math.ceil(ret.length / max));
+  ret.forEach((x, i) => { e *= 1 + x.r; b *= 1 + x.rb; if (i % paso === 0 || i === ret.length - 1) out.push([x.fecha, rgR(e, 4), rgR(b, 4)]); });
+  return out;
+}
+// un backtest completo (sin permutaciones). Devuelve métricas de la estrategia y de comprar y mantener en el mismo periodo.
+function rgBacktestUna(D, s, y, progreso) {
+  const wf = rgWalkForward(D, s, y, progreso), pos = Float64Array.from(wf.pred, (v) => (Number.isFinite(v) ? rgPosicion(v, s) : NaN));
+  const sim = rgSimular(D, s, pos), coste = (s.coste_pb + s.desliz_pb) / 1e4;
+  sim.ret.forEach((x, i) => { x.rb = x.rm - (i === 0 ? coste : 0); });
+  const fechas = [D.fechas[sim.u0], sim.ret[sim.ret.length - 1].fecha];
+  const est = rgMetricasCurva(sim.ret, fechas, sim.ops), bh = rgMetricasCurva(sim.ret.map((x) => ({ r: x.rb, q: 1 })), fechas, null);
+  // calidad de las predicciones fuera de muestra
+  const yv = [], pv = []; for (let t = 0; t < D.n; t++) if (Number.isFinite(wf.pred[t]) && Number.isFinite(D.y[t])) { yv.push(D.y[t]); pv.push(wf.pred[t]); }
+  return { wf, sim, est, bh, prediccion: rgMetricas(yv, pv, 0, 0), desde: fechas[0], hasta: fechas[1] };
+}
+function rgVeredicto(r) {
+  const e = r.estrategia, b = r.comprar_y_mantener, pr = r.permutacion, av = [];
+  const gana = (e.sharpe || 0) > (b.sharpe || 0) && (e.cagr || 0) > (b.cagr || 0) - 0.005;
+  let v;
+  if ((e.exposicion || 0) > 0.97 && (e.cambios_de_posicion || 0) <= 2 && !r.spec.corto) v = 'El modelo dice «largo» casi todos los días: en la práctica es comprar y mantener y no aporta información (suele pasar cuando la regularización deja el modelo en la media porque las variables no predicen nada fuera de muestra; con lambda fijo o MCO verás qué hacen).';
+  else if (!gana) v = 'No supera a comprar y mantener después de costes (Sharpe ' + e.sharpe + ' frente a ' + b.sharpe + '; CAGR ' + (e.cagr * 100).toFixed(1) + ' % frente a ' + (b.cagr * 100).toFixed(1) + ' %). Es lo normal.';
+  else if (pr && pr.p_valor > 0.05) v = 'Supera a comprar y mantener en esta muestra, pero modelos entrenados con el objetivo barajado lo igualan a menudo (p = ' + pr.p_valor + '): lo más probable es que sea suerte.';
+  else if (pr) v = 'Supera a comprar y mantener y la prueba de permutación sale significativa (p = ' + pr.p_valor + '). Aun así es un solo backtest: confírmalo con datos nuevos en la cartera simulada antes de creer nada.';
+  else v = 'Supera a comprar y mantener en esta muestra, pero no has hecho la prueba de permutación: no sabes si es suerte.';
+  if ((e.operaciones || 0) < 10 && !/casi todos los días/.test(v)) av.push('Pocas operaciones (' + (e.operaciones || 0) + '): el resultado depende de muy pocas decisiones.');
+  if ((e.anios || 0) < 3) av.push('Menos de 3 años fuera de muestra: poco para sacar conclusiones.');
+  if ((e.exposicion || 0) < 0.3 && (e.drawdown_max || 0) > (b.drawdown_max || 0)) av.push('Menor caída máxima, pero sobre todo porque pasa mucho tiempo fuera del mercado.');
+  if (r.intentos > 5) av.push('Has probado ' + r.intentos + ' configuraciones con ' + r.simbolo + ': cuantas más pruebas, más fácil encontrar una que salga bien por casualidad.');
+  if (r.prediccion && r.prediccion.r2_frente_a_media != null && r.prediccion.r2_frente_a_media <= 0) av.push('El R² fuera de muestra es ' + r.prediccion.r2_frente_a_media + ': las predicciones no mejoran a predecir la media histórica.');
+  return { veredicto: v, avisos: av };
+}
+function rgBacktest(spec, { progreso, cargar } = {}) {
+  const s = rgSpecBacktest(spec), D = rgConstruir(s, cargar), t0 = Date.now();
+  const total = 1 + s.permutaciones, prog = (i) => (f) => progreso && progreso((i + f) / total, i ? 'Permutación ' + i + ' de ' + s.permutaciones : 'Backtest walk-forward');
+  const real = rgBacktestUna(D, s, D.y, prog(0));
+  let perm = null;
+  if (s.permutaciones > 0) {
+    const azar = rgAzar(s.semilla), sharpes = [], excesos = [], bloque = Math.max(20, D.conocer);
+    for (let i = 1; i <= s.permutaciones; i++) {
+      const yp = rgPermutarY(D.y, D.validas, bloque, azar);
+      try { const r = rgBacktestUna(D, s, yp, prog(i)); sharpes.push(r.est.sharpe || 0); excesos.push((r.est.cagr || 0) - (r.bh.cagr || 0)); } catch (_) {}
+    }
+    const sr = real.est.sharpe || 0, mayores = sharpes.filter((x) => x >= sr).length;
+    perm = { n: sharpes.length, sharpe_real: sr, sharpe_barajado_medio: rgR(sharpes.reduce((a, b) => a + b, 0) / Math.max(1, sharpes.length), 3), sharpe_barajado_max: rgR(Math.max(...sharpes), 3),
+      p_valor: rgR((1 + mayores) / (1 + sharpes.length), 3), explicacion: 'Se repite el mismo walk-forward entrenando con el objetivo barajado por bloques (sin relación con las variables). p = parte de esos modelos «sin información» con un Sharpe igual o mejor que el real.' };
+  }
+  const intentos = rgContarIntento(s);
+  const r = { simbolo: s.simbolo, nombre: s.nombre, fecha: new Date().toISOString(), desde: real.desde, hasta: real.hasta, spec: s, estrategia: real.est, comprar_y_mantener: real.bh, prediccion: real.prediccion,
+    permutacion: perm, intentos, reentrenos: real.wf.refits.length, lambda_ultimo: real.wf.refits.length ? real.wf.refits[real.wf.refits.length - 1].lambda : null, segundos: rgR((Date.now() - t0) / 1000, 1),
+    supuestos: 'Señal con datos hasta el cierre de t; se opera al cierre de t+' + s.retraso + '. Coste ' + s.coste_pb + ' pb + deslizamiento ' + s.desliz_pb + ' pb por unidad negociada. Sin intereses del efectivo ni coste de préstamo en cortos. Sharpe sin tipo libre de riesgo.',
+    curva: rgCurva(real.sim.ret), ultimas_operaciones: real.sim.ops.slice(-15), aviso: RG_AVISO };
+  Object.assign(r, rgVeredicto(r));
+  rgEscribir(path.join(REG_BT, s.nombre + '.json'), JSON.stringify(r, null, 1));
+  return r;
+}
+// cuántas configuraciones distintas se han probado por símbolo (para avisar del sesgo de selección)
+function rgContarIntento(s) {
+  const d = leerJSON(REG_INTENTOS, {}), clave = JSON.stringify([s.metodo, s.objetivo, s.horizonte, s.variables, s.extra, s.excluir, s.umbral, s.corto, s.ventana, s.lambda]);
+  const l = new Set(d[s.simbolo] || []); l.add(clave); d[s.simbolo] = [...l].slice(-500);
+  try { rgEscribir(REG_INTENTOS, JSON.stringify(d)); } catch (_) {}
+  return l.size;
+}
+
+// ---------- entrenar, guardar y predecir ----------
+function rgEntrenar(spec, { cargar } = {}) {
+  const s = rgSpec(spec), D = rgConstruir(s, cargar), { X, y, p, validas, conocer, nombres, fechas } = D;
+  const conY = validas.filter((t) => Number.isFinite(y[t]));
+  if (conY.length < 150) throw new Error('Hay solo ' + conY.length + ' filas con objetivo conocido. Hace falta más historia.');
+  // 1) evaluación honesta: el último tramo se reserva; se entrena solo con filas cuyo objetivo se conocía antes de empezar ese tramo
+  const corte = Math.floor(conY.length * (1 - s.prueba)), tIni = conY[corte], prueba = conY.slice(corte), ent = conY.slice(0, corte).filter((t) => t + conocer <= tIni);
+  const m1 = rgAjustar(X, y, ent, p, { metodo: s.metodo, lambda: s.lambda, alfa: s.alfa, conocer, nombres: D.nombres });
+  const pe = ent.map((t) => rgPredecirFila(m1, X[t])), pp = prueba.map((t) => rgPredecirFila(m1, X[t]));
+  const k1 = Array.from(m1.coef).filter((c) => c !== 0).length;
+  const fuera = rgMetricas(prueba.map((t) => y[t]), pp, k1, m1.ym);
+  // 2) modelo final con todas las filas (para predecir hoy)
+  const m = rgAjustar(X, y, conY, p, { metodo: s.metodo, lambda: s.lambda, alfa: s.alfa, conocer, nombres: D.nombres });
+  const pa = conY.map((t) => rgPredecirFila(m, X[t])), k = Array.from(m.coef).filter((c) => c !== 0).length;
+  const vif = rgVIF(X, conY, p), res = conY.map((t, i) => y[t] - pa[i]);
+  let coeficientes;
+  if (s.metodo === 'mco') {
+    const est = rgEstadisticosMCO(m, nombres, Math.max(0, s.horizonte - 1));   // los objetivos se solapan h-1 días
+    coeficientes = est.filas.map((f) => ({ ...f, vif: f.variable === '(intercepto)' ? null : vif[nombres.indexOf(f.variable)] }));
+  } else {
+    let b0 = m.ym; for (let j = 0; j < p; j++) if (m.coef[j]) b0 -= (m.coef[j] * m.mu[j]) / m.sd[j];
+    coeficientes = [{ variable: '(intercepto)', coef: rgR(b0, 6) }].concat(nombres.map((nm, j) => ({ variable: nm, coef: rgR(m.coef[j] ? m.coef[j] / m.sd[j] : 0, 6), coef_std: rgR(m.coef[j], 6), vif: vif[j] })));
+  }
+  const avisos = [];
+  if (s.metodo === 'mco' && s.horizonte > 1) avisos.push('Con horizonte ' + s.horizonte + ' los objetivos se solapan y los errores están autocorrelacionados: usa «p_nw» (Newey-West), no «p», que sale demasiado optimista.');
+  if (s.metodo !== 'mco') avisos.push('Con regularización no hay p-valores estándar: mira qué coeficientes quedan lejos de cero y, sobre todo, el resultado fuera de muestra.');
+  const vifAlto = coeficientes.filter((c) => c.vif != null && c.vif > 10).map((c) => c.variable);
+  if (vifAlto.length) avisos.push('Colinealidad alta (VIF > 10) en: ' + vifAlto.join(', ') + '. Sus coeficientes por separado no son fiables; Ridge lo lleva mejor.');
+  if (fuera && fuera.r2_frente_a_media != null && fuera.r2_frente_a_media <= 0) avisos.push('Fuera de muestra no mejora a predecir la media (R² ' + fuera.r2_frente_a_media + '). En bolsa es lo habitual.');
+  const dw = rgDurbinWatson(res);
+  const modelo = {
+    nombre: s.nombre, creado: new Date().toISOString(), spec: s, metodo: RG_METODOS[s.metodo], variables: nombres,
+    escalado: { medias: Array.from(m.mu, (v) => rgR(v, 10)), desviaciones: Array.from(m.sd, (v) => rgR(v, 10)) }, coef_std: Array.from(m.coef, (v) => rgR(v, 10)), media_y: rgR(m.ym, 10), lambda: rgR(m.lambda, 8), alfa: m.alfa,
+    datos: { desde: fechas[conY[0]], hasta: fechas[conY[conY.length - 1]], filas: conY.length, ultimo_dato: fechas[fechas.length - 1] },
+    metricas: { entrenamiento: { ...rgMetricas(conY.map((t) => y[t]), pa, k), durbin_watson: dw }, fuera_de_muestra: { ...fuera, desde: fechas[tIni], filas_entreno: ent.length, en_entreno: rgMetricas(ent.map((t) => y[t]), pe, k1) } },
+    coeficientes, variables_a_cero: s.metodo === 'mco' ? [] : nombres.filter((_, j) => !m.coef[j]), avisos, aviso: RG_AVISO,
+  };
+  rgEscribir(path.join(REG_MODELOS, s.nombre + '.json'), JSON.stringify(modelo, null, 1));
+  return modelo;
+}
+function rgLeerModelo(nombre) {
+  const n = rgNombreModelo(nombre), f = path.join(REG_MODELOS, n + '.json');
+  if (!fs.existsSync(f)) { const hay = rgListaModelos().map((x) => x.nombre); throw new Error('No existe el modelo «' + n + '».' + (hay.length ? ' Hay: ' + hay.join(', ') : ' Entrena uno con zenai_regresion_entrenar.')); }
+  return JSON.parse(fs.readFileSync(f, 'utf8'));
+}
+function rgListaModelos() {
+  let fs_ = []; try { fs_ = fs.readdirSync(REG_MODELOS).filter((x) => x.endsWith('.json')); } catch (_) {}
+  return fs_.map((x) => leerJSON(path.join(REG_MODELOS, x), null)).filter(Boolean).map((m) => {
+    const bt = leerJSON(path.join(REG_BT, m.nombre + '.json'), null);
+    return { nombre: m.nombre, simbolo: m.spec.simbolo, metodo: m.spec.metodo, objetivo: m.spec.objetivo, horizonte: m.spec.horizonte, extra: m.spec.extra, creado: m.creado, datos_hasta: m.datos.ultimo_dato,
+      r2_fuera_de_muestra: m.metricas.fuera_de_muestra.r2_frente_a_media, acierto_direccion_fuera: m.metricas.fuera_de_muestra.acierto_direccion,
+      backtest: bt ? { fecha: bt.fecha, sharpe: bt.estrategia.sharpe, sharpe_comprar_y_mantener: bt.comprar_y_mantener.sharpe, p_permutacion: bt.permutacion ? bt.permutacion.p_valor : null, veredicto: bt.veredicto } : null };
+  }).sort((a, b) => String(b.creado).localeCompare(String(a.creado)));
+}
+async function rgPredecir(nombre, { actualizar = false, cargar } = {}) {
+  const m = rgLeerModelo(nombre), s = m.spec, avisos = [];
+  if (actualizar) for (const sim of [s.simbolo, ...s.extra]) { try { await rgActualizar(sim); } catch (e) { avisos.push('No se pudo actualizar ' + sim + ': ' + e.message); } }
+  const D = rgConstruir({ ...s, desde: null }, cargar), t = D.n - 1;
+  if (D.nombres.join('|') !== m.variables.join('|')) throw new Error('Las variables ya no coinciden con las del modelo (¿cambiaron las columnas del CSV o faltan datos de una serie extra?). Reentrena el modelo.');
+  if (!D.X[t].every(Number.isFinite)) throw new Error('Al último día (' + D.fechas[t] + ') le faltan variables: ' + D.nombres.filter((_, j) => !Number.isFinite(D.X[t][j])).join(', ') + '. Actualiza las series extra.');
+  const mm = { mu: m.escalado.medias, sd: m.escalado.desviaciones, coef: m.coef_std, ym: m.media_y }, pred = rgPredecirFila(mm, D.X[t]), pos = rgPosicion(pred, s);
+  const diasDatos = Math.round((Date.now() - Date.parse(D.fechas[t] + 'T22:00:00Z')) / 86400000), diasModelo = Math.round((Date.now() - Date.parse(m.creado)) / 86400000);
+  if (diasDatos > 4) avisos.push('Los datos acaban el ' + D.fechas[t] + ' (hace ' + diasDatos + ' días): actualízalos antes de fiarte de la señal.');
+  if (diasModelo > 30) avisos.push('El modelo tiene ' + diasModelo + ' días: conviene reentrenarlo.');
+  const bt = leerJSON(path.join(REG_BT, m.nombre + '.json'), null);
+  if (!bt) avisos.push('Este modelo no tiene backtest: haz uno (zenai_regresion_backtest) antes de usar la señal en la cartera simulada.');
+  else if (/^No supera|suerte/.test(bt.veredicto)) avisos.push('Su backtest dice: ' + bt.veredicto);
+  return {
+    modelo: m.nombre, simbolo: s.simbolo, fecha_datos: D.fechas[t], precio: rgR(D.P[t], 4),
+    prediccion: rgR(pred, 6), significado: s.objetivo === 'direccion' ? 'Puntuación de dirección para los próximos ' + s.horizonte + ' días (−1 baja, +1 sube)' : 'Rentabilidad logarítmica esperada a ' + s.horizonte + (s.horizonte === 1 ? ' día' : ' días') + ' ≈ ' + ((Math.exp(pred) - 1) * 100).toFixed(2) + ' %',
+    senal: pos > 0 ? 'largo' : pos < 0 ? 'corto' : 'fuera', umbral: s.umbral,
+    cuando: s.retraso ? 'Con datos hasta el cierre del ' + D.fechas[t] + '; en el backtest se opera al cierre de la sesión siguiente.' : 'Con datos hasta el cierre del ' + D.fechas[t] + '; en el backtest se opera a ese mismo cierre.',
+    fuera_de_muestra: m.metricas.fuera_de_muestra, backtest: bt ? { veredicto: bt.veredicto, sharpe: bt.estrategia.sharpe, sharpe_comprar_y_mantener: bt.comprar_y_mantener.sharpe, p_permutacion: bt.permutacion && bt.permutacion.p_valor } : null,
+    avisos, aviso: RG_AVISO,
+  };
+}
+// variables disponibles y su correlación con el objetivo SOLO en el primer 70 % (mirar todo el histórico para elegir variables también es mirar al futuro)
+function rgVariablesInfo(spec, { cargar } = {}) {
+  const s = rgSpec({ variables: Object.keys(RG_GRUPOS), ...spec }), D = rgConstruir(s, cargar);
+  const conY = D.validas.filter((t) => Number.isFinite(D.y[t])), ent = conY.slice(0, Math.floor(conY.length * 0.7)), vif = rgVIF(D.X, ent, D.p);
+  const corr = (j) => { let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0; const n = ent.length; for (const t of ent) { const a = D.X[t][j], b = D.y[t]; sx += a; sy += b; sxx += a * a; syy += b * b; sxy += a * b; } const c = n * sxy - sx * sy, d = Math.sqrt((n * sxx - sx * sx) * (n * syy - sy * sy)); return d > 0 ? c / d : null; };
+  return { simbolo: s.simbolo, grupos: RG_GRUPOS, objetivo: s.objetivo + ' a ' + s.horizonte + ' días (desde el cierre de t+' + s.retraso + ')', filas: conY.length, periodo_para_correlaciones: D.fechas[ent[0]] + ' a ' + D.fechas[ent[ent.length - 1]],
+    variables: D.nombres.map((nm, j) => ({ variable: nm, correlacion_con_objetivo: rgR(corr(j), 4), vif: vif[j] })),
+    nota: 'Correlaciones solo con el primer 70 % de los datos. En bolsa |r| < 0,05 es lo normal; una correlación alta suele ser una fuga de futuro o casualidad.', aviso: RG_AVISO };
+}
+
+// ---------- cartera simulada (paper trading). Solo apunta en un archivo: nunca se conecta a un bróker. Solo largos. ----------
+function rgCarteraLeer() { return leerJSON(REG_CARTERA, null); }
+function rgCarteraNueva(saldo = 10000, coste_pb = 5) {
+  return { creada: new Date().toISOString(), moneda: 'USD', saldo_inicial: saldo, efectivo: saldo, coste_pb, posiciones: {}, diario: [], valoraciones: [], ultima_senal: {}, referencia: null };
+}
+function rgUltimoPrecio(sim, cargar = rgCargar) {
+  const tb = cargar(sim), P = tb.cols.cierre || rgPrecioDe(tb);
+  if (!P) throw new Error(sim + ' no tiene columna de precio.');
+  for (let i = tb.fechas.length - 1; i >= 0; i--) if (P[i] > 0) return { precio: P[i], fecha: tb.fechas[i] };
+  throw new Error('No hay precios de ' + sim + '.');
+}
+function rgValorar(c, cargar) {
+  const pos = [], avisos = []; let valorPos = 0;
+  for (const [sim, x] of Object.entries(c.posiciones)) {
+    let pr = null; try { pr = rgUltimoPrecio(sim, cargar); } catch (e) { avisos.push(e.message); }
+    const precio = pr ? pr.precio : x.precio_medio, valor = x.cantidad * precio; valorPos += valor;
+    pos.push({ simbolo: sim, cantidad: rgR(x.cantidad, 6), precio_medio: rgR(x.precio_medio, 4), precio: rgR(precio, 4), fecha_precio: pr && pr.fecha, valor: rgR(valor, 2), resultado: rgR(valor - x.cantidad * x.precio_medio, 2), resultado_pct: rgR(precio / x.precio_medio - 1, 4) });
+  }
+  const total = c.efectivo + valorPos, r = { valor_total: rgR(total, 2), efectivo: rgR(c.efectivo, 2), invertido: rgR(valorPos, 2), rentabilidad: rgR(total / c.saldo_inicial - 1, 4), posiciones: pos, avisos };
+  // comparación con comprar y mantener la referencia (el primer símbolo que se compró) desde la primera operación
+  if (c.referencia) {
+    try {
+      const tb = (cargar || rgCargar)(c.referencia.simbolo), P = tb.cols.cierre || rgPrecioDe(tb), ult = rgUltimoPrecio(c.referencia.simbolo, cargar);
+      const i0 = tb.fechas.findIndex((f) => f >= c.referencia.fecha);
+      const p0 = i0 >= 0 ? P[i0] : c.referencia.precio;
+      r.comprar_y_mantener = { simbolo: c.referencia.simbolo, desde: c.referencia.fecha, rentabilidad: rgR(ult.precio / p0 - 1, 4), nota: 'Lo que habría hecho todo el saldo inicial invertido en ' + c.referencia.simbolo + ' desde la primera operación (sin costes ni dividendos).' };
+    } catch (_) {}
+  }
+  return r;
+}
+function rgOperar(c, { tipo, simbolo, cantidad, importe, precio, fecha, motivo, modelo }, cargar) {
+  const sim = rgSimbolo(simbolo);
+  let px = Number(precio), fpx = fecha;
+  if (!(px > 0)) { const u = rgUltimoPrecio(sim, cargar); px = u.precio; fpx = u.fecha; }
+  const coste = (c.coste_pb || 0) / 1e4, pos = c.posiciones[sim] || { cantidad: 0, precio_medio: 0 };
+  let n = cantidad != null && cantidad !== '' ? Number(cantidad) : null;
+  if (tipo === 'compra') {
+    if (n == null) { const imp = Number(importe); if (!(imp > 0)) throw new Error('Indica «cantidad» (acciones) o «importe» (dinero) para comprar.'); n = imp / (px * (1 + coste)); }
+    if (!(n > 0)) throw new Error('La cantidad debe ser mayor que 0.');
+    const total = n * px * (1 + coste);
+    if (total > c.efectivo + 1e-6) throw new Error('No hay efectivo suficiente en la cartera simulada: hace falta ' + total.toFixed(2) + ' y hay ' + c.efectivo.toFixed(2) + '.');
+    c.efectivo -= total; pos.precio_medio = (pos.cantidad * pos.precio_medio + n * px) / (pos.cantidad + n); pos.cantidad += n; c.posiciones[sim] = pos;
+    if (!c.referencia) c.referencia = { simbolo: sim, fecha: fpx, precio: px };
+  } else {
+    if (!pos.cantidad) throw new Error('No hay posición en ' + sim + ' para vender (la cartera simulada solo admite largos).');
+    if (n == null || n > pos.cantidad) n = pos.cantidad;
+    if (!(n > 0)) throw new Error('La cantidad debe ser mayor que 0.');
+    c.efectivo += n * px * (1 - coste); pos.cantidad -= n;
+    if (pos.cantidad < 1e-9) delete c.posiciones[sim]; else c.posiciones[sim] = pos;
+  }
+  const op = { fecha: new Date().toISOString(), fecha_precio: fpx, tipo, simbolo: sim, cantidad: rgR(n, 6), precio: rgR(px, 4), coste: rgR(n * px * coste, 2), motivo: String(motivo || '').slice(0, 300), modelo: modelo || null };
+  c.diario.push(op);
+  return op;
+}
+async function rgCartera(o = {}, { cargar } = {}) {
+  const accion = String(o.accion || 'ver').toLowerCase();
+  let c = rgCarteraLeer();
+  const guardar = () => rgEscribir(REG_CARTERA, JSON.stringify(c, null, 1));
+  const resumen = (extra) => ({ ...extra, ...rgValorar(c, cargar), saldo_inicial: c.saldo_inicial, creada: c.creada, coste_pb: c.coste_pb, ultimas_operaciones: c.diario.slice(-10), archivo: REG_CARTERA, aviso: 'Cartera SIMULADA: no se ha enviado ninguna orden a ningún bróker. ' + RG_AVISO });
+  if (accion === 'crear' || accion === 'reiniciar') {
+    if (c && c.diario.length && !o.confirmar) throw new Error('Ya hay una cartera simulada con ' + c.diario.length + ' operaciones. Repite con confirmar=true para empezar de cero (se guarda una copia).');
+    if (c) rgEscribir(REG_CARTERA.replace(/\.json$/, '-' + Date.now() + '.json'), JSON.stringify(c));
+    c = rgCarteraNueva(rgNum(o.saldo, 10000, 1, 1e12, 'saldo'), rgNum(o.coste_pb, 5, 0, 500, 'coste_pb')); guardar();
+    return resumen({ hecho: 'Cartera simulada creada con ' + c.saldo_inicial + ' ' + c.moneda + '.' });
+  }
+  if (!c) { c = rgCarteraNueva(rgNum(o.saldo, 10000, 1, 1e12, 'saldo'), rgNum(o.coste_pb, 5, 0, 500, 'coste_pb')); guardar(); }
+  if (accion === 'ver') return resumen({});
+  if (accion === 'diario') return { operaciones: c.diario.slice(-Math.min(500, Number(o.max) || 100)), total: c.diario.length };
+  if (accion === 'valorar') {
+    const v = rgValorar(c, cargar), hoy = new Date().toISOString().slice(0, 10);
+    c.valoraciones = (c.valoraciones || []).filter((x) => x.fecha !== hoy).concat([{ fecha: hoy, valor: v.valor_total }]).slice(-2000); guardar();
+    return resumen({ evolucion: c.valoraciones.slice(-30) });
+  }
+  if (accion === 'comprar' || accion === 'vender') {
+    if (!o.simbolo) throw new Error('Falta «simbolo».');
+    const op = rgOperar(c, { tipo: accion === 'comprar' ? 'compra' : 'venta', simbolo: o.simbolo, cantidad: o.cantidad, importe: o.importe, precio: o.precio, motivo: o.motivo, modelo: o.modelo }, cargar);
+    guardar(); return resumen({ hecho: op });
+  }
+  if (accion === 'senal' || accion === 'señal') {
+    if (!o.modelo) throw new Error('Falta «modelo» para aplicar su señal.');
+    const pr = await rgPredecir(o.modelo, { actualizar: !!o.actualizar, cargar }), sim = pr.simbolo, peso = rgNum(o.peso, 1, 0.01, 1, 'peso');
+    const clave = pr.modelo;
+    if (c.ultima_senal && c.ultima_senal[clave] === pr.fecha_datos && !o.forzar) return resumen({ hecho: 'Nada: la señal de ' + clave + ' con datos del ' + pr.fecha_datos + ' ya se aplicó. (forzar=true para repetir)', prediccion: pr });
+    const v = rgValorar(c, cargar), tengo = (c.posiciones[sim] || {}).cantidad || 0, valorTengo = tengo * pr.precio, objetivo = pr.senal === 'largo' ? v.valor_total * peso : 0, ops = [];
+    const motivo = 'Señal ' + pr.senal + ' de ' + clave + ' (predicción ' + pr.prediccion + ', datos ' + pr.fecha_datos + ')';
+    if (objetivo > valorTengo * 1.1 + 1) { const imp = Math.min(c.efectivo, objetivo - valorTengo); if (imp > 1) ops.push(rgOperar(c, { tipo: 'compra', simbolo: sim, importe: imp, precio: pr.precio, fecha: pr.fecha_datos, motivo, modelo: clave }, cargar)); }
+    else if (objetivo < valorTengo * 0.9 - 1 && tengo > 0) ops.push(rgOperar(c, { tipo: 'venta', simbolo: sim, cantidad: objetivo > 0 ? tengo - objetivo / pr.precio : null, precio: pr.precio, fecha: pr.fecha_datos, motivo, modelo: clave }, cargar));
+    c.ultima_senal = { ...(c.ultima_senal || {}), [clave]: pr.fecha_datos }; guardar();
+    return resumen({ hecho: ops.length ? ops : 'Sin cambios: la posición ya cuadra con la señal (' + pr.senal + ').', prediccion: pr, nota: 'Se apunta al cierre del ' + pr.fecha_datos + '; en la realidad operarías en la sesión siguiente a otro precio.' });
+  }
+  throw new Error('Acción desconocida: «' + accion + '». Usa ver, valorar, diario, comprar, vender, senal o crear.');
+}
+
+// ---------- informe en Markdown ----------
+const rgPct = (x) => (x == null ? '—' : (x * 100).toFixed(1).replace('.', ',') + ' %');
+const rgN = (x) => (x == null ? '—' : String(x).replace('.', ','));
+function rgInforme({ cargar } = {}) {
+  const L = ['# Informe de regresión (investigación y simulación)', '', '> ' + RG_AVISO, ''];
+  const ms = rgListaModelos(), ds = rgListaDatos();
+  L.push('## Datos', ds.length ? ds.map((d) => '- **' + d.simbolo + '** (' + d.fuente + '): ' + d.desde + ' a ' + d.hasta).join('\n') : 'Sin datos descargados.', '');
+  L.push('## Modelos');
+  if (!ms.length) L.push('Ningún modelo entrenado todavía.');
+  for (const m of ms) {
+    L.push('### ' + m.nombre, '- ' + m.simbolo + ' · ' + RG_METODOS[m.metodo] + ' · objetivo ' + m.objetivo + ' a ' + m.horizonte + ' días' + (m.extra && m.extra.length ? ' · extra: ' + m.extra.join(', ') : '') + ' · datos hasta ' + m.datos_hasta);
+    L.push('- Fuera de muestra: R² frente a la media ' + rgN(m.r2_fuera_de_muestra) + ', acierto de dirección ' + rgPct(m.acierto_direccion_fuera));
+    if (m.backtest) {
+      const b = leerJSON(path.join(REG_BT, m.nombre + '.json'), null);
+      if (b) {
+        L.push('', '| | Estrategia | Comprar y mantener |', '|---|---|---|');
+        for (const [k, t, f] of [['cagr', 'CAGR', rgPct], ['sharpe', 'Sharpe', rgN], ['sortino', 'Sortino', rgN], ['drawdown_max', 'Caída máxima', rgPct], ['volatilidad', 'Volatilidad', rgPct], ['exposicion', 'Exposición', rgPct]]) L.push('| ' + t + ' | ' + f(b.estrategia[k]) + ' | ' + f(b.comprar_y_mantener[k]) + ' |');
+        L.push('', '- Backtest ' + b.desde + ' a ' + b.hasta + ': ' + b.estrategia.operaciones + ' operaciones, aciertos ' + rgPct(b.estrategia.aciertos) + (b.permutacion ? ', permutación p = ' + rgN(b.permutacion.p_valor) : ''), '- **' + b.veredicto + '**');
+        for (const a of b.avisos || []) L.push('- ' + a);
+      }
+    } else L.push('- Sin backtest.');
+    L.push('');
+  }
+  const c = rgCarteraLeer();
+  L.push('## Cartera simulada');
+  if (!c) L.push('No hay cartera simulada.');
+  else {
+    const v = rgValorar(c, cargar);
+    L.push('- Valor: ' + v.valor_total + ' (' + rgPct(v.rentabilidad) + ' desde ' + c.creada.slice(0, 10) + ') · efectivo ' + v.efectivo);
+    if (v.comprar_y_mantener) L.push('- Comprar y mantener ' + v.comprar_y_mantener.simbolo + ' en el mismo periodo: ' + rgPct(v.comprar_y_mantener.rentabilidad));
+    for (const p of v.posiciones) L.push('- ' + p.simbolo + ': ' + p.cantidad + ' a ' + p.precio_medio + ' → ' + p.precio + ' (' + rgPct(p.resultado_pct) + ')');
+    const ult = c.diario.slice(-8).reverse();
+    if (ult.length) { L.push('', '| Fecha | Operación | Símbolo | Cantidad | Precio | Motivo |', '|---|---|---|---|---|---|'); for (const o of ult) L.push('| ' + o.fecha.slice(0, 10) + ' | ' + o.tipo + ' | ' + o.simbolo + ' | ' + o.cantidad + ' | ' + o.precio + ' | ' + (o.motivo || '').replace(/\|/g, '/') + ' |'); }
+  }
+  return L.join('\n') + '\n';
+}
+
+// ---------- trabajos (para la pestaña Regresión de la app) ----------
+function rgValidarDatos(o) {
+  const simbolos = rgLista(o.simbolos).map(rgSimbolo);
+  if (simbolos.length > 20) throw new Error('Como mucho 20 símbolos a la vez.');
+  const csv = o.csv ? path.resolve(String(o.csv)) : '';
+  if (csv && !fs.existsSync(csv)) throw new Error('No existe el archivo ' + csv + '.');
+  if (csv && !o.nombre) throw new Error('Pon un nombre (símbolo) para el CSV importado, p. ej. MISDATOS.');
+  if (!simbolos.length && !csv) throw new Error('Escribe al menos un símbolo (AAPL, SPY, BTC-USD, ^VIX…) o elige un CSV.');
+  return { simbolos, csv, nombre: csv ? rgSimbolo(o.nombre) : '', completo: !!o.completo, anios: rgNum(o.anios, 20, 1, 60, 'anios', true) };
+}
+async function rgDatos(o, log = () => {}) {
+  const r = [];
+  if (o.csv) { const x = rgImportarCSV(o.csv, o.nombre); r.push(x); log('  ' + x.simbolo + ': ' + x.filas + ' filas importadas'); }
+  for (const sim of o.simbolos || []) {
+    try { const x = await rgActualizar(sim, { completo: o.completo, anios: o.anios }); r.push(x); log('  ' + sim + ': ' + x.filas + ' filas (' + x.fuente + ', ' + x.modo + '), hasta ' + x.hasta); }
+    catch (e) { r.push({ simbolo: sim, error: e.message }); log('  ' + sim + ': ' + e.message); }
+  }
+  return r;
+}
+registrarTrabajo('regresion-datos', {
+  titulo: (o) => 'Datos: ' + [...o.simbolos, o.nombre].filter(Boolean).join(', '), seccion: 'regresion', gpu: false,
+  validar: rgValidarDatos,
+  async correr(o, t) {
+    t.paso('Descargando precios');
+    const r = await rgDatos(o, t.log);
+    t.resultado({ series: r });
+    if (r.length && r.every((x) => x.error)) throw new Error('No se pudo obtener ningún símbolo. ' + r[0].error);
+  },
+});
+registrarTrabajo('regresion-entrenar', {
+  titulo: (o) => 'Regresión: ' + o.nombre, seccion: 'regresion', gpu: false,
+  validar: (o) => ({ ...rgSpec(o), actualizar: o.actualizar !== false }),
+  async correr(o, t) {
+    if (o.actualizar !== false) { t.paso('Actualizando datos'); await rgDatos({ simbolos: [o.simbolo, ...o.extra] }, t.log); }
+    t.paso('Entrenando ' + RG_METODOS[o.metodo]);
+    const m = rgEntrenar(o);
+    t.log('  Fuera de muestra: R² frente a la media ' + m.metricas.fuera_de_muestra.r2_frente_a_media + ' · acierto de dirección ' + m.metricas.fuera_de_muestra.acierto_direccion);
+    for (const a of m.avisos) t.log('  ' + a);
+    t.resultado({ nombre: m.nombre, metodo: m.metodo, lambda: m.lambda, datos: m.datos, metricas: m.metricas, coeficientes: m.coeficientes, avisos: m.avisos });
+  },
+});
+registrarTrabajo('regresion-backtest', {
+  titulo: (o) => 'Backtest: ' + o.nombre, seccion: 'regresion', gpu: false,
+  validar: (o) => rgSpecBacktest(o),
+  async correr(o, t) {
+    t.paso('Backtest walk-forward' + (o.permutaciones ? ' y ' + o.permutaciones + ' permutaciones' : ''));
+    const r = rgBacktest(o, { progreso: (p, txt) => t.progreso(p, txt) });
+    t.log('  ' + r.veredicto); for (const a of r.avisos) t.log('  ' + a);
+    t.resultado(r);
+  },
+});
+registrarTrabajo('regresion-cartera', {
+  titulo: (o) => 'Cartera simulada: ' + (o.accion || 'ver') + (o.modelo ? ' ' + o.modelo : o.simbolo ? ' ' + o.simbolo : ''), seccion: 'regresion', gpu: false,
+  validar(o) {
+    const accion = String(o.accion || 'ver');
+    if (!['ver', 'valorar', 'diario', 'comprar', 'vender', 'senal', 'crear', 'reiniciar'].includes(accion)) throw new Error('Acción no válida: ' + accion);
+    if ((accion === 'comprar' || accion === 'vender') && !o.simbolo) throw new Error('Falta el símbolo.');
+    if (o.simbolo) rgSimbolo(o.simbolo);
+    if (accion === 'senal' && !o.modelo) throw new Error('Elige el modelo cuya señal quieres aplicar.');
+    return { ...o, accion };
+  },
+  async correr(o, t) { t.paso('Cartera simulada'); const r = await rgCartera(o); t.resultado(r); },
+});
+registrarTrabajo('regresion-predecir', {
+  titulo: (o) => 'Señal de hoy: ' + o.modelo, seccion: 'regresion', gpu: false,
+  validar(o) { if (!o.modelo) throw new Error('Elige un modelo.'); return { modelo: rgNombreModelo(o.modelo), actualizar: o.actualizar !== false }; },
+  async correr(o, t) { t.paso('Prediciendo'); const r = await rgPredecir(o.modelo, { actualizar: o.actualizar }); t.log('  ' + r.senal + ' · ' + r.significado); t.resultado(r); },
+});
+
+// ---------- herramientas MCP (Claude Code se conecta con «zenai mcp») ----------
+const RG_SPEC_MCP = (str, int, bool) => ({
+  simbolo: str('Activo a predecir, formato de Yahoo: AAPL, SPY, BTC-USD, SAN.MC, o el nombre de un CSV importado'),
+  extra: { type: 'array', items: { type: 'string' }, description: 'Series extra como variables (p. ej. ["SPY","^VIX"]). Descárgalas antes con zenai_regresion_datos.' },
+  variables: { type: 'array', items: { type: 'string', enum: Object.keys(RG_GRUPOS) }, description: 'Grupos de variables. Por defecto: ' + RG_GRUPOS_DEF.join(', ') + '. ' + Object.entries(RG_GRUPOS).map(([k, v]) => k + ' = ' + v).join('; ') },
+  excluir: { type: 'array', items: { type: 'string' }, description: 'Variables concretas a quitar (nombres de zenai_regresion_variables)' },
+  metodo: { type: 'string', enum: Object.keys(RG_METODOS), description: 'mco (con p-valores), ridge (por defecto, estable con variables correladas), lasso (pone coeficientes a cero) o elasticnet' },
+  objetivo: { type: 'string', enum: ['rentabilidad', 'direccion'], description: 'rentabilidad log a h días (por defecto) o dirección (+1/−1)' },
+  horizonte: int('Días hacia delante del objetivo (1-120, por defecto 5)'),
+  retraso: int('Sesiones entre la señal y la ejecución (por defecto 1: se opera al cierre siguiente; 0 es más optimista)'),
+  lambda: { type: 'number', description: 'Regularización fija. Si no se da, se elige por validación temporal (regla de 1 error estándar)' },
+  alfa: { type: 'number', description: 'Mezcla L1/L2 de Elastic Net (0-1, por defecto 0,5)' },
+  desde: str('Usar datos desde esta fecha (aaaa-mm-dd)'),
+  umbral: { type: 'number', description: 'Largo si la predicción supera este valor (por defecto 0)' },
+  corto: bool('Permitir cortos si la predicción < −umbral (por defecto no)'),
+  nombre: str('Nombre del modelo (por defecto simbolo-metodo-hN)'),
+});
+registrarMCP((cfg, { S, str, int, bool }) => ({
+  name: 'zenai_regresion_datos',
+  description: 'Punto de entrada de la REGRESIÓN PARA INVERSIÓN de ZenAI (modelos lineales en JS, no LLM, todo local). Descarga o actualiza precios diarios gratis y sin clave (Stooq o Yahoo; acciones, ETF, índices como ^VIX y cripto como BTC-USD) o importa un CSV propio (fecha + columnas). Sin argumentos, lista lo que ya hay.\n\n' +
+    'Flujo recomendado: 1) zenai_regresion_datos con el activo y sus series extra (p. ej. ["AAPL","SPY","^VIX"]). 2) zenai_regresion_variables para ver las variables. 3) zenai_regresion_entrenar (Ridge por defecto) y mira las métricas FUERA DE MUESTRA, no las de entrenamiento. 4) zenai_regresion_backtest: walk-forward (reentrena solo con el pasado), con costes y deslizamiento, frente a comprar y mantener, y con prueba de permutación (mismo backtest con el objetivo barajado: si el modelo barajado lo iguala, era suerte). 5) Solo entonces zenai_regresion_predecir y zenai_regresion_cartera (accion=senal) para apuntar operaciones SIMULADAS. 6) zenai_regresion_informe para resumírselo al usuario.\n\n' +
+    'Honestidad: es investigación y simulación, nunca asesoramiento financiero ni órdenes reales (no hay bróker). La mayoría de señales NO superan a comprar y mantener tras costes y es lo normal. Cuenta el veredicto tal cual, también cuando es malo, y no encadenes variantes hasta que una salga bien: cada prueba aumenta la probabilidad de encontrar algo por casualidad (el backtest lleva la cuenta de intentos por símbolo).\n\n' +
+    'Para tareas programadas (una vez al día): zenai_regresion_datos → (reentrena si el modelo tiene más de un mes) → zenai_regresion_cartera accion=senal → zenai_regresion_informe.',
+  inputSchema: S({ simbolos: { type: 'array', items: { type: 'string' }, description: 'Símbolos a descargar o actualizar (formato Yahoo: AAPL, SPY, BTC-USD, ^VIX, SAN.MC, EURUSD=X)' }, csv: str('Ruta de un CSV propio a importar (fecha + columnas; para operar hace falta una columna de precio: cierre/close/precio)'), nombre: str('Nombre con el que guardar el CSV importado'), completo: bool('Volver a bajar toda la historia (por defecto incremental)'), anios: int('Años de historia en la primera descarga (20)') }),
+  annotations: { readOnlyHint: false, openWorldHint: true },
+  run: async (a) => {
+    const o = { ...a }; if (!rgLista(o.simbolos).length && !o.csv) return txtJ({ series: rgListaDatos(), carpeta: REG_DATOS, aviso: RG_AVISO });
+    return txtJ({ series: await rgDatos(rgValidarDatos(o)), aviso: RG_AVISO });
+  },
+}));
+registrarMCP((cfg, { S, str, int, bool, lectura }) => ({
+  name: 'zenai_regresion_variables',
+  description: 'Lista las variables que se pueden construir para un símbolo (todas calculadas solo con datos hasta el día t; el objetivo es t+retraso → t+retraso+h), con su correlación con el objetivo y su VIF calculados SOLO en el primer 70 % de la historia (elegir variables mirando todo el histórico también es mirar al futuro). Úsala antes de entrenar para decidir grupos y series extra.',
+  inputSchema: S({ simbolo: str('Activo'), extra: { type: 'array', items: { type: 'string' }, description: 'Series extra' }, horizonte: int('Horizonte en días (5)'), objetivo: { type: 'string', enum: ['rentabilidad', 'direccion'] }, retraso: int('Retraso de ejecución (1)'), variables: { type: 'array', items: { type: 'string', enum: Object.keys(RG_GRUPOS) }, description: 'Grupos (por defecto todos)' } }, ['simbolo']),
+  annotations: lectura,
+  run: async (a) => txtJ(rgVariablesInfo(a)),
+}));
+registrarMCP((cfg, { S, str, int, bool }) => ({
+  name: 'zenai_regresion_entrenar',
+  description: 'Entrena una regresión múltiple (MCO, Ridge, Lasso o Elastic Net; estandarización ajustada solo con los datos de entrenamiento; lambda elegido por validación temporal) y la guarda en ~/.zenai/regresion/modelos/<nombre>.json. Devuelve métricas de entrenamiento y FUERA DE MUESTRA (el último 20 %, entrenando solo con filas cuyo objetivo ya se conocía), coeficientes, VIF, Durbin-Watson y, con MCO, errores estándar, t y p-valores (clásicos y Newey-West, que son los válidos con horizonte > 1). Fíjate en «r2_frente_a_media» fuera de muestra: si es ≤ 0 el modelo no predice mejor que la media. Después haz SIEMPRE un backtest antes de usar la señal.',
+  inputSchema: S({ ...RG_SPEC_MCP(str, int, bool), prueba: { type: 'number', description: 'Parte final reservada para evaluar (0,1-0,5; por defecto 0,2)' }, actualizar: bool('Actualizar antes los datos del símbolo y de las extra (por defecto no)') }, ['simbolo']),
+  annotations: { readOnlyHint: false, openWorldHint: false },
+  run: async (a) => {
+    if (a.actualizar) { const s0 = rgSpec(a); await rgDatos({ simbolos: [s0.simbolo, ...s0.extra] }); }
+    const m = rgEntrenar(a);
+    return txtJ({ nombre: m.nombre, metodo: m.metodo, lambda: m.lambda, datos: m.datos, metricas: m.metricas, coeficientes: m.coeficientes, variables_a_cero: m.variables_a_cero, avisos: m.avisos, siguiente: 'zenai_regresion_backtest con modelo="' + m.nombre + '"', aviso: RG_AVISO });
+  },
+}));
+registrarMCP((cfg, { S, str, int, bool }) => ({
+  name: 'zenai_regresion_backtest',
+  description: 'Backtest walk-forward honesto: en cada fecha reentrena cada N días SOLO con datos cuyo objetivo ya se conocía (ventana expansiva o deslizante), opera al cierre siguiente (retraso 1), descuenta costes y deslizamiento en puntos básicos y compara con comprar y mantener en el mismo periodo (CAGR, Sharpe, Sortino, caída máxima, volatilidad, % de aciertos, nº de operaciones, exposición). Incluye la prueba de humildad: repite el backtest con el objetivo barajado por bloques y da un p-valor (p > 0,05 → probablemente suerte). Devuelve un veredicto en texto: transmíteselo al usuario tal cual. Puede tardar de segundos a un par de minutos (baja «permutaciones» para ir más rápido). Pasa «modelo» para reutilizar la configuración de un modelo guardado.',
+  inputSchema: S({ modelo: str('Modelo guardado cuya configuración usar (lo demás es opcional)'), ...RG_SPEC_MCP(str, int, bool), ventana: { type: 'string', enum: ['expansiva', 'deslizante'], description: 'Expansiva (todo el pasado, por defecto) o deslizante' }, tam_ventana: int('Días de la ventana deslizante (756 ≈ 3 años)'), min_entreno: int('Días mínimos antes de la primera decisión (504)'), cada: int('Reentrenar cada N sesiones (21)'), coste_pb: { type: 'number', description: 'Comisión por operación en puntos básicos (5)' }, desliz_pb: { type: 'number', description: 'Deslizamiento en pb (2)' }, permutaciones: int('Repeticiones con el objetivo barajado (20; 0 para saltarla, no recomendable)'), semilla: int('Semilla del azar') }),
+  annotations: { readOnlyHint: false, openWorldHint: false },
+  run: async (a) => { const r = rgBacktest(a); const { curva, ...resto } = r; return txtJ({ ...resto, curva_resumida: curva.filter((_, i) => i % Math.ceil(curva.length / 12) === 0 || i === curva.length - 1) }); },
+}));
+registrarMCP((cfg, { S, str, int, bool }) => ({
+  name: 'zenai_regresion_predecir',
+  description: 'Señal de hoy de un modelo guardado: predicción, señal (largo, fuera o corto), fecha de los datos, y recordatorio de sus métricas fuera de muestra y del veredicto de su backtest. Avisa si los datos o el modelo están viejos. No opera: para apuntarlo en la cartera simulada usa zenai_regresion_cartera con accion=senal.',
+  inputSchema: S({ modelo: str('Nombre del modelo'), actualizar: bool('Actualizar antes los datos del símbolo y de sus series extra (recomendado en tareas diarias)') }, ['modelo']),
+  annotations: { readOnlyHint: false, openWorldHint: true },
+  run: async (a) => txtJ(await rgPredecir(a.modelo, { actualizar: !!a.actualizar })),
+}));
+registrarMCP((cfg, { S, str, lectura }) => ({
+  name: 'zenai_regresion_modelos',
+  description: 'Lista los modelos de regresión guardados (símbolo, método, horizonte, fecha, métricas fuera de muestra y resumen del último backtest). Con «nombre», devuelve el modelo completo (variables, coeficientes, escalado, métricas).',
+  inputSchema: S({ nombre: str('Modelo concreto (opcional)') }),
+  annotations: lectura,
+  run: async (a) => txtJ(a.nombre ? rgLeerModelo(a.nombre) : { modelos: rgListaModelos(), carpeta: REG_MODELOS }),
+}));
+registrarMCP((cfg, { S, str, int, bool }) => ({
+  name: 'zenai_regresion_cartera',
+  description: 'Cartera SIMULADA (paper trading) en ~/.zenai/regresion/cartera.json: nunca envía órdenes a ningún bróker. Solo largos, con comisión en pb. Acciones: ver (estado y valoración), valorar (además guarda el valor de hoy para ver la evolución), diario (operaciones), comprar / vender (simbolo + cantidad o importe; precio = último cierre descargado si no se da), senal (aplica la señal de un modelo: compra hasta «peso» del valor total si es largo, vende si no; no repite si ya se aplicó con los mismos datos), crear (saldo inicial; reiniciar una con operaciones pide confirmar=true). Apunta siempre un «motivo». Compara con comprar y mantener el primer símbolo comprado.',
+  inputSchema: S({ accion: { type: 'string', enum: ['ver', 'valorar', 'diario', 'comprar', 'vender', 'senal', 'crear'], description: 'Qué hacer (ver por defecto)' }, simbolo: str('Símbolo para comprar o vender'), cantidad: { type: 'number', description: 'Número de acciones o unidades (admite decimales)' }, importe: { type: 'number', description: 'Dinero a invertir (alternativa a cantidad al comprar)' }, precio: { type: 'number', description: 'Precio (por defecto, el último cierre descargado)' }, motivo: str('Por qué se opera'), modelo: str('Modelo que origina la operación (obligatorio con accion=senal)'), peso: { type: 'number', description: 'Parte del valor total a invertir con señal larga (0-1, por defecto 1)' }, actualizar: bool('Con senal: actualizar antes los datos'), forzar: bool('Con senal: aplicar aunque ya se hiciera con esos datos'), saldo: { type: 'number', description: 'Saldo inicial al crear (10000)' }, coste_pb: { type: 'number', description: 'Comisión en pb al crear (5)' }, confirmar: bool('Confirmar el reinicio de una cartera con operaciones'), max: int('Con diario: cuántas operaciones') }),
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  run: async (a) => txtJ(await rgCartera(a)),
+}));
+registrarMCP((cfg, { S, lectura }) => ({
+  name: 'zenai_regresion_informe',
+  description: 'Resumen en Markdown para el usuario: datos disponibles, modelos con sus métricas fuera de muestra, tabla estrategia frente a comprar y mantener del último backtest, veredicto y prueba de permutación, y estado de la cartera simulada con sus últimas operaciones. Incluye el aviso de que no es asesoramiento financiero. Ideal al final de una tarea programada.',
+  inputSchema: S({}),
+  annotations: lectura,
+  run: async () => rgInforme(),
+}));
+
+// ---------- comando de terminal: zenai regresion … ----------
+function rgOpcionesCLI(resto, f) {
+  const o = {}, pos = [], globales = new Set(['host', 'ayuda', 'version', 'temp', 'sistema', 'skill', 'var', 'web', 'yo', 'critico', 'emb']);
+  for (const [k, v] of Object.entries(f || {})) if (!globales.has(k)) o[k] = v;
+  for (let i = 0; i < resto.length; i++) {
+    const x = resto[i], m = /^--([a-z_]+)(?:=(.*))?$/i.exec(x);
+    if (!m) { pos.push(x); continue; }
+    o[m[1]] = m[2] != null ? m[2] : true;
+  }
+  for (const k of ['extra', 'variables', 'excluir', 'columnas']) if (typeof o[k] === 'string') o[k] = rgLista(o[k]);
+  return { o, pos };
+}
+const RG_AYUDA = `zenai regresion: regresión múltiple para investigar señales de inversión (no es asesoramiento financiero)
+
+  zenai regresion datos AAPL SPY ^VIX          descarga o actualiza precios diarios (Stooq o Yahoo)
+  zenai regresion datos --csv=mio.csv --nombre MIO   importa un CSV propio (fecha + columnas)
+  zenai regresion variables AAPL --extra=SPY,^VIX
+  zenai regresion entrenar AAPL --metodo=ridge --horizonte=5 --extra=SPY,^VIX [--nombre aapl5]
+  zenai regresion backtest --modelo aapl5 [--permutaciones=20 --coste_pb=5 --ventana=deslizante]
+  zenai regresion predecir aapl5 [--actualizar]
+  zenai regresion modelos
+  zenai regresion cartera [ver|valorar|diario|crear|comprar SIM N|vender SIM [N]|senal MODELO]
+  zenai regresion informe
+
+  Métodos: mco, ridge, lasso, elasticnet · objetivo: rentabilidad o direccion · grupos: ${Object.keys(RG_GRUPOS).join(', ')}`;
+async function cmdRegresion(cfg, resto, f) {
+  const sub = resto[0], { o, pos } = rgOpcionesCLI(resto.slice(1), f), J = (x) => out(txtJ(x));
+  switch (sub) {
+    case 'datos': {
+      if (!pos.length && !o.csv) { const l = rgListaDatos(); if (!l.length) return out('No hay datos. Prueba: zenai regresion datos AAPL SPY'); return l.forEach((d) => out('  ' + menta(d.simbolo.padEnd(10)) + ' ' + d.desde + ' → ' + d.hasta + dim('  ' + d.fuente))); }
+      const r = await rgDatos(rgValidarDatos({ ...o, simbolos: pos }), out);
+      if (r.every((x) => x.error)) process.exitCode = 1; return;
+    }
+    case 'variables': return J(rgVariablesInfo({ ...o, simbolo: pos[0] || o.simbolo }));
+    case 'entrenar': {
+      const m = rgEntrenar({ ...o, simbolo: pos[0] || o.simbolo }), fm = m.metricas.fuera_de_muestra;
+      out(menta('✓ ') + 'Modelo ' + neg(m.nombre) + ' (' + m.metodo + (m.lambda ? ', lambda ' + m.lambda : '') + ') · datos ' + m.datos.desde + ' → ' + m.datos.hasta);
+      out('  Fuera de muestra: R² frente a la media ' + fm.r2_frente_a_media + ' · acierto de dirección ' + rgPct(fm.acierto_direccion) + ' · RMSE ' + fm.rmse);
+      out(tablaTexto(m.coeficientes.map((c) => ({ variable: c.variable, coef: c.coef, ...(c.p != null ? { t: c.t, p: c.p, p_nw: c.p_nw } : {}), vif: c.vif })), 80));
+      for (const a of m.avisos) out(dim('  · ' + a));
+      return out(dim('\n  ' + RG_AVISO));
+    }
+    case 'backtest': {
+      let ult = -1; const tty = process.stderr.isTTY;
+      const r = rgBacktest({ ...o, simbolo: pos[0] || o.simbolo, modelo: o.modelo }, { progreso: (p) => { const k = Math.floor(p * 100); if (tty && k !== ult) { ult = k; process.stderr.write('\r  ' + k + ' %   '); } } });
+      if (tty) process.stderr.write('\r        \r');
+      out(neg('Backtest ' + r.nombre) + ' · ' + r.desde + ' → ' + r.hasta + ' · ' + r.reentrenos + ' reentrenos');
+      out(tablaTexto(['cagr', 'sharpe', 'sortino', 'drawdown_max', 'volatilidad', 'exposicion', 'operaciones', 'aciertos'].map((k) => ({ metrica: k, estrategia: r.estrategia[k], comprar_y_mantener: r.comprar_y_mantener[k] })), 20));
+      if (r.permutacion) out('  Permutación: p = ' + r.permutacion.p_valor + ' (Sharpe real ' + r.permutacion.sharpe_real + ', barajado medio ' + r.permutacion.sharpe_barajado_medio + ')');
+      out('\n  ' + neg(r.veredicto)); for (const a of r.avisos) out(dim('  · ' + a));
+      return out(dim('\n  ' + RG_AVISO));
+    }
+    case 'predecir': { if (!pos[0] && !o.modelo) throw new Error('Uso: zenai regresion predecir <modelo> [--actualizar]'); return J(await rgPredecir(pos[0] || o.modelo, { actualizar: !!o.actualizar })); }
+    case 'modelos': return J(o.nombre || pos[0] ? rgLeerModelo(o.nombre || pos[0]) : rgListaModelos());
+    case 'cartera': {
+      const accion = pos[0] || 'ver', a = { ...o, accion };
+      if (accion === 'comprar' || accion === 'vender') { a.simbolo = pos[1] || o.simbolo; if (pos[2] != null) a.cantidad = Number(pos[2]); }
+      if (accion === 'senal' || accion === 'señal') a.modelo = pos[1] || o.modelo;
+      if (o.si) a.confirmar = true;
+      return J(await rgCartera(a));
+    }
+    case 'informe': return out(rgInforme());
+    default: return out(RG_AYUDA);
+  }
+}
+registrarTrabajo('regresion-entrenar', TRABAJOS['regresion-entrenar']).util = {   // para las pruebas
+  rgQR, rgCholesky, rgCholResolver, rgInversaSPD, rgPvalorT, rgAjustar, rgPredecirFila, rgEstadisticosMCO, rgVIF, rgDurbinWatson, rgMetricas, rgElegirLambda, rgTablaDeCSV, rgTablaACSV, rgFechaISO,
+  rgConstruir, rgSpec, rgSpecBacktest, rgWalkForward, rgSimular, rgMetricasCurva, rgBacktest, rgBacktestUna, rgPermutarY, rgAzar, rgEntrenar, rgPredecir, rgCartera, rgInforme, rgImportarCSV, rgActualizar, rgVariablesInfo,
+  rgListaModelos, rgDatos, cmdRegresion, RG_GRUPOS, REG_DIR,
+};
 // trabajos:regresion>>
 
 // <<trabajos:opencode
