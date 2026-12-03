@@ -12,7 +12,8 @@ ZenAI es una app de escritorio (Electron 31, Node 20) y un comando de terminal (
 | `app/ui.js` | `ZUI`: toasts, menús, `sheet()` (hojas modales), `confirmAt()`, iconos (`<symbol id="i-…">` en index.html). |
 | `app/zweb.js` | Internet en el chat: herramientas `buscar_web`/`leer_web`, modo RAG, tarjetas de herramientas y fuentes. |
 | `app/zcarpetas.js` + `app/carpetas.js` | Carpetas conectadas: herramientas de archivos para el modelo (interfaz) y lógica con comprobación de rutas (sin Electron). |
-| `app/opencode.js` + `app/zopencode.js` | OpenCode (opencode.ai): detección, instalación, configuración para Ollama con el MCP de zenai, `opencode run --format json` → formato del chat (sin Electron); chip `#oc-chip` y Ajustes › OpenCode. |
+| `app/opencode.js` + `app/zopencode.js` | OpenCode (opencode.ai): detección, instalación, configuración para Ollama con el MCP de zenai, `opencode run --format json` → formato del chat (sin Electron); chip `#oc-chip` y Ajustes › Agentes. |
+| `app/strata.js` + `app/zstrata.js` | Strata (`strata-mcp`): memoria entre sesiones para Claude Code y OpenCode por MCP. Detección sin ejecutarlo, instalación con npm, servidor con el Node del sistema y sin clave de Gemini (sin Electron); Ajustes › Agentes › Memoria entre sesiones. Apagado por defecto. |
 | `app/equipo.js` | Qué hay en este equipo: detecta GPU, VRAM y RAM, y estima los tokens por segundo de cada modelo (el generado está limitado por el ancho de banda de la memoria). |
 | `app/zentrena.js` | Entrenar: pestañas (`ZT.seccion`), formularios (`ZT.form`), lanzamiento y lista de trabajos en segundo plano (`ZT.lanzar`, `ZT.trabajos`). Se expone como `ZT`. |
 | `app/zt-planificar.js` (+ `zt-planificar-calc.js`) | Entrenar › Inicio: qué cabe en tu equipo, por dónde empezar y trabajos recientes. |
@@ -50,6 +51,7 @@ node app/test/backend.test.js      # lógica de la app (web, skills, plugins, me
 node app/test/herramientas.test.js # Mi info, datasets, bd, recetas, carpetas, MCP (Ollama simulado)
 node app/test/rendimiento.test.js
 node app/test/opencode.test.js     # OpenCode: configuración, eventos JSON, binario falso
+node app/test/strata.test.js       # Strata: detección, configuración MCP, servidor falso de punta a punta
 for t in app/test/zt-*.test.js app/test/opencode.test.js; do node $t; done
 node app/test/sync-cli.js          # copia los bloques sync a la CLI
 ```
@@ -60,4 +62,4 @@ Cada push a `main` (salvo cambios solo en `docs/`, `notas/` o `.md`) crea una re
 
 ## Datos del usuario
 
-`~/.zenai/`: `config.json`, `yo/` (Mi info), `bd/` (SQLite), `recetas/`, `py/` (Python con Unsloth), `carpetas.json`, `copias/`, `claude-mcp.json`, `opencode.json` (configuración de OpenCode que genera ZenAI; la del usuario no se toca), `opencode-ajustes.json`, `trabajos/` (un directorio por trabajo en segundo plano), `regresion/` (precios descargados y datos de Regresión).
+`~/.zenai/`: `config.json`, `yo/` (Mi info), `bd/` (SQLite), `recetas/`, `py/` (Python con Unsloth), `carpetas.json`, `copias/`, `claude-mcp.json`, `opencode.json` (configuración de OpenCode que genera ZenAI; la del usuario no se toca), `opencode-ajustes.json`, `strata.json` (si Strata está activada; sus datos van en `~/.strata/`), `trabajos/` (un directorio por trabajo en segundo plano), `regresion/` (precios descargados y datos de Regresión).

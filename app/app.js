@@ -1432,7 +1432,7 @@ function memNote() {
   return 'Ahora: contexto de ' + ctxLabel(p.num_ctx) + ' con ' + esc($('#model').value) + (p.kv !== (CFG.memoria || 'q8') ? ' · el motor actual usa ' + p.kv + (p.motorPropio ? ' (se reiniciará)' : ' (no lo arrancó ZenAI: reinícialo para aplicar el cambio)') : '') + '.';
 }
 let setTab = 'apariencia';
-const SET_TABS = [['apariencia', 'Apariencia'], ['modelo', 'Modelo'], ['internet', 'Internet'], ['opencode', 'OpenCode'], ['avanzado', 'Avanzado'], ['atajos', 'Atajos']];
+const SET_TABS = [['apariencia', 'Apariencia'], ['modelo', 'Modelo'], ['internet', 'Internet'], ['opencode', 'Agentes'], ['avanzado', 'Avanzado'], ['atajos', 'Atajos']];
 const ANIM_D = { full: 'Todo el movimiento: transiciones entre vistas, muelle en hojas y paleta, reflejos del cristal.', soft: 'Lo esencial, sin reflejos ni cascadas: la mejor opción en equipos modestos.', none: 'Sin movimiento: solo cambios de color y avisos con un fundido breve.' };
 // selectores deslizantes: una píldora se desplaza (transform) bajo el botón activo
 function segSync(root) {
@@ -1527,11 +1527,12 @@ function renderSettings() {
     '<h3 class="gt">Lista de chats</h3><div class="group">' +
     key('Moverse por los chats', ['↑', '↓']) + key('Renombrar el chat', ['F2']) + key('Borrar el chat (con Deshacer)', ['⌫']) + key('Menú contextual', ['Shift', 'F10']) + '</div>';
   const tabs = $('#set-tabs'); if (!tabs.firstChild) tabs.innerHTML = tabsHtml(SET_TABS, setTab);
-  body.innerHTML = pane('apariencia', apar) + pane('modelo', mod) + pane('internet', web) + pane('opencode', '<div id="oc-set"></div>') + pane('avanzado', avz) + pane('atajos', atj);
+  body.innerHTML = pane('apariencia', apar) + pane('modelo', mod) + pane('internet', web) + pane('opencode', '<div id="oc-set"></div><div id="st-set"></div>') + pane('avanzado', avz) + pane('atajos', atj);
   scr.scrollTop = top; syncRanges(body); segSync(body); tabsInd(tabs);
   if (fk) { const f = body.querySelector(fk); if (f) f.focus(); }
   call('version').then(v => { const e = $('#s-ver'); if (e) e.textContent = 'v' + v; });
   if (window.ZOpenCode) ZOpenCode.ajustes($('#oc-set'));
+  if (window.ZStrata) ZStrata.ajustes($('#st-set'));
 }
 $('#set-body').onclick = async e => {
   const t = e.target, th = t.closest('.tcard'), sg = t.closest('[data-seg]'), lg = t.closest('[data-logo-id]'), ft = t.closest('[data-font-id]');

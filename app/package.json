@@ -48,6 +48,8 @@
       "claude.js",
       "opencode.js",
       "zopencode.js",
+      "strata.js",
+      "zstrata.js",
       "equipo.js",
       "skills.js",
       "plugins.js",

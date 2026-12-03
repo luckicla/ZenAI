@@ -1,5 +1,5 @@
 'use strict';
-// ZenAI · OpenCode en la interfaz: chip del chat (junto al de Claude) y la pestaña Ajustes › OpenCode.
+// ZenAI · OpenCode en la interfaz: chip del chat (junto al de Claude) y la pestaña Ajustes › Agentes.
 // Todo pasa por main.js (opencode:*): aquí no hay red ni Node.
 const ZOpenCode = (() => {
   const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -39,7 +39,7 @@ const ZOpenCode = (() => {
     if (carp && l.length > 1 && e) elegirCarpeta(e.currentTarget || $('#oc-chip'));
   }
 
-  // ---------- Ajustes › OpenCode ----------
+  // ---------- Ajustes › Agentes ----------
   const row = (l, d, c, cls) => '<div class="srow' + (cls || '') + '"><div class="sl"><b>' + l + '</b>' + (d ? '<small>' + d + '</small>' : '') + '</div><div class="sc">' + c + '</div></div>';
   const CTX = [[0, 'El del modelo'], [8192, '8k'], [16384, '16k'], [32768, '32k'], [65536, '64k']];
   async function ajustes(box) {

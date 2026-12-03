@@ -178,7 +178,7 @@ function permisos(formato, { editar = false } = {}) {
   if (formato === 'v2') return { permissions: [{ action: 'edit', effect: editar ? 'allow' : 'deny' }, { action: 'shell', effect: 'deny' }, { action: 'external_directory', effect: 'deny' }] };
   return { permission: { edit: editar ? 'allow' : 'deny', bash: 'deny', webfetch: 'allow' } };
 }
-// o: { formato: 'v1'|'v2', host, modelos: [tags], principal, pequeno, contexto, mcp: { command: [..], environment: {..} } }
+// o: { formato: 'v1'|'v2', host, modelos: [tags], principal, pequeno, contexto, mcp: { command: [..], environment: {..} }, mcpExtra: { nombre: servidor ya en el formato } }
 function construirConfig(o = {}) {
   const formato = o.formato === 'v2' ? 'v2' : 'v1', ctx = +o.contexto || 0;
   const lista = modelosChat([...(o.modelos || []), o.principal, o.pequeno].filter(Boolean));
@@ -191,12 +191,14 @@ function construirConfig(o = {}) {
     if (o.principal) c.model = ref(o.principal);
     if (o.pequeno) c.agents = { title: { model: ref(o.pequeno) } };
     if (o.mcp) c.mcp = { servers: { zenai: { type: 'local', command: o.mcp.command, ...(o.mcp.environment ? { environment: o.mcp.environment } : {}) } } };
+    for (const [n, srv] of Object.entries(o.mcpExtra || {})) if (srv && n !== 'zenai') { c.mcp = c.mcp || { servers: {} }; c.mcp.servers[n] = srv; }
   } else {
     const models = {}; for (const t of lista) models[t] = { name: t, tool_call: true, ...limite(t) };
     c.provider = { ollama: { npm: '@ai-sdk/openai-compatible', name: 'Ollama (ZenAI)', options: { baseURL: baseURL(o.host) }, models } };
     if (o.principal) c.model = ref(o.principal);
     if (o.pequeno) c.small_model = ref(o.pequeno);
     if (o.mcp) c.mcp = { zenai: { type: 'local', command: o.mcp.command, ...(o.mcp.environment ? { environment: o.mcp.environment } : {}), enabled: true } };
+    for (const [n, srv] of Object.entries(o.mcpExtra || {})) if (srv && n !== 'zenai') { c.mcp = c.mcp || {}; c.mcp[n] = srv; }
   }
   return c;
 }
@@ -351,9 +353,9 @@ function ejecutarOpenCode({ bin, args, cwd, env, send, signal, spawnFn = spawn }
 function errorAmable(m) {
   const t = String(m || '').replace(ANSI, '').trim();
   if (/ECONNREFUSED|connect|fetch failed|11434/i.test(t)) return 'OpenCode no llega a Ollama. Comprueba que el motor de ZenAI está encendido. (' + clip(t, 200) + ')';
-  if (/model.*not found|ProviderModelNotFound|ModelNotFound|unknown model/i.test(t)) return 'OpenCode no encuentra el modelo. Ve a Ajustes › OpenCode y pulsa Reconfigurar. (' + clip(t, 200) + ')';
-  if (/unknown (option|argument)|unrecognized/i.test(t)) return 'Tu versión de OpenCode no entiende alguna opción. Actualízala desde Ajustes › OpenCode. (' + clip(t, 200) + ')';
-  if (/does not support tools|tool.*not supported/i.test(t)) return 'Ese modelo no admite herramientas y OpenCode las necesita. Elige un modelo coder (qwen2.5-coder, qwen3-coder) en Ajustes › OpenCode.';
+  if (/model.*not found|ProviderModelNotFound|ModelNotFound|unknown model/i.test(t)) return 'OpenCode no encuentra el modelo. Ve a Ajustes › Agentes y pulsa Reconfigurar. (' + clip(t, 200) + ')';
+  if (/unknown (option|argument)|unrecognized/i.test(t)) return 'Tu versión de OpenCode no entiende alguna opción. Actualízala desde Ajustes › Agentes. (' + clip(t, 200) + ')';
+  if (/does not support tools|tool.*not supported/i.test(t)) return 'Ese modelo no admite herramientas y OpenCode las necesita. Elige un modelo coder (qwen2.5-coder, qwen3-coder) en Ajustes › Agentes.';
   return clip(t.split('\n').filter(Boolean).slice(-4).join(' '), 600) || 'OpenCode terminó con error.';
 }
 

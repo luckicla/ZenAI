@@ -102,7 +102,7 @@ t('eventos: basura, JSON raro, errores y formato del servidor (message.part.upda
   const s = T.linea(JSON.stringify({ type: 'message.part.updated', properties: { part: { id: 'q1', sessionID: 'ses_zz99', type: 'text', text: 'desde el servidor' } } }));
   assert.deepStrictEqual(s, [{ tipo: 'texto', texto: 'desde el servidor' }]);
   assert.deepStrictEqual(T.linea('{"type":"text","sessionID":"../../etc","text":"hola"}'), [{ tipo: 'texto', texto: 'hola' }]);   // id de sesión raro: se ignora
-  assert(/Ajustes › OpenCode/.test(OC.errorAmable('ProviderModelNotFoundError: x')));
+  assert(/Ajustes › Agentes/.test(OC.errorAmable('ProviderModelNotFoundError: x')));
   assert(/Ollama/.test(OC.errorAmable('connect ECONNREFUSED 127.0.0.1:11434')));
 });
 t('argumentos de run y lanzamiento en Windows', () => {

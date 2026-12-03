@@ -110,7 +110,9 @@ SQLite en `~/.zenai/bd/`. Al preguntar en español, la consulta se abre en solo 
 
 ## Claude Code, OpenCode, Codex y otros agentes (MCP)
 
-**Desde la app:** si tienes Claude Code instalado, aparece el botón **Claude** junto a Internet: ese chat habla con Claude Code (con tu cuenta de Claude) y Claude ve tu ZenAI por MCP —modelos locales, Mi info, bases de datos, recetas— y trabaja en las carpetas que tengas conectadas. Las respuestas llegan en directo y la conversación se mantiene. OpenCode funciona igual en lo básico: si lo tienes instalado, ZenAI lo configura para usar tus modelos de Ollama y el MCP de zenai, y tiene su propio chip en la app (Ajustes › OpenCode). La configuración que genera ZenAI está en `~/.zenai/opencode.json`; la tuya no se toca.
+**Desde la app:** si tienes Claude Code instalado, aparece el botón **Claude** junto a Internet: ese chat habla con Claude Code (con tu cuenta de Claude) y Claude ve tu ZenAI por MCP —modelos locales, Mi info, bases de datos, recetas— y trabaja en las carpetas que tengas conectadas. Las respuestas llegan en directo y la conversación se mantiene. OpenCode funciona igual en lo básico: si lo tienes instalado, ZenAI lo configura para usar tus modelos de Ollama y el MCP de zenai, y tiene su propio chip en la app (Ajustes › Agentes). La configuración que genera ZenAI está en `~/.zenai/opencode.json`; la tuya no se toca.
+
+**Memoria entre sesiones (opcional):** en Ajustes › Agentes puedes instalar y activar [Strata](https://github.com/kytheros/strata). Con ella, Claude Code y OpenCode guardan decisiones, errores resueltos y lo que les cuentas, y lo recuerdan en sesiones nuevas. Se guarda en `~/.strata/`, en tu equipo, y ZenAI la arranca sin clave de Gemini, así que nada sale a internet. Necesita Node.js 20 o más nuevo.
 
 Al conectarse, un agente llama primero a `zenai_contexto` (o lee el recurso `zenai://contexto`) y en un vistazo sabe qué hay en tu ZenAI. Para trabajar en el código de ZenAI, `CLAUDE.md` le da el mapa del proyecto.
 

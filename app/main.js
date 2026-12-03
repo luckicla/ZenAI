@@ -849,10 +849,12 @@ function claudeDetectar() {
     });
   });
 }
-function claudeMcpConfig() {
+function claudeMcpConfig(strata) {
   const f = path.join(ZDIR, 'claude-mcp.json');
   fs.mkdirSync(ZDIR, { recursive: true });
-  fs.writeFileSync(f, JSON.stringify({ mcpServers: { zenai: { command: process.env.APPIMAGE || process.execPath, args: [cliPath(), 'mcp'], env: { ELECTRON_RUN_AS_NODE: '1' } } } }, null, 2));
+  const servers = { zenai: { command: process.env.APPIMAGE || process.execPath, args: [cliPath(), 'mcp'], env: { ELECTRON_RUN_AS_NODE: '1' } } };
+  if (strata) servers[ST.NOMBRE] = strata;
+  fs.writeFileSync(f, JSON.stringify({ mcpServers: servers }, null, 2));
   return f;
 }
 async function claudeStream(sender, id, o) {
@@ -862,8 +864,9 @@ async function claudeStream(sender, id, o) {
   const sesion = /^[0-9a-f-]{8,64}$/i.test(String(o.sesion || '')) ? o.sesion : '';
   let prompt; try { prompt = claudePrompt(o.messages, !!sesion); } catch (e) { send({ items: [], done: true, error: e.message }); return; }
   const cs = o.carpetas ? CARP.carpetas() : [];
-  const tools = ['mcp__zenai', 'Read', 'Grep', 'Glob', 'LS', 'WebSearch', 'WebFetch', 'TodoWrite', ...(cs.length ? ['Edit', 'MultiEdit', 'Write'] : [])];
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--mcp-config', claudeMcpConfig(), '--allowedTools', tools.join(','),
+  const stSrv = await stServidor(s => ST.servidorClaude(s));
+  const tools = ['mcp__zenai', ...(stSrv ? ['mcp__' + ST.NOMBRE] : []), 'Read', 'Grep', 'Glob', 'LS', 'WebSearch', 'WebFetch', 'TodoWrite', ...(cs.length ? ['Edit', 'MultiEdit', 'Write'] : [])];
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--mcp-config', claudeMcpConfig(stSrv), '--allowedTools', tools.join(','),
     ...(cs.length ? ['--permission-mode', 'acceptEdits'] : []), ...cs.slice(1).flatMap(c => ['--add-dir', c.ruta]), ...(sesion ? ['--resume', sesion] : [])];
   const cwd = cs.length ? cs[0].ruta : ZDIR;
   const ac = new AbortController(); streams.set(id, ac);
@@ -914,7 +917,7 @@ async function ocConfigurar(o) {
   const prev = readJson(OC_AJ, {}) || {}, ok = t => typeof t === 'string' && /^[\w.\-:\/@]{1,200}$/.test(t);
   let principal = ok(o.principal) ? o.principal : prev.principal, pequeno = ok(o.pequeno) ? o.pequeno : prev.pequeno;
   if (!principal || !pequeno) { const r = await ocRecomendar(); principal = principal || r.principal; pequeno = pequeno || r.pequeno; }
-  for (const t of [principal, pequeno]) if (!hay(t)) throw new Error('Falta el modelo ' + t + '. Descárgalo en Modelos o elige otro en Ajustes › OpenCode.');
+  for (const t of [principal, pequeno]) if (!hay(t)) throw new Error('Falta el modelo ' + t + '. Descárgalo en Modelos o elige otro en Ajustes › Agentes.');
   const contexto = [0, 8192, 16384, 32768, 65536].includes(+o.contexto) ? +o.contexto : (prev.contexto != null ? prev.contexto : 32768);
   let efP = principal, efS = pequeno;
   if (contexto) {
@@ -922,7 +925,8 @@ async function ocConfigurar(o) {
     efP = await crear(principal); efS = pequeno === principal ? efP : await crear(pequeno);
   }
   const d = await ocDetectar(), formato = d && d.major >= 2 ? 'v2' : 'v1';
-  const cfg = OC.construirConfig({ formato, host: hostOf(), modelos: (await ocInstalados()).filter(t => !OC.esVarianteCtx(t) || t === efP || t === efS), principal: efP, pequeno: efS, contexto, mcp: ocMcp() });
+  const stSrv = await stServidor(s => ST.servidorOpenCode(s, formato));
+  const cfg = OC.construirConfig({ formato, host: hostOf(), modelos: (await ocInstalados()).filter(t => !OC.esVarianteCtx(t) || t === efP || t === efS), principal: efP, pequeno: efS, contexto, mcp: ocMcp(), mcpExtra: stSrv ? { [ST.NOMBRE]: stSrv } : null });
   writeSafe(OC_CFG, cfg);
   writeSafe(OC_AJ, { principal, pequeno, contexto, efectivo: { principal: efP, pequeno: efS }, formato, ts: Date.now() });
   return ocEstado();
@@ -930,12 +934,13 @@ async function ocConfigurar(o) {
 // configuración lista (si nunca se configuró, se hace con lo recomendado que esté instalado)
 async function ocListo() {
   const d = await ocDetectar();
-  if (!d) throw new Error('No encuentro OpenCode. Instálalo desde Ajustes › OpenCode.');
+  if (!d) throw new Error('No encuentro OpenCode. Instálalo desde Ajustes › Agentes.');
   let aj = readJson(OC_AJ, null);
   if (!aj || !fs.existsSync(OC_CFG)) { await ocConfigurar({}); aj = readJson(OC_AJ, null); }
   else {                                          // la ruta de la app cambia al actualizarse: el comando del MCP se rehace
     const c = readJson(OC_CFG, {}), cmd = JSON.stringify(ocMcp().command);
-    if (!JSON.stringify(c).includes(cmd.slice(1, -1))) await ocConfigurar({});
+    const conStrata = !!(c.mcp && (c.mcp[ST.NOMBRE] || (c.mcp.servers && c.mcp.servers[ST.NOMBRE])));
+    if (!JSON.stringify(c).includes(cmd.slice(1, -1)) || conStrata !== !!(await stServidor(s => s))) await ocConfigurar({});   // Strata activado o quitado
     aj = readJson(OC_AJ, aj);
   }
   return { d, aj, cfg: readJson(OC_CFG, {}) };
@@ -979,7 +984,7 @@ async function ocStream(sender, id, o) {
   const ac = new AbortController(); streams.set(id, ac);
   try {
     const { d, aj, cfg } = await ocListo(), cap = await ocCapacidades(d.bin);
-    if (!cap.json) throw new Error('Tu versión de OpenCode (' + d.version + ') no tiene salida JSON. Actualízala desde Ajustes › OpenCode.');
+    if (!cap.json) throw new Error('Tu versión de OpenCode (' + d.version + ') no tiene salida JSON. Actualízala desde Ajustes › Agentes.');
     const sesion = OC.SESION_OK.test(String(o.sesion || '')) ? o.sesion : '';
     const prompt = claudePrompt(o.messages, !!sesion);
     const c = o.carpetas ? ocCarpeta(String(o.carpeta || '')) : null;
@@ -995,6 +1000,49 @@ async function ocStream(sender, id, o) {
     send({ items: [{ done: true, done_reason: 'stop', oc_session: r.sid, prompt_eval_count: (r.tokens.input || 0) + (r.tokens.cache || 0), eval_count: r.tokens.output || 0 }], done: true });
   } catch (e) { send({ items: [], done: true, error: e.message }); }
   finally { streams.delete(id); }
+}
+
+// ---------- Strata: memoria entre sesiones para Claude Code y OpenCode (MCP) ----------
+// La lógica está en strata.js. Es opcional: solo se añade a los agentes si está instalado, se puede usar y lo has activado.
+const ST = require('./strata.js');
+const ST_AJ = path.join(ZDIR, 'strata.json');
+let stDet = undefined, stInst = null;
+async function stDetectar(forzar) {
+  if (stDet === undefined || forzar) stDet = await ST.detectar().catch(() => null);
+  return stDet;
+}
+// servidor MCP listo para el agente (f lo pasa a su formato) o null si está apagado o no se puede usar
+async function stServidor(f) {
+  if (!ST.leerAjustes(ST_AJ).activo) return null;
+  const d = await stDetectar();
+  return ST.usable(d) ? f(d) : null;
+}
+async function stEstado(forzar) {
+  const d = await stDetectar(forzar), aj = ST.leerAjustes(ST_AJ);
+  return { instalado: !!d, usable: ST.usable(d), problema: ST.problema(d), version: d ? d.version : '', bin: d ? d.bin : '', node: d ? d.nodeVersion : '',
+    activo: aj.activo, datos: path.join(os.homedir(), '.strata'), instalando: !!stInst };
+}
+async function stActivar(on) {
+  on = on === true;
+  if (on && !ST.usable(await stDetectar(true))) throw new Error(ST.problema(stDet));
+  writeSafe(ST_AJ, { activo: on, ts: Date.now() });
+  if (fs.existsSync(OC_AJ) && fs.existsSync(OC_CFG)) { try { await ocConfigurar({}); } catch {} }   // OpenCode lo ve en su próxima sesión
+  return stEstado();
+}
+function stInstalar(sender, id) {
+  if (stInst) throw new Error('Ya se está instalando.');
+  const send = x => { if (!sender.isDestroyed()) sender.send('stream', { id, ...x }); };
+  const ac = new AbortController(); streams.set(id, ac); stInst = ac;
+  (async () => {
+    const env = OC.entorno();
+    const r = await ST.instalar({ pasos: ST.planInstalacion({ npm: OC.buscarEnPath('npm', env) }), env, signal: ac.signal, log: l => send({ items: [{ status: l }] }) });
+    const d = await stDetectar(true);
+    if (r.cancelado) send({ items: [], done: true, aborted: true });
+    else if (!r.ok || !d) send({ items: [], done: true, error: r.ok ? 'Se instaló, pero no encuentro el comando strata. Pulsa Comprobar.' : 'No se pudo instalar Strata. Mira el registro.' });
+    else if (!ST.usable(d)) send({ items: [], done: true, error: ST.problema(d) });
+    else { send({ items: [{ status: 'Instalado: Strata ' + d.version }] }); send({ items: [{ done: true }], done: true }); }
+  })().catch(e => send({ items: [], done: true, error: e.message })).finally(() => { stInst = null; streams.delete(id); });
+  return true;
 }
 
 // ---------- recetas y conexión con Claude: la app llama al comando zenai (mismo código que la terminal) ----------
@@ -1097,6 +1145,9 @@ const H = {
     return { ok: r.code === 0, texto: (r.out || r.err).trim().slice(0, 4000) };
   },
   'opencode:terminal': (_e, nombre) => ocTerminal(nombre),
+  'strata:estado': (_e, forzar) => stEstado(!!forzar),
+  'strata:activar': (_e, on) => stActivar(on === true),
+  'strata:instalar': (e, id) => { if (typeof id !== 'string') throw new Error('id no válido'); return stInstalar(e.sender, id); },
   'opencode:stream': (e, id, o) => { if (typeof id !== 'string') throw new Error('id no válido'); ocStream(e.sender, id, o || {}); return true; },
   'equipo:estimar': async (_e, lista) => { const hw = await equipo(); return (Array.isArray(lista) ? lista : []).slice(0, 200).map(v => (hw && v && typeof v === 'object' ? EQUIPO.estimar({ tag: String(v.tag || ''), disco_gb: +v.disco_gb || 0, params: String(v.params || '') }, hw) : null)); },
   'equipo:get': async () => { const hw = await equipo(); return hw ? { hw, texto: EQUIPO.resumen(hw), consejos: EQUIPO.consejos(hw) } : null; },
